@@ -96,6 +96,18 @@ function gaussian (distance: number, width: number): number {
   return Math.exp(-(distance * distance) / (2 * width * width));
 }
 
+function knee (excess: number, limit: number): number {
+  return limit > 0 ? (limit / 2) * Math.tanh(excess / (limit / 2)) : 0;
+}
+
+// Identity within [-dent, bulge]; past an end a tanh knee tops out at 1.5× that limit, so no run of samples pins flat
+function softBound (d: number, dent: number, bulge: number): number {
+  if (d > bulge) return bulge + knee(d - bulge, bulge);
+  if (d < -dent) return -dent - knee(-dent - d, dent);
+
+  return d;
+}
+
 // Negative inside; capsules and circles fall out for free
 function roundedRectSDF (x: number, y: number, halfW: number, halfH: number, radius: number): number {
   const r  = Math.min(radius, halfW, halfH);
@@ -296,7 +308,10 @@ export class DropletBody {
   state: DropletState;
   baseArea: number;
   sizeAwareReach = true;
-  bulgeCap = Infinity; // px
+  // False keeps the hard maxBulge and maxDent clamp, which pins every sample that reaches it into a flat run
+  softLimits = true;
+  // update() returns at once, so a same-frame repaint paints the shape the last step left
+  frozen = false;
 
   constructor ({ width, height, radius, config }: DropletBodyOptions) {
     this.width  = width;
@@ -675,7 +690,6 @@ export class DropletBody {
   updateMembrane (dt: number): void {
     const length   = this.membrane.length;
     const c        = this.config;
-    const maxBulge = Math.min(c.maxBulge, this.bulgeCap);
 
     const points    = this.getSurfacePoints();
     const area      = polygonArea(points);
@@ -721,7 +735,7 @@ export class DropletBody {
       p.zv += depthAccel[i]! * dt;
       p.z  += p.zv * dt;
 
-      p.d  = clamp(p.d, -c.maxDent, maxBulge);
+      p.d  = this.softLimits ? softBound(p.d, c.maxDent, c.maxBulge) : clamp(p.d, -c.maxDent, c.maxBulge);
       p.v  = clamp(p.v, -410, 410);
       p.z  = clamp(p.z, c.maxDepthIn, c.maxDepthOut);
       p.zv = clamp(p.zv, -600, 600);
@@ -734,11 +748,15 @@ export class DropletBody {
     }
     average /= length;
     for (const p of this.membrane) {
-      p.d = Math.min(p.d - average * c.volumeCorrection, this.bulgeCap);
+      p.d -= average * c.volumeCorrection;
     }
   }
 
   update (dt: number): void {
+    if (this.frozen) {
+      return;
+    }
+
     const steps = Math.max(1, Math.ceil(dt / MAX_STEP));
     const h     = dt / steps;
 

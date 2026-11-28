@@ -12,6 +12,11 @@ import { readToken } from '../../theme/token-read.js';
 
 import cardStyles        from './card.css?inline';
 
+// resolveColor on an unsupported relative color inherits the label color, so surfaceBorder checks support first
+let relativeColor: boolean | undefined;
+
+const RELATIVE_COLOR = (): boolean => (relativeColor ??= typeof CSS !== 'undefined' && CSS.supports('color', 'oklch(from red l c h)'));
+
 const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
 
 /**
@@ -79,8 +84,13 @@ export class DropletCard extends DropletElement {
   }
 
   override surfaceBorder (): Border {
+    // The theme border reads as a stray outline around a color= fill
+    const picked = this.hasAttribute('data-droplet-pick') && RELATIVE_COLOR();
+
     return {
-      color: this.resolveColor(`var(--jelly-color-border-default, var(--droplet-color-border-default, ${PALETTE['border-default']}))`),
+      color: this.resolveColor(picked
+        ? 'oklch(from var(--droplet-pick) max(0, calc(l - 0.12)) c h)'
+        : `var(--jelly-color-border-default, var(--droplet-color-border-default, ${PALETTE['border-default']}))`),
       width: 1,
     };
   }

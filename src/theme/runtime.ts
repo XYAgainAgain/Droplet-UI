@@ -6,6 +6,7 @@ import { MONO_FONT_STACK } from './tokens.js';
 import { FOCUS_RING }      from './tokens.js';
 import { LIGHT_TOKENS }    from './tokens.js';
 import { DARK_TOKENS }     from './tokens.js';
+import { readToken }       from './token-read.js';
 
 function tokenDeclarations (tokens: TokenMap): string {
   return Object.entries(tokens)
@@ -13,11 +14,19 @@ function tokenDeclarations (tokens: TokenMap): string {
     .join('\n');
 }
 
+const COLOR_TOKENS = [...new Set([...Object.keys(LIGHT_TOKENS), ...Object.keys(DARK_TOKENS)].map((name) => `color-${name}`))];
+
+// Every :root-inheritable token the canvas resolves; the highlight pair mirrors LITERALS in variants.ts
+const PAINTED_TOKENS = [
+  ...COLOR_TOKENS, 'color-background-highlight', 'color-foreground-on-highlight',
+  'ring', 'ring-width', 'ring-gap', 'ring-alpha',
+];
+
 // Linked once on :root, so var(--jelly-*) reads the live theme and a --jelly-* override still wins
 function legacyLinks (): string {
   const names = [
     'font-display', 'font-text', 'font-mono', 'ring-width', 'ring-gap', 'ring-color', 'shadow-raised', 'shadow-overlay',
-    ...new Set([...Object.keys(LIGHT_TOKENS), ...Object.keys(DARK_TOKENS)].map((name) => `color-${name}`)),
+    ...COLOR_TOKENS,
   ];
 
   return names.map((name) => `    --jelly-${name}: var(--droplet-${name});`).join('\n');
@@ -139,6 +148,62 @@ function notifyIfMotionChanged (doc: Document): void {
   window.dispatchEvent(new CustomEvent('droplet-motion-change'));
 }
 
+interface TokenWatch {
+  signature: string | null;
+  frame: number | null;
+  notify: boolean;
+}
+
+const tokenWatches = new WeakMap<Document, TokenWatch>();
+
+// Read jelly-first, as the canvas does, so a legacy write on :root counts too
+function tokenSignature (view: Window, doc: Document): string {
+  const styles = view.getComputedStyle(doc.documentElement);
+
+  return PAINTED_TOKENS.map((name) => readToken(styles, name)).join('|');
+}
+
+// One check per frame; notify only for a style or class write that moved a painted token.
+// Other callers only refresh the baseline, since they notify for themselves.
+function scheduleTokenCheck (doc: Document, notify: boolean): void {
+  const watch = tokenWatches.get(doc);
+  const view  = doc.defaultView;
+
+  if (!watch || !view) {
+    return;
+  }
+
+  watch.notify ||= notify;
+
+  if (watch.frame !== null) {
+    return;
+  }
+
+  watch.frame = view.requestAnimationFrame(() => {
+    const wanted = watch.notify;
+
+    watch.frame  = null;
+    watch.notify = false;
+
+    // A removed iframe's document loses its view
+    const live = doc.defaultView;
+
+    if (!live) {
+      return;
+    }
+
+    const signature = tokenSignature(live, doc);
+    // A write before the first baseline has nothing to compare against, so it notifies once
+    const changed   = watch.signature === null || signature !== watch.signature;
+
+    watch.signature = signature;
+
+    if (changed && wanted) {
+      notifyThemeChange();
+    }
+  });
+}
+
 const EVENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['droplet-theme-change', 'jelly-theme-change'],
   ['droplet-motion-change', 'jelly-motion-change'],
@@ -186,7 +251,10 @@ function installThemeWatchers (doc: Document): void {
   ensureEventBridge(view);
 
   if (typeof view.matchMedia === 'function') {
-    view.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => notifyThemeChange());
+    view.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
+      notifyThemeChange();
+      scheduleTokenCheck(doc, false);
+    });
   }
 
   if (typeof view.MutationObserver === 'function') {
@@ -197,7 +265,16 @@ function installThemeWatchers (doc: Document): void {
       syncRootAttributes(doc.documentElement, records.map((record) => record.attributeName));
       notifyIfModeChanged(doc);
       notifyIfMotionChanged(doc);
+      scheduleTokenCheck(doc, false);
     }).observe(doc.documentElement, { attributes: true, attributeFilter: ATTRIBUTE_PAIRS.flat() });
+
+    // The baseline waits for a frame, so install never forces a style flush
+    if (typeof view.requestAnimationFrame === 'function') {
+      tokenWatches.set(doc, { signature: null, frame: null, notify: false });
+      scheduleTokenCheck(doc, false);
+      new view.MutationObserver(() => scheduleTokenCheck(doc, true))
+        .observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+    }
 
     const directionObserver = new view.MutationObserver(() => notifyThemeChange());
 

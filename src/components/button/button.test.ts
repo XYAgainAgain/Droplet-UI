@@ -1103,16 +1103,16 @@ describe('droplet-button and its jelly-button twin', () => {
 
   defineCompat();
 
-  test('only the canonical tag gets the size-aware reach and the PAD bulge cap', async () => {
+  test('only the canonical tag gets the size-aware reach and the soft bulge limit', async () => {
     const host = mount('<droplet-button>A</droplet-button><jelly-button>B</jelly-button>');
     await settle(3);
 
     const [canonical, legacy] = [...host.children] as DropletButton[];
 
     expect(canonical!.body!.sizeAwareReach).toBe(true);
-    expect(canonical!.body!.bulgeCap).toBe(DropletButton.PAD - 8);
+    expect(canonical!.body!.softLimits).toBe(true);
     expect(legacy!.body!.sizeAwareReach).toBe(false);
-    expect(legacy!.body!.bulgeCap).toBe(Infinity);
+    expect(legacy!.body!.softLimits).toBe(false);
 
     host.remove();
   });

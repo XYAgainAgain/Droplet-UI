@@ -201,15 +201,20 @@ async function expectNoPageOverflow (dir: 'ltr' | 'rtl', edge: string): Promise<
     await settle();
 
     const el = host.firstElementChild as PlainJelly;
-    const canvas = el.canvas.getBoundingClientRect();
 
-    // The overhang crosses the viewport edge by PAD but adds no scroll
-    const crossing = dir === 'ltr' ? canvas.right - scroller.clientWidth : -canvas.left;
+    // The overhang crosses the viewport edge by PAD, then by a grown pad, but adds no scroll
+    for (const pad of [DropletElement.PAD, 240]) {
+      el.grownPad = pad === DropletElement.PAD ? 0 : pad;
+      el.sizeCanvas(el.dpr);
 
-    expect(crossing).toBeCloseTo(DropletElement.PAD, 0);
-    expect(scroller.scrollWidth).toBe(scroller.clientWidth);
-    expect(scroller.scrollWidth).toBe(before.width);
-    expect(scroller.scrollHeight).toBe(before.height);
+      const canvas = el.canvas.getBoundingClientRect();
+      const crossing = dir === 'ltr' ? canvas.right - scroller.clientWidth : -canvas.left;
+
+      expect(crossing).toBeCloseTo(pad, 0);
+      expect(scroller.scrollWidth).toBe(scroller.clientWidth);
+      expect(scroller.scrollWidth).toBe(before.width);
+      expect(scroller.scrollHeight).toBe(before.height);
+    }
   } finally {
     host.remove();
     root.removeAttribute('dir');
@@ -229,6 +234,10 @@ test('a component at the edge of a scroll container leaves it unscrollable', asy
   await settle();
 
   const panel = host.firstElementChild as HTMLElement;
+  const el = panel.firstElementChild as PlainJelly;
+
+  el.grownPad = 240;
+  el.sizeCanvas(el.dpr);
 
   expect(panel.scrollWidth).toBe(panel.clientWidth);
   expect(panel.scrollHeight).toBe(panel.clientHeight);
@@ -250,6 +259,27 @@ test('the canvas still extends PAD past the host box on every side', async () =>
   expect(canvas.right).toBeCloseTo(box.right + pad, 0);
   expect(canvas.bottom).toBeCloseTo(box.bottom + pad, 0);
   expect(el.canvas.width).toBe(Math.round((80 + pad * 2) * el.dpr));
+
+  expect(el.fitCanvas(2720, 300, 16, 3)).toEqual({ pad: 5, scale: 3 });
+  expect(el.fitCanvas(3000, 300, 48, 3)).toEqual({ pad: 0, scale: 8192 / 3000 });
+
+  host.remove();
+});
+
+test('a host resized past the canvas ceiling still resizes its body and CSS size', async () => {
+  const host = mount('<div style="width:100px;overflow:hidden"><jelly-plain-unconverted style="display:block;width:8500px;height:10px"></jelly-plain-unconverted></div>');
+  await settle();
+
+  const el = host.querySelector('jelly-plain-unconverted') as PlainJelly;
+
+  expect(el.canvas.width).toBe(8192);
+
+  el.style.width = '8600px';
+  await vi.waitFor(() => expect(el.body!.width).toBe(8600));
+
+  expect(el.cssW).toBe(8600);
+  expect(el.canvas.width).toBe(8192);
+  expect(el.dpr).toBeCloseTo(8192 / 8600, 6);
 
   host.remove();
 });

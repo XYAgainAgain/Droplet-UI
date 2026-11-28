@@ -307,6 +307,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "default": "var(--droplet-fill, var(--droplet-color-border-focus, #0077CC))",
         "description": "Consumed shared token: the canvas-painted focus-ring color; defaults to the fill so the ring matches the button."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -515,6 +520,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "default": "var(--droplet-fill, var(--droplet-color-border-focus, #0077CC))",
         "description": "Consumed shared token: the canvas-painted focus-ring color; defaults to the fill so the ring matches the button."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -766,6 +776,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "default": "var(--droplet-on, var(--droplet-color-border-focus, #0077CC))",
         "description": "Keyboard focus ring color painted on the canvas (shared token)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       },
       {
         "name": "--droplet-label",
@@ -1041,6 +1056,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "default": "var(--droplet-accent, var(--droplet-color-border-focus, #0077CC))",
         "description": "Focus ring color painted on the canvas (softened with color-mix)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -1563,6 +1583,11 @@ export const COMPONENTS = [
         "description": "Keyboard focus ring color painted on the canvas (shared token)."
       },
       {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+      },
+      {
         "name": "--droplet-label",
         "default": "var(--droplet-color-foreground-muted, #5D6474)",
         "description": "Label text color (shared token)."
@@ -1900,7 +1925,12 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring",
         "default": "var(--droplet-accent, var(--droplet-color-border-focus, #0077CC))",
-        "description": "Shared focus-ring token; keyboard focus is painted around the focused thumb in the active variant color at 50% opacity."
+        "description": "Shared focus-ring token; keyboard focus is painted around the focused thumb in the active variant color at --droplet-ring-alpha opacity (50% by default)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2172,6 +2202,11 @@ export const COMPONENTS = [
       {
         "name": "--droplet-segmented-padding-inline",
         "description": "Segment horizontal padding."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2433,6 +2468,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "description": "Shared token: painted focus-ring color.",
         "default": "var(--droplet-accent, var(--droplet-color-border-focus, #0077CC))"
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2684,7 +2724,12 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring",
         "default": "var(--droplet-accent, var(--droplet-color-border-focus, #0077CC))",
-        "description": "Shared focus-ring token; keyboard focus is painted around the thumb in the active variant color at 50% opacity."
+        "description": "Shared focus-ring token; keyboard focus is painted around the thumb in the active variant color at --droplet-ring-alpha opacity (50% by default)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2941,6 +2986,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "default": "var(--droplet-on, var(--droplet-color-border-focus, #0077CC))",
         "description": "Keyboard focus ring color painted on the canvas (shared token)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       },
       {
         "name": "--droplet-label",
@@ -3210,6 +3260,11 @@ export const COMPONENTS = [
         "name": "--droplet-ring",
         "default": "var(--droplet-accent, var(--droplet-color-border-focus, #0077CC))",
         "description": "Focus ring color painted on the canvas (softened with color-mix)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -3559,6 +3614,11 @@ export const COMPONENTS = [
         "name": "--droplet-badge-radius",
         "default": "999px (pill); 8px for shape=\"square\"",
         "description": "Corner radius of the painted pill (a plain-px value overrides the shape)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [],
@@ -4184,6 +4244,11 @@ export const COMPONENTS = [
         "name": "--droplet-card-padding-inline",
         "default": "24px",
         "description": "Horizontal padding."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of a squish card's canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -4387,6 +4452,11 @@ export const COMPONENTS = [
         "name": "--droplet-chip-radius",
         "default": "999px (pill); 9-13px for shape=\"square\"",
         "description": "Corner radius of the painted chip (a plain-px value overrides the shape)."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of a selected chip's canvas focus ring, 0–1 or a percentage (an unselected chip's ring stays opaque for 3:1 contrast); inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -4690,6 +4760,11 @@ export const COMPONENTS = [
       {
         "name": "--droplet-label",
         "description": "Legend color."
+      },
+      {
+        "name": "--droplet-ring-alpha",
+        "default": "0.5",
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -5487,7 +5562,7 @@ export const COMPONENTS = [
     "tag": "droplet-tooltip",
     "group": "Overlays",
     "summary": "A lightweight tooltip that anchors a themed bubble over its trigger on hover or keyboard focus.",
-    "description": "The tooltip text is exposed as the trigger's accessible description via ARIA reflection (idrefs can't cross shadow roots). Escape dismisses without moving the pointer, and the bubble is hoverable (WCAG 1.4.13): it takes pointer events while shown and closes 200 ms after the pointer leaves both trigger and bubble (at once for touch). The bubble inverts with the theme and stays AA in both modes.",
+    "description": "The tooltip text is exposed as the trigger's accessible description via ARIA reflection (idrefs can't cross shadow roots). Escape dismisses without moving the pointer, and the bubble is hoverable (WCAG 1.4.13): it takes pointer events while shown and closes 200 ms after the pointer leaves both trigger and bubble (at once for touch). Opening another tooltip, by hover or focus, closes the open one at once, unless keyboard focus is holding it open. The bubble inverts with the theme and stays AA in both modes.",
     "attributes": [
       {
         "name": "text",

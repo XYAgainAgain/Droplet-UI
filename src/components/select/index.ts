@@ -38,6 +38,9 @@ const PANEL_MARGIN = 10;
 // px
 const PANEL_RADIUS = 20;
 
+// px of panel canvas past the panel at open; it grows while the wobble needs more
+const PANEL_OVERHANG = 16;
+
 // px
 const VIEWPORT_MARGIN = 8;
 
@@ -112,6 +115,8 @@ export class DropletSelect extends FormControl(DropletElement) {
   panelBody: DropletBody | null = null;
   panelCssW = 0;
   panelCssH = 0;
+  panelPad = PANEL_OVERHANG;
+  panelSize = { width: 0, height: 0 };
 
   mutationObserver: MutationObserver | null = null;
   reflectingValue = false;
@@ -352,10 +357,23 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.panel.style.width  = `${width}px`;
     this.panel.style.height = `${height}px`;
 
-    const pad  = 16;
+    this.panelSize = { width, height };
+    this.panelPad  = PANEL_OVERHANG;
+    this.sizePanelCanvas();
+
+    if (!this.panelBody) {
+      this.panelBody = this.createBody({ width, height, radius: PANEL_RADIUS });
+    } else {
+      this.panelBody.resize(width, height, PANEL_RADIUS);
+    }
+  }
+
+  sizePanelCanvas (): void {
+    const { width, height } = this.panelSize;
+    const { pad, scale }    = this.fitCanvas(width, height, this.panelPad, Math.min(window.devicePixelRatio || 1, 3));
+
     const cssW = width + pad * 2;
     const cssH = height + pad * 2;
-    const dpr  = Math.min(window.devicePixelRatio || 1, 3);
 
     this.panelCssW = cssW;
     this.panelCssH = cssH;
@@ -364,16 +382,46 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.panelCanvas.style.height = `${cssH}px`;
     this.panelCanvas.style.left   = `${width / 2}px`;
     this.panelCanvas.style.top    = `${height / 2}px`;
-    this.panelCanvas.width        = Math.round(cssW * dpr);
-    this.panelCanvas.height       = Math.round(cssH * dpr);
+    this.panelCanvas.width        = Math.round(cssW * scale);
+    this.panelCanvas.height       = Math.round(cssH * scale);
 
-    this.panelCtx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.panelCtx?.setTransform(scale, 0, 0, scale, 0, 0);
+    this.lightRects.delete(this.panelCanvas);
+  }
 
-    if (!this.panelBody) {
-      this.panelBody = this.createBody({ width, height, radius: PANEL_RADIUS });
-    } else {
-      this.panelBody.resize(width, height, PANEL_RADIUS);
+  override growCanvas (ctx: CanvasRenderingContext2D, need: number): boolean {
+    if (ctx !== this.panelCtx) {
+      return super.growCanvas(ctx, need);
     }
+
+    const { width, height } = this.panelSize;
+    const next = this.nextOverhang(this.panelPad, need, this.padCeiling(width, height, Math.min(window.devicePixelRatio || 1, 3)));
+
+    if (next <= this.panelPad) {
+      return false;
+    }
+
+    this.panelPad = next;
+    this.sizePanelCanvas();
+
+    return true;
+  }
+
+  override overhangGrown (): boolean {
+    return super.overhangGrown() || this.panelPad > PANEL_OVERHANG;
+  }
+
+  override shrinkCanvases (): boolean {
+    const main = super.shrinkCanvases();
+
+    if (this.panelPad <= PANEL_OVERHANG) {
+      return main;
+    }
+
+    this.panelPad = PANEL_OVERHANG;
+    this.sizePanelCanvas();
+
+    return true;
   }
 
   // The panel paints on a separate canvas, so lights need its rect too

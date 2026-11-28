@@ -15,6 +15,47 @@ import tooltipStyles         from './tooltip.css?inline';
 // ms; bridges the trigger-to-bubble gap for a pointer (WCAG 2.2 SC 1.4.13)
 const HOVER_CLOSE_DELAY = 200;
 
+// Open tooltips per document; showing one hides the rest except those held by keyboard focus, so a sweep across triggers doesn't stack bubbles
+const showing = new WeakMap<Document, Set<DropletTooltip>>();
+
+// Per document, whether the last input was a key rather than a pointer press; focusin snapshots it
+const keyboardLast = new WeakMap<Document, boolean>();
+
+// Where the last pointer press landed, until a Tab: focus arriving there is pointer focus even if
+// keys came first (Firefox delivers focusin late to a page without system focus)
+const pressedAt = new WeakMap<Document, WeakRef<Node>>();
+
+function watchModality (doc: Document): void {
+  if (keyboardLast.has(doc)) {
+    return;
+  }
+
+  keyboardLast.set(doc, false);
+  doc.addEventListener('keydown', (event) => {
+    keyboardLast.set(doc, true);
+    if (event.key === 'Tab') pressedAt.delete(doc);
+  }, true);
+  doc.addEventListener('pointerdown', (event) => {
+    keyboardLast.set(doc, false);
+
+    const target = event.composedPath()[0];
+
+    if (target instanceof Node) pressedAt.set(doc, new WeakRef(target));
+  }, true);
+}
+
+function pointerFocused (tooltip: Element): boolean {
+  let node = pressedAt.get(tooltip.ownerDocument)?.deref();
+
+  while (node && !tooltip.contains(node)) {
+    const root = node.getRootNode();
+
+    node = root instanceof ShadowRoot ? root.host : undefined;
+  }
+
+  return !!node;
+}
+
 /**
  * An accessible tooltip that anchors a bubble over its trigger.
  *
@@ -42,6 +83,9 @@ export class DropletTooltip extends HTMLElementBase {
 
   hovered = false;
   focused = false;
+  // Where show() registered, since adoption can change ownerDocument before hide() runs
+  registeredIn: Document | null = null;
+  keyboardFocus = false;
   closeTimer = 0;
   pointerType = '';
 
@@ -59,6 +103,7 @@ export class DropletTooltip extends HTMLElementBase {
   connectedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
+    watchModality(this.ownerDocument);
 
     if (this.built) {
       return;
@@ -152,6 +197,14 @@ export class DropletTooltip extends HTMLElementBase {
       return;
     }
 
+    const open = showing.get(this.ownerDocument) ?? new Set<DropletTooltip>();
+
+    for (const other of [...open]) {
+      if (other !== this && !other.keyboardFocused()) other.hide();
+    }
+
+    this.registeredIn = this.ownerDocument;
+    showing.set(this.registeredIn, open.add(this));
     bubble.setAttribute('data-show', '');
 
     this.reposition();
@@ -170,6 +223,17 @@ export class DropletTooltip extends HTMLElementBase {
     document.removeEventListener('keydown', this.onDocumentKey);
 
     this.bubble?.removeAttribute('data-show');
+
+    if (this.registeredIn) {
+      showing.get(this.registeredIn)?.delete(this);
+    }
+
+    this.registeredIn = null;
+  }
+
+  // :focus-within reaches through closed shadow roots, since a host matches :focus while its inner control has it
+  keyboardFocused (): boolean {
+    return this.keyboardFocus && this.matches(':focus-within');
   }
 
   // The bubble sits in this shadow tree, so the pointer moving onto it stays inside the host
@@ -182,7 +246,8 @@ export class DropletTooltip extends HTMLElementBase {
         break;
 
       case 'focusin':
-        this.focused = true;
+        this.focused       = true;
+        this.keyboardFocus = keyboardLast.get(this.ownerDocument) === true && !pointerFocused(this);
         this.show();
         break;
 
@@ -199,7 +264,8 @@ export class DropletTooltip extends HTMLElementBase {
         break;
 
       case 'focusout':
-        this.focused = false;
+        this.focused       = false;
+        this.keyboardFocus = false;
         // A host hidden or detached under the pointer fires no pointerleave; touch leaves :hover stuck
         this.hovered = this.pointerType !== 'touch' && this.matches(':hover');
 

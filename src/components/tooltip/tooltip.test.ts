@@ -50,6 +50,38 @@ test('stays open while the pointer is on the bubble, closes after it leaves, and
   host.remove();
 });
 
+test('hovering the next trigger in a row closes the previous bubble at once, unless keyboard focus holds it', async () => {
+  const host = mount('<button id="before">0</button><droplet-tooltip text="A"><button>A</button></droplet-tooltip><droplet-tooltip text="B"><button>B</button></droplet-tooltip><droplet-tooltip text="C"><input aria-label="C"></droplet-tooltip>');
+  const tips = [...host.querySelectorAll('droplet-tooltip')] as DropletTooltip[];
+  const shown = (): boolean[] => tips.map((tip) => tip.shadowRoot!.querySelector('.bubble')!.hasAttribute('data-show'));
+  const [before, a, b] = [...host.querySelectorAll('button')];
+  const c = host.querySelector('input')!;
+
+  await userEvent.hover(a!);
+  await userEvent.hover(b!);
+  expect(shown()).toEqual([false, true, false]);
+
+  await userEvent.hover(a!);
+  before!.focus();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(a);
+
+  await userEvent.hover(b!);
+  expect(shown()).toEqual([true, true, false]);
+
+  await userEvent.keyboard('{Escape}');
+  expect(shown()).toEqual([false, false, false]);
+
+  await userEvent.click(c);
+  expect(document.activeElement).toBe(c);
+  await userEvent.keyboard('{ArrowLeft}');
+  await userEvent.hover(b!);
+  expect(shown()).toEqual([false, true, false]);
+
+  await userEvent.unhover(b!);
+  host.remove();
+});
+
 test('follows a scrolling container by translate, leaving left and top alone, and inside a transformed block at the origin', async () => {
   const content = '<div style="height: 100px"></div><droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip><div style="height: 600px"></div>';
   const markups = [

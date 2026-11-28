@@ -1,6 +1,8 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import '../testing/define-all.js';
+import type { DropletButton } from '../components/button/index.js';
+import { mount, settle } from '../testing/index.js';
 
 import { ensureThemeTokens, onThemeChange, setThemeMode } from './runtime.js';
 
@@ -114,4 +116,92 @@ test('a plain component adopted into a same-origin iframe installs the tokens th
   expect(doc.querySelector('style[data-droplet-tokens]')).not.toBe(null);
 
   frame.remove();
+});
+
+test('a token write on :root repaints canvas controls once per frame, and an unrelated inline style never notifies', async () => {
+  const host  = mount('<droplet-button>A</droplet-button>');
+  const el    = host.firstElementChild as DropletButton;
+  const root  = document.documentElement;
+  const sheet = document.createElement('style');
+  let fired   = 0;
+
+  sheet.textContent = '.token-swap { --jelly-color-background-accent: rgb(7, 8, 9) }';
+  document.head.append(sheet);
+  await settle(2);
+
+  const off     = onThemeChange(() => { fired += 1; });
+  const repaint = vi.spyOn(el, 'requestFrame');
+
+  try {
+    root.style.setProperty('--droplet-color-background-accent', 'rgb(1, 2, 3)');
+    root.style.setProperty('--droplet-color-background-mint', 'rgb(4, 5, 6)');
+    await settle(2);
+    expect(fired).toBe(1);
+    expect(repaint).toHaveBeenCalled();
+
+    root.style.setProperty('--jelly-color-background-accent', 'rgb(3, 2, 1)');
+    await settle(2);
+    expect(fired).toBe(2);
+
+    root.classList.add('token-swap');
+    root.style.removeProperty('--jelly-color-background-accent');
+    await settle(2);
+    expect(fired).toBe(3);
+
+    el.focusVisible = true;
+    repaint.mockClear();
+    root.style.setProperty('--droplet-ring-alpha', '0.9');
+    await settle(2);
+    expect(fired).toBe(4);
+    expect(repaint).toHaveBeenCalled();
+    expect(el.focusRing()!.color).toMatch(/, 0\.9\)$/);
+
+    for (let i = 0; i < 3; i++) {
+      root.style.setProperty('--unrelated', String(i));
+      root.style.scrollPaddingTop = `${i}px`;
+      await settle(1);
+    }
+
+    await settle(1);
+    expect(fired).toBe(4);
+
+    setThemeMode('dark');
+    await settle(2);
+    expect(fired).toBe(5);
+  } finally {
+    off();
+    setThemeMode('auto');
+    root.classList.remove('token-swap');
+    for (const name of ['--droplet-color-background-accent', '--droplet-color-background-mint', '--jelly-color-background-accent', '--droplet-ring-alpha', '--unrelated', 'scroll-padding-top']) {
+      root.style.removeProperty(name);
+    }
+    sheet.remove();
+    host.remove();
+    await settle(2);
+  }
+});
+
+test('a :root token write before the first frame still notifies once', async () => {
+  const frame = await bodylessFrame();
+  const doc   = frame.contentDocument!;
+  const host  = mount('<droplet-button>A</droplet-button>');
+  const el    = host.firstElementChild as DropletButton;
+  let fired   = 0;
+
+  await settle(2);
+
+  const off     = onThemeChange(() => { fired += 1; });
+  const repaint = vi.spyOn(el, 'requestFrame');
+
+  try {
+    ensureThemeTokens(doc);
+    doc.documentElement.style.setProperty('--droplet-color-background-accent', 'rgb(1, 2, 3)');
+    await settle(3);
+    expect(fired).toBe(1);
+    expect(repaint).toHaveBeenCalled();
+  } finally {
+    off();
+    frame.remove();
+    host.remove();
+  }
 });

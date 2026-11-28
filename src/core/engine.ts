@@ -3,6 +3,8 @@ import { LOG_PREFIX } from '../registry/tags.js';
 
 export interface DropletComponent {
   frame(dt: number): boolean;
+  // Called instead of frame() when present, for work that wraps every frame
+  runFrame?(dt: number): boolean;
   frameDt?: number;
   colorEasing?: boolean;
   lightMoving?: boolean;
@@ -56,7 +58,7 @@ class DropletEngine {
       const start = performance.now();
 
       try {
-        keep = component.frame(dt);
+        keep = component.runFrame ? component.runFrame(dt) : component.frame(dt);
         component.frameCost = performance.now() - start;
       } catch (error) {
         console.error(`${LOG_PREFIX} frame error`, error);

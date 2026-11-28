@@ -1,3 +1,4 @@
+import { DEFAULT_CONFIG }         from '../core/index.js';
 import { DropletBody }            from '../core/index.js';
 import { engine }               from '../core/index.js';
 import { traceSmoothPath }      from '../core/index.js';
@@ -113,12 +114,49 @@ onPresetRegistered((axis) => {
 // Pooled, never per paint: slot 0 isolates a lit surface, slot 1 renders a zone pass or alpha map
 const scratches: (HTMLCanvasElement | null)[] = [null, null];
 
-// Only area is cleared and only area is read back, so the rest of a scratch can stay stale
+// ms an oversized scratch outlives its last large paint, so alternating big and small controls don't reallocate each frame
+const SCRATCH_HOLD = 2000;
+const scratchUsed = [0, 0];
+const scratchTouched = [0, 0];
+
+let scratchSweep = 0;
+
+// Frees a scratch no paint has touched for SCRATCH_HOLD, checked once per hold rather than per frame
+function sweepScratches (): void {
+  scratchSweep = 0;
+
+  const now = performance.now();
+
+  scratches.forEach((canvas, slot) => {
+    if (canvas && canvas.width > 0 && now - scratchTouched[slot]! >= SCRATCH_HOLD) {
+      canvas.width  = 0;
+      canvas.height = 0;
+    }
+  });
+
+  if (scratches.some((canvas) => canvas && canvas.width > 0)) {
+    scratchSweep = setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
+  }
+}
+
+// The scratch's origin is area's corner, so (0, 0, area.w, area.h) is all that's cleared and read back
 function scratchFor (slot: 0 | 1, area: Area, device: DOMMatrix): CanvasRenderingContext2D | null {
   const canvas = (scratches[slot] ??= document.createElement('canvas'));
+  const now    = performance.now();
+  const fits   = canvas.width >= area.w && canvas.height >= area.h;
+  const roomy  = canvas.width * canvas.height > 4 * area.w * area.h;
 
-  if (canvas.width < area.x + area.w)  canvas.width  = area.x + area.w;
-  if (canvas.height < area.y + area.h) canvas.height = area.y + area.h;
+  if (!roomy) scratchUsed[slot] = now;
+
+  scratchTouched[slot] = now;
+  scratchSweep ||= setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
+
+  const stale  = fits && roomy && now - scratchUsed[slot]! > SCRATCH_HOLD;
+  const w      = stale ? area.w : Math.max(canvas.width, area.w);
+  const h      = stale ? area.h : Math.max(canvas.height, area.h);
+
+  if (canvas.width !== w)  canvas.width  = w;
+  if (canvas.height !== h) canvas.height = h;
 
   const ctx = canvas.getContext('2d');
 
@@ -126,8 +164,8 @@ function scratchFor (slot: 0 | 1, area: Area, device: DOMMatrix): CanvasRenderin
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
-    ctx.clearRect(area.x, area.y, area.w, area.h);
-    ctx.setTransform(device);
+    ctx.clearRect(0, 0, area.w, area.h);
+    ctx.setTransform(device.a, device.b, device.c, device.d, device.e - area.x, device.f - area.y);
   }
 
   return ctx;
@@ -197,6 +235,45 @@ const shadeCaches = new WeakMap<object, ShadeEntry>();
 // How far a body may stretch from its cached size before the shading is redrawn
 const SHADE_STRETCH = 0.15;
 
+// CSS px: antialiasing clearance from the canvas edge, and the overhang ceiling; MAX_CANVAS_PX is device px per canvas side
+const OVERHANG_MARGIN = 2;
+const MAX_OVERHANG = 512;
+const MAX_CANVAS_PX = 8192;
+
+// ms a grown overhang outlasts the motion, so back-to-back presses don't reallocate the canvas
+const OVERHANG_SHRINK_DELAY = 1500;
+
+// Freezes the bodies so update(0)'s volume pass and soft knee can't reshape the repaint; the returned function restores them, impulses included
+function holdPhysics (bodies: Iterable<DropletBody>): () => void {
+  const saved = [...bodies].map((body) => ({
+    frozen:     body.frozen,
+    body,
+    state:      { ...body.state },
+    lean:       body.lean,
+    leanAmount: body.leanAmount,
+    membrane:   body.membrane,
+    values:     body.membrane.map((p) => [p.d, p.v, p.z, p.zv] as const),
+  }));
+
+  for (const { body } of saved) {
+    body.frozen = true;
+  }
+
+  return () => {
+    for (const { body, frozen, state, lean, leanAmount, membrane, values } of saved) {
+      body.frozen = frozen;
+      Object.assign(body.state, state);
+      body.lean       = lean;
+      body.leanAmount = leanAmount;
+      body.membrane   = membrane;
+
+      membrane.forEach((p, i) => {
+        [p.d, p.v, p.z, p.zv] = values[i]!;
+      });
+    }
+  };
+}
+
 // Out-of-gamut color(srgb) channels serialize negative or above 1, and Chromium writes tiny ones as 3.9e-8
 const COLOR_NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
 
@@ -233,7 +310,7 @@ function thicken (target: CanvasRenderingContext2D, area: Area): void {
   target.globalAlpha = 1;
   target.globalCompositeOperation = 'source-over';
 
-  for (let i = 0; i < 11; i++) target.drawImage(target.canvas, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
+  for (let i = 0; i < 11; i++) target.drawImage(target.canvas, 0, 0, area.w, area.h, 0, 0, area.w, area.h);
 
   target.restore();
 }
@@ -288,7 +365,7 @@ const MAX_ZONE_PASSES = 16;
 
 export class DropletElement extends HTMLElementBase implements DropletComponent {
 
-  // px, so the wobble can overflow without clipping
+  // CSS px of canvas past the shape at rest; the overhang grows past it while an outline needs more
   static PAD = 48;
 
   // False keeps the plain connect path, with no resolver
@@ -308,9 +385,20 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   body: DropletBody | null = null;
   built = false;
+  // The backing store's px per CSS px, below deviceDpr only where MAX_CANVAS_PX caps it
   dpr = 1;
+  deviceDpr = 1;
+  canvasSize = '';
   cssW = 0;
   cssH = 0;
+
+  // CSS px; the overhang while a moving outline needs more than PAD, else 0
+  grownPad = 0;
+  shapeSize = { width: 0, height: 0 };
+  boxOffset = { x: 0, y: 0 };
+  shrinkTimer = 0;
+  overflows = new Map<CanvasRenderingContext2D, number>();
+  paintedBodies = new Set<DropletBody>();
 
   // Behind the config accessor; frozen once validated
   rawConfig: Partial<DropletConfig> | undefined = undefined;
@@ -557,12 +645,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return body;
   }
 
-  // Call on every body built outside createBody; jelly-* tags keep the fixed reach and an uncapped bulge
+  // Call on every body built outside createBody; jelly-* tags keep the fixed reach and the hard bulge and dent clamp
   adoptBody (body: DropletBody): DropletBody {
     if (isLegacy(this)) {
       body.sizeAwareReach = false;
-    } else {
-      body.bulgeCap = Math.max(0, (this.constructor as typeof DropletElement).PAD - 8);
+      body.softLimits     = false;
     }
 
     return body;
@@ -831,6 +918,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.lightUnsubscribe = null;
     forgetRelight(this);
 
+    // A detached control holds no grown canvas, and its reconnect lands on the resting size
+    this.shrinkOverhang();
+
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
       this.resizeObserver = null;
@@ -852,7 +942,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return prefersReducedMotion();
   }
 
-  // SVG overflow is ink overflow in every engine, so the PAD overhang paints but never scrolls an ancestor
+  // SVG overflow is ink overflow in every engine, so the overhang paints but never scrolls an ancestor
   build (): void {
     this.shadowRoot!.innerHTML =
       `<style>${baseStyles}${this.styles()}</style>` +
@@ -933,42 +1023,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     const shape = this.shape(box.width, box.height);
-    const pad   = (this.constructor as typeof DropletElement).PAD;
-    const cssW  = shape.width + pad * 2;
-    const cssH  = shape.height + pad * 2;
-    const dpr   = Math.min(window.devicePixelRatio || 1, 3);
-    const pxW   = Math.round(cssW * dpr);
-    const pxH   = Math.round(cssH * dpr);
+
+    this.shapeSize = { width: shape.width, height: shape.height };
+    this.boxOffset = { x: box.offsetX, y: box.offsetY };
 
     // Resizing clears the canvas and rebuilds the membrane, so a sub-pixel reflow (a tab label going bold) must not
-    const resize = !this.body || this.canvas.width !== pxW || this.canvas.height !== pxH;
-
-    if (resize) {
-      this.dpr  = dpr;
-      this.cssW = cssW;
-      this.cssH = cssH;
-
-      this.canvas.style.width  = `${this.cssW}px`;
-      this.canvas.style.height = `${this.cssH}px`;
-    }
-
-    // Repositioning never clears the canvas; SVG user units are the host's CSS px, origin at its padding box
-    this.overhang.setAttribute('x',      String(box.offsetX - this.cssW / 2));
-    this.overhang.setAttribute('y',      String(box.offsetY - this.cssH / 2));
-    this.overhang.setAttribute('width',  String(this.cssW));
-    this.overhang.setAttribute('height', String(this.cssH));
-
-    // Positions read before this move are stale for point lights and regions
-    this.lightRects = new WeakMap();
-
-    if (!resize) {
+    if (!this.sizeCanvas(Math.min(window.devicePixelRatio || 1, 3), !this.body)) {
       return;
     }
-
-    this.canvas.width  = pxW;
-    this.canvas.height = pxH;
-
-    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (!this.body) {
       // Seeded so the membrane is born with its final sample count, not rebuilt after
@@ -991,13 +1053,187 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.onShape();
 
     // The resize cleared the canvas, so repaint now or a fast size transition flashes blank
+    this.overflows.clear();
+
     try {
       this.frame(0);
     } catch (error) {
       console.error(`${LOG_PREFIX} paint error`, error);
     }
 
+    this.settleOverhang();
     this.requestFrame();
+  }
+
+  // CSS px the canvas overhangs the shape on every side
+  get pad (): number {
+    return Math.max((this.constructor as typeof DropletElement).PAD, this.grownPad);
+  }
+
+  // The largest pad, up to MAX_OVERHANG, that keeps a width × height shape's canvas side within MAX_CANVAS_PX device px at dpr
+  padCeiling (width: number, height: number, dpr: number): number {
+    return Math.min(MAX_OVERHANG, Math.floor((MAX_CANVAS_PX / dpr - Math.max(width, height)) / 2));
+  }
+
+  // The pad gives way first, then the backing store's scale, so neither side passes MAX_CANVAS_PX device px
+  fitCanvas (width: number, height: number, pad: number, dpr: number): { pad: number; scale: number } {
+    const side = Math.max(width, height);
+    const fit  = Math.max(0, Math.min(pad, Math.floor((MAX_CANVAS_PX / dpr - side) / 2)));
+
+    return { pad: fit, scale: Math.min(dpr, MAX_CANVAS_PX / Math.max(1, side + fit * 2)) };
+  }
+
+  // dpr is the display's; true when it reallocated (and so cleared) the canvas
+  sizeCanvas (dpr: number, force = false): boolean {
+    const { width, height } = this.shapeSize;
+    const { pad, scale }    = this.fitCanvas(width, height, this.pad, dpr);
+
+    this.deviceDpr = dpr;
+
+    if (this.grownPad > pad) {
+      this.grownPad = pad > (this.constructor as typeof DropletElement).PAD ? pad : 0;
+    }
+
+    const cssW    = width + pad * 2;
+    const cssH    = height + pad * 2;
+    const pxW     = Math.max(1, Math.round(cssW * scale));
+    const pxH     = Math.max(1, Math.round(cssH * scale));
+    // The uncapped size, so a capped canvas still follows its shape while a sub-pixel reflow stays put
+    const wanted  = `${Math.round(cssW * dpr)}x${Math.round(cssH * dpr)}@${scale}`;
+    const realloc = force || this.canvas.width !== pxW || this.canvas.height !== pxH || wanted !== this.canvasSize;
+
+    this.canvasSize = wanted;
+
+    if (realloc) {
+      this.dpr  = scale;
+      this.cssW = cssW;
+      this.cssH = cssH;
+
+      this.canvas.style.width  = `${this.cssW}px`;
+      this.canvas.style.height = `${this.cssH}px`;
+    }
+
+    // Repositioning never clears the canvas; SVG user units are the host's CSS px, origin at its padding box
+    this.overhang.setAttribute('x',      String(this.boxOffset.x - this.cssW / 2));
+    this.overhang.setAttribute('y',      String(this.boxOffset.y - this.cssH / 2));
+    this.overhang.setAttribute('width',  String(this.cssW));
+    this.overhang.setAttribute('height', String(this.cssH));
+
+    // Positions read before this move are stale for point lights and regions
+    this.lightRects = new WeakMap();
+
+    if (!realloc) {
+      return false;
+    }
+
+    this.canvas.width  = pxW;
+    this.canvas.height = pxH;
+
+    this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
+
+    return true;
+  }
+
+  // The engine's entry: frame(), then a same-frame repaint into a grown canvas when an outline neared its edge
+  runFrame (dt: number): boolean {
+    this.overflows.clear();
+    this.paintedBodies.clear();
+
+    const keep = this.frame(dt);
+
+    this.settleOverhang();
+
+    if (keep || this.colorEasing || this.lightMoving) {
+      clearTimeout(this.shrinkTimer);
+      this.shrinkTimer = 0;
+    } else if (this.overhangGrown() && !this.shrinkTimer) {
+      this.shrinkTimer = window.setTimeout(() => this.shrinkOverhang(true), OVERHANG_SHRINK_DELAY);
+    }
+
+    return keep;
+  }
+
+  // One grow and repaint per call, so a canvas held at its ceiling can't loop
+  settleOverhang (): void {
+    let grew = false;
+
+    for (const [ctx, need] of this.overflows) {
+      grew = this.growCanvas(ctx, need) || grew;
+    }
+
+    this.overflows.clear();
+
+    if (grew) {
+      this.repaint();
+      this.overflows.clear();
+    }
+  }
+
+  // need is CSS px past the edge; a subclass with a second canvas grows that one and returns true
+  growCanvas (ctx: CanvasRenderingContext2D, need: number): boolean {
+    if (ctx !== this.ctx) {
+      return false;
+    }
+
+    const pad  = this.pad;
+    const next = this.nextOverhang(pad, need, this.padCeiling(this.shapeSize.width, this.shapeSize.height, this.deviceDpr));
+
+    if (next <= pad) {
+      return false;
+    }
+
+    this.grownPad = next;
+
+    return this.sizeCanvas(this.deviceDpr);
+  }
+
+  // At least 1.5× in 16 px steps, so a swelling press reallocates a few times, not every frame
+  nextOverhang (pad: number, need: number, ceiling = MAX_OVERHANG): number {
+    return Math.min(ceiling, MAX_OVERHANG, Math.ceil(Math.max(pad + need + 16, pad * 1.5) / 16) * 16);
+  }
+
+  overhangGrown (): boolean {
+    return this.grownPad > 0;
+  }
+
+  shrinkOverhang (paint = false): void {
+    clearTimeout(this.shrinkTimer);
+    this.shrinkTimer = 0;
+
+    if (!this.overhangGrown() || !this.built || !this.canPaint) {
+      return;
+    }
+
+    if (this.shrinkCanvases() && paint) {
+      this.repaint();
+      this.settleOverhang();
+    }
+  }
+
+  // True when it reallocated a canvas; a subclass with a second canvas shrinks that one too
+  shrinkCanvases (): boolean {
+    if (this.grownPad === 0) {
+      return false;
+    }
+
+    this.grownPad = 0;
+
+    return this.sizeCanvas(this.deviceDpr);
+  }
+
+  repaint (): void {
+    const restore = holdPhysics(new Set([...this.paintedBodies, ...(this.body ? [this.body] : []), ...this.extraBodies.keys()]));
+
+    this.overflows.clear();
+    this.frameDt = 0;
+
+    try {
+      this.frame(0);
+    } catch (error) {
+      console.error(`${LOG_PREFIX} paint error`, error);
+    } finally {
+      restore();
+    }
   }
 
   // For a shape change that keeps the box size (a radius swap), where applyShape would early-return
@@ -1073,9 +1309,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       ctx.scale(scaleX, scaleY);
     }
 
+    this.paintedBodies.add(body);
+
     if (ring) {
       const ringPoints = body.getSurfacePoints(ring.gap + ring.width / 2).map(project);
 
+      this.noteReach(ctx, ringPoints, ring.width / 2, cssW);
       traceSmoothPath(ctx, ringPoints);
       ctx.lineWidth   = ring.width;
       ctx.strokeStyle = ring.color;
@@ -1083,11 +1322,15 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       ctx.stroke();
     }
 
+    const points = body.getSurfacePoints().map(project);
+
+    this.noteReach(ctx, points, border ? border.width / 2 : 0, cssW);
+
     const frame = buildFrame({
       ctx,
-      points:  body.getSurfacePoints().map(project),
+      points,
       resting: body.isResting(),
-      dpr:     this.dpr,
+      dpr:     ctx === this.ctx || cssW <= 0 ? this.dpr : ctx.canvas.width / cssW,
       width:   cssW,
       height:  cssH,
     });
@@ -1156,6 +1399,45 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     ctx.restore();
+  }
+
+  // points are in ctx's current space; records the CSS px the traced curve, half its stroke, and OVERHANG_MARGIN need past the canvas edge
+  noteReach (ctx: CanvasRenderingContext2D, points: ReadonlyArray<{ x: number; y: number }>, stroke: number, cssW: number): void {
+    const m    = ctx.getTransform();
+    const w    = ctx.canvas.width;
+    const h    = ctx.canvas.height;
+    const unit = cssW > 0 ? w / cssW : 1;
+    const n    = points.length;
+
+    // Each traceSmoothPath segment stays inside the hull of its bezier control points, which can overshoot the samples
+    const t = DEFAULT_CONFIG.curveTension / 6;
+
+    let slack = Infinity;
+
+    const reach = (x: number, y: number): void => {
+      const px = m.a * x + m.c * y + m.e;
+      const py = m.b * x + m.d * y + m.f;
+
+      slack = Math.min(slack, px, w - px, py, h - py);
+    };
+
+    for (let i = 0; i < n; i++) {
+      const p0 = points[(i - 1 + n) % n]!;
+      const p1 = points[i]!;
+      const p2 = points[(i + 1) % n]!;
+      const p3 = points[(i + 2) % n]!;
+
+      reach(p1.x, p1.y);
+      reach(p1.x + (p2.x - p0.x) * t, p1.y + (p2.y - p0.y) * t);
+      reach(p2.x - (p3.x - p1.x) * t, p2.y - (p3.y - p1.y) * t);
+    }
+
+    const widest = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) / unit;
+    const need   = OVERHANG_MARGIN + stroke * widest - slack / unit;
+
+    if (need > 0) {
+      this.overflows.set(ctx, Math.max(need, this.overflows.get(ctx) ?? 0));
+    }
   }
 
   // Light service hooks: light/index.ts measures every control before any repaints
@@ -1577,6 +1859,15 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
         ctx.fillStyle = pattern;
+
+        // Firefox's software canvas filters a fractionally placed pattern per pixel (2.6 ms on a 1456 × 888 card);
+        // near its cached size, unfiltered sampling lands within half a pixel on smooth shading
+        const axisAligned = Math.abs(device.b) < 1e-6 && Math.abs(device.c) < 1e-6;
+
+        if (axisAligned && Math.abs(device.a * boxW / w - 1) < 0.02 && Math.abs(device.d * boxH / h - 1) < 0.02) {
+          ctx.imageSmoothingEnabled = false;
+        }
+
         ctx.fill(path);
         ctx.restore();
         return;
@@ -1666,7 +1957,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         // The mask works in this canvas's CSS px, not viewport px
         const r = pass.region;
 
-        side.setTransform(dprX, 0, 0, dprY, 0, 0);
+        side.setTransform(dprX, 0, 0, dprY, -area.x, -area.y);
         side.globalAlpha = 1;
         maskRegion(side, {
           top:     (r.top - rect.top) / unitY,
@@ -1680,7 +1971,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         work.setTransform(1, 0, 0, 1, 0, 0);
         work.globalAlpha = 1;
         work.globalCompositeOperation = 'source-over';
-        work.drawImage(side.canvas, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
+        work.drawImage(side.canvas, 0, 0, area.w, area.h, 0, 0, area.w, area.h);
         work.restore();
       }
     }
@@ -1690,12 +1981,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       work.save();
       work.setTransform(1, 0, 0, 1, 0, 0);
       work.beginPath();
-      work.rect(area.x, area.y, area.w, area.h);
+      work.rect(0, 0, area.w, area.h);
       work.clip();
       work.globalCompositeOperation = 'destination-in';
 
       if (plain) {
-        work.setTransform(device);
+        work.setTransform(device.a, device.b, device.c, device.d, device.e - area.x, device.f - area.y);
         work.globalAlpha = ctx.globalAlpha;
         work.fillStyle   = surface;
         work.fill(path);
@@ -1705,7 +1996,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         if (mask) {
           mask.globalAlpha = ctx.globalAlpha;
           redraw(mask);
-          work.drawImage(mask.canvas, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
+          work.drawImage(mask.canvas, 0, 0, area.w, area.h, 0, 0, area.w, area.h);
         }
       }
 
@@ -1717,7 +2008,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = painted ? 'source-atop' : 'source-over';
-    ctx.drawImage(work.canvas, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
+    ctx.drawImage(work.canvas, 0, 0, area.w, area.h, area.x, area.y, area.w, area.h);
     ctx.restore();
   }
 
@@ -1780,17 +2071,24 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const width  = parseFloat(readToken(styles, 'ring-width')) || FOCUS_RING.width;
     const gap    = parseFloat(readToken(styles, 'ring-gap'));
 
-    return { color: this.ringColor(), width, gap: Number.isFinite(gap) ? gap : FOCUS_RING.gap };
+    return { color: this.ringColor(styles), width, gap: Number.isFinite(gap) ? gap : FOCUS_RING.gap };
   }
 
   // --droplet-ring (usually the fill hue), softened, so the ring reads as part of the control
-  ringColor (): string {
+  ringColor (styles: CSSStyleDeclaration = getComputedStyle(this)): string {
     const [r, g, b, a] = this.rgbaTuple(
       `var(--jelly-ring, var(--droplet-ring, var(--jelly-color-border-focus, var(--droplet-color-border-focus, ${PALETTE['border-focus']}))))`,
     );
 
     // Canvas strokeStyle support for color(srgb … / .5) is inconsistent, so emit legacy rgba()
-    return this.colorString([r, g, b, a * FOCUS_RING.alpha], { forceAlpha: true });
+    return this.colorString([r, g, b, a * this.ringAlpha(styles)], { forceAlpha: true });
+  }
+
+  ringAlpha (styles: CSSStyleDeclaration = getComputedStyle(this)): number {
+    const raw   = readToken(styles, 'ring-alpha');
+    const alpha = parseFloat(raw) / (raw.endsWith('%') ? 100 : 1);
+
+    return Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : FOCUS_RING.alpha;
   }
 
   // One track per key; frame-rate independent, with a 0.1 s time constant

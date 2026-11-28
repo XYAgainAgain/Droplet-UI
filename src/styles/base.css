@@ -14,7 +14,7 @@
   display: none;
 }
 
-/* The PAD overhang is ink overflow, so it never widens a scroll container (see build()) */
+/* The canvas overhang is ink overflow, so it never widens a scroll container (see build()) */
 .droplet-overhang {
   position:       absolute;
   left:           0;

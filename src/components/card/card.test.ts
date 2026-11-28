@@ -1,7 +1,10 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
 import { mount, settle } from '../../testing/index.js';
+
+import { DropletBody } from '../../core/index.js';
+import { parseColor } from '../../theme/pick.js';
 
 import type { DropletCard } from './index.js';
 import '../../testing/define-all.js';
@@ -15,13 +18,19 @@ test('upgrades and renders its slotted content in a surface', async () => {
   expect(el.querySelector('h3')?.textContent).toBe('Title');
 
   const surface = el.fill();
+  const themeBorder = el.surfaceBorder().color;
+  const sum = (color: string): number => parseColor(color)!.slice(0, 3).reduce((a, b) => a + b, 0);
 
   el.setAttribute('color', '#7C3AED');
   expect(el.fill()).toBe('#7C3AED');
   expect(getComputedStyle(el).color).toBe('rgb(255, 255, 255)');
+  expect(el.surfaceBorder().color).not.toBe(themeBorder);
+  expect(el.surfaceBorder().color).not.toBe(getComputedStyle(el).color);
+  expect(sum(el.surfaceBorder().color)).toBeLessThan(sum('rgb(124, 58, 237)') - 0.1);
 
   el.removeAttribute('color');
   expect(el.fill()).toBe(surface);
+  expect(el.surfaceBorder().color).toBe(themeBorder);
 
   host.remove();
 });
@@ -122,6 +131,61 @@ test('a pointer click reaches a slotted button', async () => {
   inner.addEventListener('click', () => { innerClicks += 1; });
   await userEvent.click(inner);
   expect(innerClicks).toBe(1);
+
+  host.remove();
+});
+
+test('a huge card at maximum knobs grows its canvas so no painted pixel reaches an edge, then its timer shrinks it to PAD', async () => {
+  const host = mount('<droplet-card squish softness="1" intensity="1" bounce="1" viscosity="0" style="display:block;width:1170px;height:460px">Big</droplet-card>');
+  const el = host.querySelector('droplet-card') as DropletCard;
+
+  await settle(3);
+
+  const pad = (el.constructor as typeof DropletCard).PAD;
+  const rest = [el.canvas.width, el.canvas.height];
+  const body = el.body!;
+
+  const edgeInk = (): number => {
+    const { width, height } = el.canvas;
+    const strips = [[0, 0, width, 1], [0, height - 1, width, 1], [0, 0, 1, height], [width - 1, 0, 1, height]] as const;
+
+    return Math.max(...strips.map(([x, y, w, h]) => Math.max(...el.ctx.getImageData(x, y, w, h).data.filter((_, i) => i % 4 === 3))));
+  };
+
+  const twin = new DropletBody({ width: body.width, height: body.height, radius: body.radius, config: { ...body.config } });
+  twin.membrane.forEach((p, i) => Object.assign(p, body.membrane[i]));
+  Object.assign(twin.state, body.state);
+  twin.baseArea = body.baseArea;
+
+  let ink = 0;
+  let widest = 0;
+
+  for (let frame = 0; frame < 150; frame++) {
+    for (const target of [body, twin]) {
+      if (frame < 90 && frame % 4 === 0) target.pressAtLocal(490, 138, 1.12);
+      if (frame < 90 && frame % 4 === 2) target.release();
+      if (frame === 100) target.pressAtLocal(540, 180, 1.12);
+    }
+
+    el.runFrame(1 / 60);
+    twin.update(1 / 60);
+    ink = Math.max(ink, edgeInk());
+    widest = Math.max(widest, el.pad);
+  }
+
+  expect(body.membrane).toEqual(twin.membrane);
+  expect(body.state).toEqual(twin.state);
+  expect(ink).toBe(0);
+  expect(widest).toBeGreaterThan(pad + 64);
+  expect(el.canvas.width).toBe(Math.round((1170 + el.pad * 2) * el.dpr));
+
+  body.release();
+  for (let i = 0; i < 3000 && !body.isResting(); i++) body.update(1 / 60);
+  expect(body.isResting()).toBe(true);
+
+  el.requestFrame();
+  await vi.waitFor(() => expect(el.pad).toBe(pad), { timeout: 10000, interval: 100 });
+  expect([el.canvas.width, el.canvas.height]).toEqual(rest);
 
   host.remove();
 });

@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { DropletBody, traceSmoothPath } from './body.js';
 import { DEFAULT_CONFIG } from './config.js';
+import { applyKnobs } from '../resolve/knobs.js';
 
 const normalsOf = (body: DropletBody): Array<[number, number]> =>
   body.membrane.map((point) => [point.nx, point.ny]);
@@ -34,20 +35,53 @@ test('size-aware reach deepens a press inside a big body and leaves a 64 px body
   expect(aware.membrane).toEqual(legacy.membrane);
 });
 
-test('bulgeCap bounds the membrane bulge below config.maxBulge', () => {
-  const uncapped = holdPress(new DropletBody({ width: 160, height: 48 }), 70, 0, 8);
-  const capped = new DropletBody({ width: 160, height: 48 });
-  capped.bulgeCap = 1;
-  holdPress(capped, 70, 0, 8);
+test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat run, and below it the two match', () => {
+  const config = { ...DEFAULT_CONFIG };
+  applyKnobs(config, { softness: 1, intensity: 1, bounce: 1, viscosity: 0, spread: 1, depth: 1 });
 
-  expect(Math.max(...uncapped.membrane.map((p) => p.d))).toBeGreaterThan(1);
-  expect(Math.max(...capped.membrane.map((p) => p.d))).toBeLessThanOrEqual(1);
+  const flatRun = (body: DropletBody): number => {
+    let run = 1;
+    let longest = 1;
 
-  const dented = new DropletBody({ width: 160, height: 48 });
-  dented.bulgeCap = 1;
-  dented.membrane.forEach((p, i) => { p.d = i === 0 ? 1 : -2; });
-  dented.update(1 / 600);
-  expect(Math.max(...dented.membrane.map((p) => p.d))).toBeLessThanOrEqual(1);
+    body.membrane.forEach((p, i, ring) => {
+      run = i > 0 && p.d > 1 && Math.abs(p.d - ring[i - 1]!.d) < 1e-9 ? run + 1 : 1;
+      longest = Math.max(longest, run);
+    });
+
+    return longest;
+  };
+
+  const soft = new DropletBody({ width: 1170, height: 460, config: { ...config } });
+  const hard = new DropletBody({ width: 1170, height: 460, config: { ...config } });
+  hard.softLimits = false;
+
+  let hardRun = 0;
+  let softRun = 0;
+  let softPeak = 0;
+
+  for (let frame = 0; frame < 90; frame++) {
+    for (const body of [soft, hard]) {
+      if (frame % 4 === 0) body.pressAtLocal(490, 138, 1.12);
+      if (frame % 4 === 2) body.release();
+      body.update(1 / 60);
+    }
+
+    hardRun = Math.max(hardRun, flatRun(hard));
+    softRun = Math.max(softRun, flatRun(soft));
+    softPeak = Math.max(softPeak, ...soft.membrane.map((p) => p.d));
+  }
+
+  expect(hardRun).toBeGreaterThan(4);
+  expect(softRun).toBeLessThan(3);
+  expect(softPeak).toBeGreaterThan(config.maxBulge);
+  expect(softPeak).toBeLessThan(config.maxBulge * 1.5);
+
+  const gentle = holdPress(new DropletBody({ width: 160, height: 48 }), 50, 10);
+  const clamped = new DropletBody({ width: 160, height: 48 });
+  clamped.softLimits = false;
+  holdPress(clamped, 50, 10);
+  expect(gentle.membrane).toEqual(clamped.membrane);
+  expect(gentle.getSurfacePoints()).toEqual(clamped.getSurfacePoints());
 });
 
 test('membrane sampling rejects non-finite counts and clamps undersized counts', () => {

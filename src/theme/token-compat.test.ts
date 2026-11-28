@@ -107,6 +107,30 @@ describe('legacy token compatibility', () => {
     }
   });
 
+  it('paints the focus ring at --droplet-ring-alpha, clamped, with the legacy name winning and junk keeping the default', async () => {
+    const host = mount('<div><droplet-button>A</droplet-button></div>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+    const alpha = (): number => Number(/([\d.]+)\)$/.exec(el.ringColor())![1]);
+
+    try {
+      await settle(2);
+      expect(alpha()).toBe(0.5);
+
+      host.firstElementChild!.setAttribute('style', '--droplet-ring-alpha: 0.8');
+      expect(alpha()).toBe(0.8);
+
+      for (const [value, expected] of [['65%', 0.65], ['2', 1], ['-1', 0], ['nope', 0.5]] as const) {
+        el.style.setProperty('--droplet-ring-alpha', value);
+        expect(alpha(), value).toBe(expected);
+      }
+
+      el.style.setProperty('--jelly-ring-alpha', '0.3');
+      expect(alpha()).toBe(0.3);
+    } finally {
+      host.remove();
+    }
+  });
+
   it('keeps a VARIANT_CSS host from recoloring a slotted component', async () => {
     customElements.define('variant-css-host', class extends HTMLElement {
       constructor () {
