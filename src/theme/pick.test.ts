@@ -6,7 +6,7 @@ import { defineCompat } from '../compat/index.js';
 
 import type { DropletElement } from '../element/index.js';
 
-import { onColorFor } from './pick.js';
+import { onColorFor, parseColor } from './pick.js';
 
 defineCompat();
 
@@ -143,6 +143,13 @@ describe('color="..." (the #beef69 fixture)', () => {
   test('picks the readable on-color', () => {
     expect(onColorFor([0.745, 0.937, 0.412])).toBe('oklch(0.2 0 0)');
     expect(onColorFor([0.1, 0.1, 0.4])).toBe('#ffffff');
+    expect(onColorFor([1.00601, -0.20538, -0.13458])).toBe('#ffffff');
+  });
+
+  test('parses signed, exponent, and none channels', () => {
+    expect(parseColor('rgba(255, 51, 0, 0.5)')).toEqual([1, 0.2, 0, 0.5]);
+    expect(parseColor('color(srgb 1.09302 -0.22669 -0.150073)')).toEqual([1.09302, -0.22669, -0.150073, 1]);
+    expect(parseColor('color(srgb 0.5 4.00000e-8 none / 0.25)')).toEqual([0.5, 4e-8, 0, 0.25]);
   });
 
 });

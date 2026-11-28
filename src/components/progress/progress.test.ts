@@ -47,3 +47,14 @@ test('indeterminate bars expose a busy value text', async () => {
 
   host.remove();
 });
+
+test('an authored tabindex makes the progress focusable', async () => {
+  const host = mount('<droplet-progress value="40" tabindex="0"></droplet-progress>');
+  const el = host.querySelector('droplet-progress') as HTMLElement;
+
+  await settle(3);
+  el.focus();
+  expect(document.activeElement).toBe(el);
+
+  host.remove();
+});

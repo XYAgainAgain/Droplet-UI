@@ -17,3 +17,14 @@ test('upgrades as a busy status placeholder with a canvas', async () => {
 
   host.remove();
 });
+
+test('an authored tabindex makes the skeleton focusable', async () => {
+  const host = mount('<droplet-skeleton tabindex="0"></droplet-skeleton>');
+  const el = host.querySelector('droplet-skeleton') as HTMLElement;
+
+  await settle(3);
+  el.focus();
+  expect(document.activeElement).toBe(el);
+
+  host.remove();
+});

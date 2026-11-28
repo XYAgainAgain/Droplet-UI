@@ -21,9 +21,13 @@ function rule (mode: string, decls: string[]): string {
   return `:host { display: contents; color-scheme: ${mode}; ${decls.join(' ')} }`;
 }
 
-// Legacy rgba(), since canvas strokeStyle parses color(srgb) inconsistently
-function rgba (fill: readonly number[]): string {
-  return `rgba(${fill.slice(0, 3).map((c) => Math.round(c * 255)).join(', ')}, ${fill[3]})`;
+// rgba() clamps to sRGB, so a wide-gamut fill keeps its extended channels in color(srgb)
+function literal (fill: readonly number[]): string {
+  const rgb = fill.slice(0, 3);
+
+  return rgb.some((c) => c < 0 || c > 1)
+    ? `color(srgb ${rgb.join(' ')} / ${fill[3]})`
+    : `rgba(${rgb.map((c) => Math.round(c * 255)).join(', ')}, ${fill[3]})`;
 }
 
 /**
@@ -186,7 +190,7 @@ export class DropletTheme extends HTMLElementBase {
         const published = resolve(this, ACCENT);
 
         if (!published || published.some((c, i) => Math.abs(c - fill[i]!) > 1e-3)) {
-          decls[decls.length - 2] = scoped('background-accent', rgba(fill));
+          decls[decls.length - 2] = scoped('background-accent', literal(fill));
         }
       }
     }

@@ -63,6 +63,8 @@ export class DropletProgress extends DropletElement {
 
   static override textOnFill = false;
 
+  static override delegatesFocus = false;
+
   fraction = 0;
   shownFrac = 0;
   phase = 0;

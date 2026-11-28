@@ -25,8 +25,11 @@ export function resolve (el: HTMLElement, expression: string): RGBA | null {
   return check && check[3] > 0 ? fill : null;
 }
 
-function parseColor (computed: string): RGBA | null {
-  const parts = computed.match(/[\d.]+/g)?.map(Number);
+// Out-of-gamut color(srgb) channels serialize negative or above 1, and Chromium writes tiny ones as 4.00000e-8
+const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|none/gi;
+
+export function parseColor (computed: string): RGBA | null {
+  const parts = computed.match(NUMBER)?.map((part) => (part.toLowerCase() === 'none' ? 0 : Number(part)));
 
   if (!parts || parts.length < 3) {
     return null;
@@ -38,7 +41,12 @@ function parseColor (computed: string): RGBA | null {
   return [r, g, b, parts[3] ?? 1];
 }
 
-const channel = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+// Extended sRGB: the curve runs on the magnitude, so a wide-gamut negative channel keeps its sign
+const channel = (c: number): number => {
+  const m = Math.abs(c);
+
+  return Math.sign(c) * (m <= 0.04045 ? m / 12.92 : ((m + 0.055) / 1.055) ** 2.4);
+};
 
 // Pass the fill as seen, already composited
 export function onColorFor (rgb: readonly [number, number, number]): string {

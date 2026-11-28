@@ -71,6 +71,14 @@ const stack: StackedModal[] = [];
 const known = new WeakSet<StackedModal>();
 
 let stackInert = new Set<HTMLElement>();
+let inertWatch: MutationObserver | null = null;
+
+// An author write to `inert` on an element the stack inerted hands that element back to the author
+function claimAuthorInert (records: MutationRecord[]): void {
+  for (const record of records) {
+    if ((record.target as HTMLElement).inert) stackInert.delete(record.target as HTMLElement);
+  }
+}
 
 export function topModal (): StackedModal | undefined {
   return stack.slice().reverse().find((modal) => modal.isConnected);
@@ -78,6 +86,8 @@ export function topModal (): StackedModal | undefined {
 
 // Inerts everything outside the top modal, leaving author-set inert alone
 export function syncModals (): void {
+  if (inertWatch) claimAuthorInert(inertWatch.takeRecords());
+
   const next = new Set<HTMLElement>();
 
   let node: HTMLElement | null = topModal() ?? null;
@@ -104,11 +114,23 @@ export function syncModals (): void {
   }
 
   stackInert = next;
+
+  if (!next.size) {
+    inertWatch?.disconnect();
+    return;
+  }
+
+  inertWatch ??= new MutationObserver(claimAuthorInert);
+  // Discards the records of the writes above
+  inertWatch.takeRecords();
+  inertWatch.observe(document, { subtree: true, attributeFilter: ['inert'] });
 }
 
 // A modal mid-exit passes the key down, as a closed native dialog would
 function onStackKey (event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
+  // A native modal dialog sits in the top layer, above every droplet modal, and takes Escape itself
+  if (document.querySelector('dialog:modal')) return;
 
   for (const modal of stack.slice().reverse()) {
     if (modal.closing || !modal.isConnected) continue;

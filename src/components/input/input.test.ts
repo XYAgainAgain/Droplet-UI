@@ -454,6 +454,23 @@ test('a <label> added or edited after connect names the field without focus, in 
     await settle(1);
     expect(inner(el!).getAttribute('aria-label')).toBe('Work email');
 
+    const box = document.createElement('div');
+
+    host.prepend(box);
+    box.append(label);
+    await settle(1);
+    label.htmlFor = 'other';
+    shadow.append(box);
+    shadow.append(label);
+    await settle(1);
+    expect(inner(el!).hasAttribute('aria-label')).toBe(false);
+
+    box.remove();
+    host.prepend(label);
+    label.htmlFor = 'late';
+    await settle(1);
+    expect(inner(el!).getAttribute('aria-label')).toBe('Work email');
+
     label.htmlFor = 'other';
     label.remove();
     wrapper.prepend(document.createElement('input'));

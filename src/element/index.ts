@@ -1354,7 +1354,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     if (flashGuarded(lights)) {
       const fills   = [fill, ...extra.map(rgbOf)];
-      const box     = { x: vx, y: vy, ex, ey };
+      // The painter's local frame, so the samples see the rotated body's gradients
+      const box     = {
+        x: vx, y: vy, ex: bounds.w / 2, ey: bounds.h / 2, rotation,
+        toView: [unitX * cos * scaleX, -unitX * sin * scaleY, unitY * sin * scaleX, unitY * cos * scaleY] as const,
+      };
       const grid    = sampleGrid(cssW * unitX, cssH * unitY, fills.length);
       const sampler = surfaceSampler(fills, text, lights, material, gloss, box, grid);
       const plainly = (): number[] => surfaceSampler(fills, text, [], material, gloss, box, grid).levels(1);

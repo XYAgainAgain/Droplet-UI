@@ -76,8 +76,37 @@ export function materialRecord (name: string, doc?: Document): Readonly<Material
   return record ? { ...MATTE, ...record } : null;
 }
 
-// Ties fall to the id, so the painters and capKey see one order whatever order the lights arrive in
-const brighter = (a: Light, b: Light): number => b.intensity * luma(b.rgb) - a.intensity * luma(a.rgb) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+const order = (a: number | string, b: number | string): number => (a < b ? -1 : a > b ? 1 : 0);
+const bare  = (id: string): string => id.replace(/(~\d+)+$/, '');
+
+// NaN elevation (from height) sorts as -1, since NaN compares unequal to everything
+const fieldsOf = (light: Light): Array<number | string> => {
+  const r = light.region;
+
+  return [
+    light.kind, light.intensity, light.x, light.y, light.height, light.angle, Number.isNaN(light.elevation) ? -1 : light.elevation,
+    ...light.rgb, light.softness, light.caustics, r ? 1 : 0, r?.top ?? 0, r?.right ?? 0, r?.bottom ?? 0, r?.left ?? 0, r?.feather ?? 0,
+  ];
+};
+
+// Ties fall to the id, so the painters and capKey see one order whatever order the lights arrive in; setLights
+// suffixes a repeated id in input order, so lights sharing one compare their fields first
+const brighter = (a: Light, b: Light): number => {
+  const by = b.intensity * luma(b.rgb) - a.intensity * luma(a.rgb) || order(bare(a.id), bare(b.id));
+
+  if (by) return by;
+
+  const p = fieldsOf(a);
+  const q = fieldsOf(b);
+
+  for (let i = 0; i < p.length; i++) {
+    const c = order(p[i]!, q[i]!);
+
+    if (c) return c;
+  }
+
+  return order(a.id, b.id);
+};
 
 // Every ambient light (position-free, so their sum is exact), then the strongest positional lights by intensity × luma
 export function strongest (lights: readonly Light[]): Light[] {
@@ -290,12 +319,27 @@ export interface Sampler {
   levels (gain: number, only?: number): number[];
 }
 
-// WCAG luminance at each grid point of a box (viewport px) for its layer's fill, lit by the lights whose regions
-// hold it, through shade() against the label and paintShading's flat, side-light, and sheen layers
-export function surfaceSampler (fills: readonly RGB[], text: RGB | null, lights: readonly Light[], material: Readonly<MaterialRecord>, gloss: number, box: { x: number; y: number; ex: number; ey: number }, grid: SampleGrid): Sampler {
+// Center (x, y) in viewport px; extents and sample offsets in the painter's local space, which toView (2×2, row-major)
+// maps to viewport px for region tests; rotation in radians
+export interface SampleBox {
+  x: number;
+  y: number;
+  ex: number;
+  ey: number;
+  rotation?: number;
+  toView?: readonly [number, number, number, number];
+}
+
+// WCAG luminance at each grid point of a box for its layer's fill, lit by the lights whose regions hold it,
+// through shade() against the label and paintShading's flat, side-light, and sheen layers
+export function surfaceSampler (fills: readonly RGB[], text: RGB | null, lights: readonly Light[], material: Readonly<MaterialRecord>, gloss: number, box: SampleBox, grid: SampleGrid): Sampler {
+  const [m0, m1, m2, m3] = box.toView ?? [1, 0, 0, 1];
+
   const masks = grid.map(([fx, fy]) => {
-    const px = box.x + fx * box.ex;
-    const py = box.y + fy * box.ey;
+    const dx = fx * box.ex;
+    const dy = fy * box.ey;
+    const px = box.x + m0 * dx + m1 * dy;
+    const py = box.y + m2 * dx + m3 * dy;
 
     let mask = 0;
 
@@ -312,7 +356,7 @@ export function surfaceSampler (fills: readonly RGB[], text: RGB | null, lights:
     const out = new Map<number, { ambient: RGB; lights: Incidence[] }>();
 
     for (const mask of masks) {
-      if (!out.has(mask)) out.set(mask, mask ? incidences(set.filter((_, i) => mask & (1 << i)), box.x, box.y) : NEUTRAL);
+      if (!out.has(mask)) out.set(mask, mask ? incidences(set.filter((_, i) => mask & (1 << i)), box.x, box.y, box.rotation) : NEUTRAL);
     }
 
     return out;

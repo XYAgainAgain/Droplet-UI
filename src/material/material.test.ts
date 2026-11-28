@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mount, settle } from '../testing/index.js';
 import '../testing/define-all.js';
 
-import { canvasPointToViewport, normalizeLight, PLAIN_LIGHTS, setLights } from '../light/index.js';
-import type { DropletLight } from '../light/index.js';
+import { canvasPointToViewport, getLights, normalizeLight, PLAIN_LIGHTS, setLights } from '../light/index.js';
+import type { DropletLight, Light } from '../light/index.js';
 import { registerPreset, PresetError } from '../presets/index.js';
 import type { DropletElement } from '../element/index.js';
 
@@ -475,6 +475,23 @@ describe('light API polish', () => {
     expect(strongest(tied).map((light) => light.id)).toEqual(['c', 'a', 'b']);
     expect(strongest([...tied].reverse()).map((light) => light.id)).toEqual(['c', 'a', 'b']);
     expect(capKey([...tied].reverse(), true)).toBe(capKey(tied, true));
+
+    const twins: DropletLight[] = [{ kind: 'directional', angle: 0, id: 'twin' }, { kind: 'directional', angle: 180, id: 'twin' }];
+    const first = (list: DropletLight[]): number => {
+      setLights(list, { flashSafety: false });
+
+      return strongest(getLights())[0]!.angle;
+    };
+
+    expect(first([...twins].reverse())).toBe(first(twins));
+
+    const black: DropletLight[] = [{ kind: 'directional', color: '#000', intensity: 0.2, angle: 0, id: 'twin' }, { kind: 'directional', color: '#000', intensity: 0.8, angle: 0, id: 'twin' }];
+
+    expect(first([...black].reverse())).toBe(first(black));
+    setLights(black, { flashSafety: false });
+    const forward = strongest(getLights())[0]!.intensity;
+    setLights([...black].reverse(), { flashSafety: false });
+    expect(strongest(getLights())[0]!.intensity).toBe(forward);
   });
 
   test('a point light with an elevation keeps that angle at any distance', async () => {
@@ -688,7 +705,7 @@ describe('library batch', () => {
     host.remove();
   });
 
-  test('the flash gate measures a tinted fill as painted, hue cap and label contrast included, and a track accent through the track layers', () => {
+  test('the flash gate measures a tinted fill as painted, hue cap and label contrast included, a track accent through the track layers, and a turned body in its local frame', () => {
     const screen = (a: number, b: number): number => 1 - (1 - a) * (1 - b);
     const box    = { x: 0, y: 0, ex: 50, ey: 20 };
     const fills: RGB[] = [[1, 1, 0], [0.2, 0.4, 0.9]];
@@ -716,6 +733,18 @@ describe('library batch', () => {
 
     expect(levels[0]).toBeCloseTo(painted(labeled), 6);
     expect(levels[0]! - luminance(labeled)).toBeGreaterThan(0.1);
+
+    const gloss  = materialRecord('gloss')!;
+    const turn   = Math.PI / 4;
+    const square = { x: 0, y: 0, ex: 20, ey: 20 };
+    const turned = { ...square, rotation: turn, toView: [Math.cos(turn), -Math.sin(turn), Math.sin(turn), Math.cos(turn)] as const };
+    const key    = (angle: number): Light[] => [normalizeLight({ kind: 'directional', angle, elevation: 20, intensity: 1.5 })];
+    const grey: RGB[] = [[0.4, 0.4, 0.4]];
+    const local  = surfaceSampler(grey, null, key(90), gloss, 0.5, square, sampleGrid(40, 40)).levels(1);
+    const seen   = surfaceSampler(grey, null, key(135), gloss, 0.5, turned, sampleGrid(40, 40)).levels(1);
+
+    expect(local[5]! - local[3]!).toBeGreaterThan(0.05);
+    seen.forEach((level, i) => expect(level).toBeCloseTo(local[i]!, 6));
   });
 
   test('keeps a dark blue its hue when no light reaches it', () => {

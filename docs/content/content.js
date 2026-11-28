@@ -1610,7 +1610,7 @@ export const COMPONENTS = [
       {
         "name": "tabindex",
         "type": "number",
-        "description": "A negative value takes the group's radios out of the Tab order; a radio still takes focus by pointer or script, and the arrow keys work from there. jelly-radio-group ignores the attribute, as Jelly UI did."
+        "description": "A negative value takes the group's radios out of the Tab order; a radio still takes focus by pointer or script, and the arrow keys work from there. A non-negative value makes the group itself a Tab stop too, as on a native fieldset. jelly-radio-group ignores the attribute, as Jelly UI did."
       },
       {
         "name": "label",

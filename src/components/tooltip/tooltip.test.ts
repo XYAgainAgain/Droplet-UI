@@ -123,6 +123,29 @@ test('places at fractional sizes from the rects, before and during the entrance 
   host.remove();
 });
 
+test('an authored scale with no entrance running flips on the rendered size', () => {
+  const host = mount('<div style="position: fixed; left: 200px; top: 300px"><droplet-tooltip text="Info"><button>T</button></droplet-tooltip></div>');
+  const box = host.firstElementChild as HTMLElement;
+  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+
+  el.show();
+  bubble.getAnimations().forEach((animation) => animation.cancel());
+
+  const height = bubble.offsetHeight;
+  box.style.top = `${height * 1.5 + 16}px`;
+  el.reposition();
+  expect(bubble.getBoundingClientRect().bottom).toBeLessThanOrEqual(el.getBoundingClientRect().top);
+
+  bubble.style.scale = '2';
+  expect(bubble.getAnimations().some((animation) => animation.playState === 'running')).toBe(false);
+  el.reposition();
+  expect(bubble.getBoundingClientRect().top).toBeGreaterThanOrEqual(el.getBoundingClientRect().bottom);
+
+  el.hide();
+  host.remove();
+});
+
 test('Escape dismisses the visible tooltip', () => {
   const host = mount('<droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip>');
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;

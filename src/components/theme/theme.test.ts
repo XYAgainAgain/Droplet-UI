@@ -138,5 +138,13 @@ test('an accent that reads its own published on-color settles', async () => {
     published!.forEach((c, i) => expect(c).toBeCloseTo(base[i]!, 2));
   }
 
+  theme.setAttribute('accent', 'color-mix(in srgb, color(display-p3 1 0 0) 100%, var(--droplet-color-background-accent))');
+
+  const wide      = resolve(host, 'color(display-p3 1 0 0)')!;
+  const published = resolve(child, 'var(--droplet-color-background-accent)')!;
+
+  expect(wide[1]).toBeLessThan(-0.1);
+  published.forEach((c, i) => expect(c).toBeCloseTo(wide[i]!, 3));
+
   host.remove();
 });

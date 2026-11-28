@@ -34,6 +34,8 @@ export class DropletSkeleton extends DropletElement {
 
   static override textOnFill = false;
 
+  static override delegatesFocus = false;
+
   // Randomized so a page of skeletons never pulses in lock-step
   phase = Math.random() * 1.5;
   timeAccumulator = Math.random() * 0.08;

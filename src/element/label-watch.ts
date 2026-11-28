@@ -76,9 +76,15 @@ function onMutations (watcher: Watcher, records: MutationRecord[]): void {
   // A label's attribute record can land in the scope it moved to, so its moves carry the old `for` values too
   const pastFor = new Map<Node, string[]>();
 
+  // Parent at first removal, which places a node where it sat before the batch
+  const firstParent = new Map<Node, Node>();
+
   for (const record of records) {
     if (record.type === 'childList') {
-      record.removedNodes.forEach((node) => leftFrom.set(node, record.target.getRootNode()));
+      record.removedNodes.forEach((node) => {
+        leftFrom.set(node, record.target.getRootNode());
+        if (!firstParent.has(node)) firstParent.set(node, record.target);
+      });
     } else if (record.type === 'attributes' && record.attributeName === 'for' && record.oldValue) {
       pastFor.set(record.target, [...(pastFor.get(record.target) ?? []), record.oldValue]);
     }
@@ -94,6 +100,17 @@ function onMutations (watcher: Watcher, records: MutationRecord[]): void {
     }
 
     return root;
+  };
+
+  const originRoot = (node: Node): Node => {
+    const seen = new Set<Node>();
+    let top    = node;
+
+    for (let up = firstParent.get(top) ?? top.parentNode; up && !seen.has(up); up = firstParent.get(top) ?? top.parentNode) {
+      seen.add(top = up);
+    }
+
+    return top;
   };
 
   for (const record of records) {
@@ -157,6 +174,26 @@ function onMutations (watcher: Watcher, records: MutationRecord[]): void {
     if (around && record.type === 'childList' && !around.hasAttribute('for')) {
       scope.forEach((el) => { if (around.contains(el)) dirty.add(el); });
     }
+  }
+
+  // A label can leave a scope inside a wrapper and then leave the wrapper, so that scope's removal record lacks it
+  const moved = new Set<HTMLLabelElement>();
+
+  for (const record of records) {
+    if (record.type !== 'childList') continue;
+
+    for (const node of [...Array.from(record.addedNodes), ...Array.from(record.removedNodes)]) {
+      for (const label of labelsIn(node)) moved.add(label);
+    }
+  }
+
+  for (const label of moved) {
+    const scope = watcher.roots.get(originRoot(label));
+
+    if (!scope) continue;
+
+    pastFor.get(label)?.forEach((id) => target(scope, id));
+    if (label.hasAttribute('for')) target(scope, label.htmlFor);
   }
 
   for (const [scope, set] of targets) {

@@ -42,6 +42,8 @@ export class DropletSpinner extends DropletElement {
 
   static override textOnFill = false;
 
+  static override delegatesFocus = false;
+
   timeAccumulator = 0;
   idx = 0;
   angle = 0;

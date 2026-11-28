@@ -27,3 +27,14 @@ test('the blob spinner paints on the canvas', async () => {
 
   host.remove();
 });
+
+test('an authored tabindex makes the spinner focusable', async () => {
+  const host = mount('<droplet-spinner tabindex="0"></droplet-spinner>');
+  const el = host.querySelector('droplet-spinner') as HTMLElement;
+
+  await settle(3);
+  el.focus();
+  expect(document.activeElement).toBe(el);
+
+  host.remove();
+});

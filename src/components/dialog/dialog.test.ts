@@ -328,3 +328,73 @@ test('modals closed and reopened out of order, or removed, still hand focus back
 
   host.remove();
 });
+
+test('inert an author sets on a page element while a modal is open outlives the modal', async () => {
+  const page  = mount('<p>Before</p>');
+  const later = mount('<p>After</p>');
+  const { host, el } = modal('<droplet-dialog label="X"><p>Body</p></droplet-dialog>');
+
+  el.open = true;
+  expect([page.inert, later.inert]).toEqual([true, true]);
+
+  page.inert = true;
+  await Promise.resolve();
+  later.inert = true;
+  el.removeAttribute('open');
+
+  expect([page.inert, later.inert, host.inert]).toEqual([true, true, false]);
+
+  el.open = true;
+  el.removeAttribute('open');
+  expect([page.inert, later.inert]).toEqual([true, true]);
+
+  page.remove();
+  later.remove();
+  host.remove();
+});
+
+test('an open native modal dialog, slotted in the modal or beside it, keeps Escape from the stack', () => {
+  const { host, el } = modal('<droplet-dialog label="X"><dialog id="inner"><button>In</button></dialog></droplet-dialog>');
+  const beside = document.createElement('dialog');
+
+  document.body.append(beside);
+  el.open = true;
+
+  for (const native of [el.querySelector('dialog')!, beside]) {
+    native.showModal();
+    escape();
+    expect(el.closing).toBe(false);
+    native.close();
+  }
+
+  escape();
+  expect(el.closing).toBe(true);
+
+  el.removeAttribute('open');
+  beside.remove();
+  host.remove();
+});
+
+test('a modal closed by focusin while it moves to a new parent keeps no openers', () => {
+  const { host, el } = modal('<button id="opener">Open</button><droplet-dialog label="X"><p>Body</p></droplet-dialog>');
+  const other = mount('');
+  let closed = false;
+
+  (host.querySelector('#opener') as HTMLButtonElement).focus();
+  el.open = true;
+  expect(el.openers.targets.length).toBeGreaterThan(0);
+
+  el.addEventListener('focusin', () => {
+    closed = true;
+    el.removeAttribute('open');
+  }, { once: true });
+
+  other.append(el);
+
+  expect(closed).toBe(true);
+  expect(el.modalActive).toBe(false);
+  expect(el.openers.targets).toEqual([]);
+
+  host.remove();
+  other.remove();
+});

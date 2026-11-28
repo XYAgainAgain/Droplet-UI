@@ -452,7 +452,7 @@ describe('whole-run review', () => {
     expect(plainPending(control)).toBe(false);
   });
 
-  test('a plain fill changed while unlit is the baseline for the next lit paint, rise history and a trough in its window kept', () => {
+  test('a plain fill changed while unlit is the baseline for the next lit paint, rise history and a trough in its window kept until a full fall ends the rise', () => {
     const control = {};
     const at      = [[0, 0, 0]] as const;
 
@@ -494,6 +494,11 @@ describe('whole-run review', () => {
     plain = 0.18;
 
     expect(again(50).check([0.24]).ok).toBe(true);
+
+    plain = 0.12;
+
+    expect(again(50).check([0.2]).ok).toBe(true);
+    expect(again(50).check([0.23]).ok).toBe(false);
   });
 
   test('ignores keywords that are only object prototype names', () => {
