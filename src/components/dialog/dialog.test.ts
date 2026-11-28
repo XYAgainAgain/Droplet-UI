@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 import { mount } from '../../testing/index.js';
 
 import type { DropletDialog } from './index.js';
+import type { DropletDrawer } from '../drawer/index.js';
 import '../../testing/define-all.js';
 
 test('opening sets aria-modal and mirrors the heading as the accessible name', () => {
@@ -191,6 +192,139 @@ test('content that closes the modal while it portals leaves no lock, inert state
   expect(host.inert).toBe(false);
   expect(document.body.style.getPropertyValue('overflow-y')).toBe('');
   expect(events).not.toContain('open');
+
+  host.remove();
+});
+
+function closeEvent (el: HTMLElement): Promise<void> {
+  return new Promise((resolve) => el.addEventListener('close', () => resolve(), { once: true }));
+}
+
+test('Escape closes only the top of two stacked dialogs, and the lower one takes back focus and interaction', async () => {
+  await vi.waitFor(() => expect(document.body.style.overflow).toBe(''));
+
+  const host  = mount('<droplet-dialog label="Lower"><button>Inner</button><droplet-dialog label="Upper"><p>Top</p></droplet-dialog></droplet-dialog>');
+  const lower = host.querySelector('droplet-dialog[label="Lower"]') as DropletDialog;
+  const upper = host.querySelector('droplet-dialog[label="Upper"]') as DropletDialog;
+  const inner = host.querySelector('button') as HTMLButtonElement;
+
+  lower.open = true;
+  inner.focus();
+  upper.open = true;
+
+  expect(lower.inert).toBe(true);
+  expect(upper.inert).toBe(false);
+
+  const upperClosed = closeEvent(upper);
+  escape();
+  expect(upper.closing).toBe(true);
+  expect(lower.closing).toBe(false);
+  await upperClosed;
+
+  expect(lower.open).toBe(true);
+  expect(lower.inert).toBe(false);
+  expect(host.inert).toBe(true);
+  expect(document.activeElement).toBe(inner);
+  expect(document.body.style.overflow).toBe('hidden');
+
+  const lowerClosed = closeEvent(lower);
+  escape();
+  await lowerClosed;
+
+  expect(document.querySelector('[inert]')).toBeNull();
+  expect(document.body.style.overflow).toBe('');
+
+  host.remove();
+});
+
+test('a drawer over a dialog closes alone on Escape, and outlives the dialog being removed beneath it', async () => {
+  await vi.waitFor(() => expect(document.body.style.overflow).toBe(''));
+
+  const host   = mount('<droplet-dialog label="Dialog"><p>x</p></droplet-dialog><droplet-drawer label="Nav"><nav>x</nav></droplet-drawer>');
+  const dialog = host.querySelector('droplet-dialog') as DropletDialog;
+  const drawer = host.querySelector('droplet-drawer') as DropletDrawer;
+
+  dialog.open = true;
+  drawer.open = true;
+  expect(dialog.inert).toBe(true);
+
+  const drawerClosed = closeEvent(drawer);
+  escape();
+  expect(dialog.closing).toBe(false);
+  await drawerClosed;
+
+  expect(dialog.open).toBe(true);
+  expect(dialog.inert).toBe(false);
+
+  drawer.open = true;
+  dialog.remove();
+  await Promise.resolve();
+
+  expect(dialog.modalActive).toBe(false);
+  expect(drawer.modalActive).toBe(true);
+  expect(host.inert).toBe(true);
+  expect(document.body.style.overflow).toBe('hidden');
+
+  drawer.removeAttribute('open');
+
+  expect(document.querySelector('[inert]')).toBeNull();
+  expect(document.body.style.overflow).toBe('');
+  expect([...host.childNodes].some((node) => node.nodeType === Node.COMMENT_NODE)).toBe(false);
+
+  host.remove();
+});
+
+test('an open popover in an inert part of the modal leaves Escape to the modal', () => {
+  const { host, el } = modal(`
+    <droplet-dialog label="Outer">
+      <section><droplet-popover><button slot="trigger">Open</button><div slot="content">x</div></droplet-popover></section>
+      <button>Other</button>
+    </droplet-dialog>`);
+  const popover = el.querySelector('droplet-popover') as HTMLElement & { open (): void; isOpen: boolean };
+
+  el.open = true;
+  popover.open();
+  el.querySelector('section')!.inert = true;
+  (el.querySelector('droplet-dialog > button') as HTMLButtonElement).focus();
+  escape();
+
+  expect(el.closing).toBe(true);
+
+  el.removeAttribute('open');
+  host.remove();
+});
+
+test('modals closed and reopened out of order, or removed, still hand focus back to the page opener', async () => {
+  const host   = mount('<button id="page">Page</button><droplet-dialog label="A"><button id="in-a">A</button></droplet-dialog><droplet-dialog label="B"><button id="in-b">B</button></droplet-dialog>');
+  const a      = host.querySelector('droplet-dialog[label="A"]') as DropletDialog;
+  const b      = host.querySelector('droplet-dialog[label="B"]') as DropletDialog;
+  const button = (id: string): HTMLButtonElement => document.getElementById(id) as HTMLButtonElement;
+
+  button('page').focus();
+  a.open = true;
+  button('in-a').focus();
+  b.open = true;
+  a.removeAttribute('open');
+
+  button('in-b').focus();
+  a.open = true;
+  b.removeAttribute('open');
+  a.removeAttribute('open');
+
+  expect(document.activeElement).toBe(button('page'));
+  expect(document.querySelector('[inert]')).toBeNull();
+  expect([a.openers.targets, b.openers.targets]).toEqual([[], []]);
+
+  a.open = true;
+  button('in-a').focus();
+  b.open = true;
+  a.removeAttribute('open');
+  button('in-a').remove();
+  b.remove();
+  await Promise.resolve();
+
+  expect(document.activeElement).toBe(button('page'));
+  expect(b.openers.targets).toEqual([]);
 
   host.remove();
 });

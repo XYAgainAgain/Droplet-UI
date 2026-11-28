@@ -76,13 +76,22 @@ export function materialRecord (name: string, doc?: Document): Readonly<Material
   return record ? { ...MATTE, ...record } : null;
 }
 
-// By intensity × luma, capped per control
+// Ties fall to the id, so the painters and capKey see one order whatever order the lights arrive in
+const brighter = (a: Light, b: Light): number => b.intensity * luma(b.rgb) - a.intensity * luma(a.rgb) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// Every ambient light (position-free, so their sum is exact), then the strongest positional lights by intensity × luma
 export function strongest (lights: readonly Light[]): Light[] {
-  return [...lights]
-    .sort((a, b) => b.intensity * luma(b.rgb) - a.intensity * luma(a.rgb))
-    .slice(0, MAX_LIGHTS_PER_CONTROL);
+  const ambient: Light[] = [];
+  const positional: Light[] = [];
+
+  for (const light of lights) (light.kind === 'ambient' ? ambient : positional).push(light);
+
+  positional.sort(brighter);
+
+  return [...ambient, ...positional.slice(0, MAX_LIGHTS_PER_CONTROL)];
 }
 
+// One screen pass each, so capped like positional lights
 export function causticsOf (lights: readonly Light[]): Caustic[] {
   const out: Caustic[] = [];
 
@@ -90,7 +99,7 @@ export function causticsOf (lights: readonly Light[]): Caustic[] {
     if (light.caustics > 0 && light.intensity > 0) out.push({ rgb: light.rgb, amount: light.caustics * Math.min(1, light.intensity * 8) });
   }
 
-  return out;
+  return out.sort((a, b) => b.amount - a.amount).slice(0, MAX_LIGHTS_PER_CONTROL);
 }
 
 function luma (rgb: RGB): number {
@@ -161,20 +170,243 @@ export function contrast (a: RGB, b: RGB): number {
 
 const screen = (a: number, b: number): number => 1 - (1 - a) * (1 - b);
 
-// Light and shadow budgets bisect separately until the label holds WCAG AA against the brightest
-// and darkest painted colors, or never worsens if it started below
-export function shade (fill: RGB, text: RGB | null, ambient: RGB, lights: Incidence[], material: Readonly<MaterialRecord>): Shading {
+// OKLCH hue degrees a tinted light may turn a chromatic fill; a fill below CHROMA_FREE takes any tint, full cap from CHROMA_CAPPED
+const HUE_CAP = 8;
+const CHROMA_FREE = 0.02;
+const CHROMA_CAPPED = 0.08;
+
+function oklch (rgb: RGB): { c: number; h: number } {
+  const lin = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  const l = Math.cbrt(0.4122214708 * lin[0]! + 0.5363325363 * lin[1]! + 0.0514459929 * lin[2]!);
+  const m = Math.cbrt(0.2119034982 * lin[0]! + 0.6806995451 * lin[1]! + 0.1073969566 * lin[2]!);
+  const s = Math.cbrt(0.0883024619 * lin[0]! + 0.2817188376 * lin[1]! + 0.6299787005 * lin[2]!);
+  const a = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s;
+  const b = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s;
+
+  return { c: Math.hypot(a, b), h: Math.atan2(b, a) / DEG };
+}
+
+const flat = (fill: RGB, multiply: RGB, over: RGB): RGB => fill.map((c, i) => screen(c * multiply[i]!, over[i]!)) as unknown as RGB;
+
+// A tint mixes toward its luma-matched grey until the fill's hue turns no further than the cap
+function keepHue (fill: RGB, multiply: RGB, over: RGB): [RGB, RGB] {
+  const base  = oklch(fill);
+  const reach = Math.min(1, Math.max(0, (CHROMA_CAPPED - base.c) / (CHROMA_CAPPED - CHROMA_FREE)));
+  const cap   = HUE_CAP + (180 - HUE_CAP) * reach;
+
+  const turn = (m: RGB, o: RGB): number => {
+    const seen = oklch(flat(fill, m, o));
+
+    return seen.c < 1e-3 ? 0 : Math.abs(((seen.h - base.h + 540) % 360) - 180);
+  };
+
+  if (cap >= 180 || turn(multiply, over) <= cap) return [multiply, over];
+
+  const weight = [0.2126, 0.7152, 0.0722] as const;
+  const mass   = fill.reduce((sum, c, i) => sum + weight[i]! * c, 0) || 1;
+  const grey   = fill.reduce((sum, c, i) => sum + weight[i]! * c * multiply[i]!, 0) / mass;
+  const lift   = over.reduce((sum, o, i) => sum + weight[i]! * o, 0);
+  const mix    = (t: number): [RGB, RGB] => [
+    multiply.map((m) => grey + t * (m - grey)) as unknown as RGB,
+    over.map((o) => lift + t * (o - lift)) as unknown as RGB,
+  ];
+
+  const [m, o] = mix(bisect((t) => turn(...mix(t)) <= cap));
+
+  if (turn(m, o) <= cap) return [m, o];
+
+  // A neutral screen or multiply still turns some hues (blue toward violet), so the screen shrinks first, then the multiply
+  const scaled = (k: number): RGB => o.map((v) => v * k) as unknown as RGB;
+  const k      = bisect((x) => turn(m, scaled(x)) <= cap);
+
+  if (turn(m, scaled(k)) <= cap) return [m, scaled(k)];
+
+  const none: RGB = [0, 0, 0];
+  const toward = (j: number): RGB => m.map((v) => 1 - j * (1 - v)) as unknown as RGB;
+
+  return [toward(bisect((j) => turn(toward(j), none) <= cap)), none];
+}
+
+function exposureOf (ambient: RGB, lights: readonly Incidence[]): RGB {
   const exposure: [number, number, number] = [ambient[0], ambient[1], ambient[2]];
 
   for (const light of lights) {
     for (let i = 0; i < 3; i++) exposure[i]! += light.rgb[i]! * light.intensity * light.facing;
   }
 
-  // Exposure 1 leaves colors unchanged; below 1 the fill multiplies toward it, above 1 the excess screens on
+  return exposure;
+}
+
+// Exposure 1 leaves colors unchanged; below 1 the fill multiplies toward it, above 1 the excess screens on
+function flatLayers (fill: RGB, exposure: RGB, material: Readonly<MaterialRecord>): [RGB, RGB] {
   const blend = (e: number): number => 1 + material.diffuse * (e - 1);
 
-  const multiply = exposure.map((e) => Math.max(1 - MAX_DARKEN, Math.min(1, blend(e)))) as unknown as RGB;
-  const over     = exposure.map((e) => Math.min(MAX_BRIGHTEN, Math.max(0, blend(e) - 1))) as unknown as RGB;
+  return keepHue(
+    fill,
+    exposure.map((e) => Math.max(1 - MAX_DARKEN, Math.min(1, blend(e)))) as unknown as RGB,
+    exposure.map((e) => Math.min(MAX_BRIGHTEN, Math.max(0, blend(e) - 1))) as unknown as RGB,
+  );
+}
+
+// Viewport px between sample columns and rows: a full-height unsampled strip on a surface up to 580 px tall stays under
+// WCAG's small-area allowance (341×256 px of a 1024×768 screen); past SAMPLE_MAX per side they spread wider
+const SAMPLE_STEP = 150;
+const SAMPLE_MAX = 8;
+
+export type SampleGrid = ReadonlyArray<readonly [x: number, y: number, fill: number]>;
+
+const grids = new Map<string, SampleGrid>();
+
+// Fractions of the half-extents, sized from the canvas so a wobbling body never changes the grid; one layer per fill,
+// since a painter's fills cover parts of the surface this can't see, and a bright one must not hide a dim one's flash
+export function sampleGrid (width: number, height: number, fills = 1): SampleGrid {
+  const nx  = Math.min(SAMPLE_MAX, Math.max(3, Math.ceil((0.9 * width) / SAMPLE_STEP) + 1));
+  const ny  = Math.min(SAMPLE_MAX, Math.max(3, Math.ceil((0.9 * height) / SAMPLE_STEP) + 1));
+  const key = `${nx}x${ny}x${fills}`;
+
+  let grid = grids.get(key);
+
+  if (!grid) {
+    const out: [number, number, number][] = [];
+
+    for (let f = 0; f < fills; f++) {
+      for (let j = 0; j < ny; j++) {
+        for (let i = 0; i < nx; i++) out.push([-0.9 + (1.8 * i) / (nx - 1), -0.9 + (1.8 * j) / (ny - 1), f]);
+      }
+    }
+
+    grids.set(key, grid = Object.freeze(out));
+  }
+
+  return grid;
+}
+
+const NEUTRAL: { ambient: RGB; lights: Incidence[] } = { ambient: [1, 1, 1], lights: [] };
+
+export interface Sampler {
+  // Bit i set where lights[i] reaches the point
+  masks: number[];
+  // gain scales the lights in only (a bitmask over lights); without only, every light and the plain fill
+  levels (gain: number, only?: number): number[];
+}
+
+// WCAG luminance at each grid point of a box (viewport px) for its layer's fill, lit by the lights whose regions
+// hold it, through shade() against the label and paintShading's flat, side-light, and sheen layers
+export function surfaceSampler (fills: readonly RGB[], text: RGB | null, lights: readonly Light[], material: Readonly<MaterialRecord>, gloss: number, box: { x: number; y: number; ex: number; ey: number }, grid: SampleGrid): Sampler {
+  const masks = grid.map(([fx, fy]) => {
+    const px = box.x + fx * box.ex;
+    const py = box.y + fy * box.ey;
+
+    let mask = 0;
+
+    lights.forEach((light, i) => {
+      const r = light.region;
+
+      if (!r || (py >= r.top && py <= r.bottom && px >= r.left && px <= r.right)) mask |= 1 << i;
+    });
+
+    return mask;
+  });
+
+  const hitsFor = (set: readonly Light[]): Map<number, { ambient: RGB; lights: Incidence[] }> => {
+    const out = new Map<number, { ambient: RGB; lights: Incidence[] }>();
+
+    for (const mask of masks) {
+      if (!out.has(mask)) out.set(mask, mask ? incidences(set.filter((_, i) => mask & (1 << i)), box.x, box.y) : NEUTRAL);
+    }
+
+    return out;
+  };
+
+  const steady = hitsFor(lights);
+
+  // The canvas shades every fill with the first fill's shading, hue cap and label contrast included
+  const sample = (hits: Map<number, { ambient: RGB; lights: Incidence[] }>, gain: number): number[] => {
+    const shadings = new Map<number, Shading>();
+
+    return grid.map(([fx, fy, f], i) => {
+      const mask = masks[i]!;
+
+      let shading = shadings.get(mask);
+
+      if (!shading) {
+        const hit     = hits.get(mask)!;
+        const ambient = gain === 1 ? hit.ambient : hit.ambient.map((a) => a * gain) as unknown as RGB;
+        const seen    = gain === 1 ? hit.lights : hit.lights.map((light) => ({ ...light, intensity: light.intensity * gain }));
+
+        shadings.set(mask, shading = shade(fills[0]!, text, ambient, seen, material));
+      }
+
+      return pointLevel(fills[f]!, shading, material, gloss, fx * box.ex, fy * box.ey, box.ex, box.ey);
+    });
+  };
+
+  return {
+    masks,
+    levels (gain, only) {
+      if (only === undefined || gain === 1) return sample(steady, gain);
+
+      return sample(hitsFor(lights.map((light, i) => (only & (1 << i) ? { ...light, intensity: light.intensity * gain } : light))), 1);
+    },
+  };
+}
+
+function pointLevel (fill: RGB, { multiply, screen: over, lights, lightScale, darkScale }: Shading, material: Readonly<MaterialRecord>, gloss: number, dx: number, dy: number, ex: number, ey: number): number {
+  const color = fill.map((c, i) => c * multiply[i]!);
+
+  for (const light of lights) {
+    const reach  = Math.abs(light.dirX) * ex + Math.abs(light.dirY) * ey || 1;
+    const t      = (dx * light.dirX + dy * light.dirY) / reach;
+    const amount = light.intensity * light.raking * (1 - 0.6 * light.softness) * SIDE;
+
+    for (let i = 0; i < 3; i++) {
+      color[i] = t > 0
+        ? screen(color[i]!, Math.min(MAX_BRIGHTEN, light.rgb[i]! * amount * lightScale) * t)
+        : color[i]! * (1 + darkScale * Math.min(MAX_DARKEN, amount * SHADOW) * t);
+    }
+  }
+
+  for (let i = 0; i < 3; i++) color[i] = screen(color[i]!, over[i]!);
+
+  // Mirrors paintGloss's sheen
+  if (material.specular > 0) {
+    const radius = Math.max(2, 2 * Math.min(ex, ey) * (0.95 - 0.6 * gloss) + 2 * Math.max(ex, ey) * 0.12 * (1 - gloss));
+    const knee   = 0.35 + 0.3 * (1 - gloss);
+
+    for (const light of lights.slice(0, 2)) {
+      const peak = Math.min(MAX_BRIGHTEN, material.specular * light.intensity * (1 - 0.4 * light.softness) * lightScale);
+      const d    = Math.hypot(dx - light.dirX * 0.55 * light.raking * ex, dy - light.dirY * 0.55 * light.raking * ey) / radius;
+      const v    = d <= knee ? peak * (1 - 0.65 * d / knee) : d < 1 ? peak * 0.35 * (1 - d) / (1 - knee) : 0;
+
+      for (let i = 0; i < 3; i++) color[i] = screen(color[i]!, light.rgb[i]! * v);
+    }
+  }
+
+  return luminance(color as unknown as RGB);
+}
+
+// Keys the lights the cap keeps and the sheen pair, ignoring order so near-equal lights swapping places don't change it.
+// zoned is for positional lights some of which reach only part of the control: each zone caps its subset, so the whole order counts.
+export function capKey (lights: readonly Light[], zoned = false): string {
+  let positional = 0;
+
+  for (const light of lights) if (light.kind !== 'ambient') positional++;
+
+  // With two or fewer the sheen pair can't change, and with four or fewer every light is kept
+  if (positional <= 2) return '';
+
+  if (zoned) return lights.filter((light) => light.kind !== 'ambient').sort(brighter).map((light) => light.id).join('>');
+
+  const kept = strongest(lights).filter((light) => light.kind !== 'ambient').map((light) => light.id);
+  const pair = kept.slice(0, 2).sort().join(',');
+
+  return positional > MAX_LIGHTS_PER_CONTROL ? `${[...kept].sort().join(',')}/${pair}` : pair;
+}
+
+// Light and shadow budgets bisect separately until the label holds WCAG AA against the brightest
+// and darkest painted colors, or never worsens if it started below
+export function shade (fill: RGB, text: RGB | null, ambient: RGB, lights: Incidence[], material: Readonly<MaterialRecord>): Shading {
+  const [multiply, over] = flatLayers(fill, exposureOf(ambient, lights), material);
 
   // Upper bounds on what paintShading lays down, every layer's peak stacked at one point
   const raking = (light: Incidence): number => light.intensity * light.raking * (1 - 0.6 * light.softness) * SIDE;
@@ -318,7 +550,7 @@ export function paintShading (ctx: CanvasRenderingContext2D, path: Path2D, bound
   ctx.globalCompositeOperation = 'source-over';
 }
 
-// The sheen is fixed and stretches with the body; the rim strokes the outline, so it's live
+// The sheen is fixed and stretches with the body; the rim strokes the outline, so it's live. pointLevel mirrors the sheen.
 function paintGloss (ctx: CanvasRenderingContext2D, path: Path2D, bounds: Bounds, lights: Incidence[], material: Readonly<MaterialRecord>, gloss: number, lightScale: number, phase: ShadePhase): void {
   const cx      = bounds.x + bounds.w / 2;
   const cy      = bounds.y + bounds.h / 2;

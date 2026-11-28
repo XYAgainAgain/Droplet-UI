@@ -51,25 +51,36 @@ import type { Border }           from './types.js';
 import type { PaintOptions }     from './types.js';
 import type { WirePressOptions } from './types.js';
 import { LOG_PREFIX }            from '../registry/tags.js';
+import { isLegacy }              from '../registry/index.js';
 import { readToken } from '../theme/token-read.js';
 import { syncColorPick } from '../theme/pick.js';
 import { onPresetRegistered } from '../presets/index.js';
 
 import { anchored }              from '../light/index.js';
 import { defaultRig }            from '../light/index.js';
+import { flashGuarded }          from '../light/index.js';
 import { forEachLightSubscriber } from '../light/index.js';
 import { lightGeneration }       from '../light/index.js';
 import { lightsFor }             from '../light/index.js';
+import { PLAIN_LIGHTS }          from '../light/index.js';
+import { noteUnlit }             from '../light/index.js';
+import { plainPending }          from '../light/index.js';
+import { surfaceGate }           from '../light/index.js';
+import { normalizeLight }        from '../light/index.js';
 import { subscribeLights }       from '../light/index.js';
 import type { Light }            from '../light/index.js';
 import type { ResolvedRegion }   from '../light/index.js';
 import { lightSignature }        from '../light/signature.js';
 import { forgetRelight }         from '../light/relight.js';
 import { relight }               from '../light/relight.js';
+import { relightAfter }          from '../light/relight.js';
 import { watchRelight }          from '../light/relight.js';
 
 import { causticsOf }            from '../material/index.js';
 import { incidences }            from '../material/index.js';
+import { capKey }                from '../material/index.js';
+import { sampleGrid }            from '../material/index.js';
+import { surfaceSampler }        from '../material/index.js';
 import { maskRegion }            from '../material/index.js';
 import { materialRecord }        from '../material/index.js';
 import { MATTE }                 from '../material/index.js';
@@ -282,6 +293,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // False keeps the plain connect path, with no resolver
   static usesResolver = false;
+
+  // False for a class with nothing focusable inside, so an authored tabindex focuses the host itself
+  static delegatesFocus = true;
 
   // Replayed through setters on upgrade; subclasses spread it so a new axis reaches every component
   static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', ...KNOBS, 'config'];
@@ -531,14 +545,25 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // Re-resolved with the main body; profile is its layer, like profile() for the main body
   createBody (shape: Shape, profile: Partial<DropletConfig> = {}): DropletBody {
     if (!this.usesResolver) {
-      return new DropletBody({ ...shape, config: { ...profile } });
+      return this.adoptBody(new DropletBody({ ...shape, config: { ...profile } }));
     }
 
     const record = this.resolveFor(profile);
-    const body   = new DropletBody({ ...shape, config: { ...record.config } });
+    const body   = this.adoptBody(new DropletBody({ ...shape, config: { ...record.config } }));
 
     this.seedResolved(body, record);
     this.extraBodies.set(body, profile);
+
+    return body;
+  }
+
+  // Call on every body built outside createBody; jelly-* tags keep the fixed reach and an uncapped bulge
+  adoptBody (body: DropletBody): DropletBody {
+    if (isLegacy(this)) {
+      body.sizeAwareReach = false;
+    } else {
+      body.bulgeCap = Math.max(0, (this.constructor as typeof DropletElement).PAD - 8);
+    }
 
     return body;
   }
@@ -676,7 +701,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   constructor () {
     super();
 
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
+    this.attachShadow({ mode: 'open', delegatesFocus: isLegacy(this) || (this.constructor as typeof DropletElement).delegatesFocus });
   }
 
   // Subclass hooks
@@ -734,6 +759,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       this.build();
     }
 
+    // The attribute observer is off while detached, so a tabindex change then lands here
+    if (!isLegacy(this)) {
+      this.syncTabStops();
+    }
+
     this.observeResize();
 
     // Unobserved host attributes still restyle (variant → --droplet-fill, inline tokens, state classes)
@@ -744,6 +774,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         // A color= expression can lean on inline tokens or classes, so its on-color follows them
         if (this.hasAttribute('color') && records.some((record) => record.attributeName === 'style' || record.attributeName === 'class')) {
           syncColorPick(this);
+        }
+
+        if (!isLegacy(this) && records.some((record) => record.attributeName === 'tabindex')) {
+          this.syncTabStops();
         }
 
         this.requestFrame();
@@ -940,12 +974,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       // Seeded so the membrane is born with its final sample count, not rebuilt after
       const resolved = this.usesResolver ? this.resolution() : null;
 
-      this.body = new DropletBody({
+      this.body = this.adoptBody(new DropletBody({
         width:  shape.width,
         height: shape.height,
         radius: shape.radius,
         config: resolved ? { ...resolved.config } : this.config,
-      });
+      }));
 
       if (resolved) {
         this.seedResolved(this.body, resolved);
@@ -1158,7 +1192,17 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       }).join(';')
       : '';
 
-    const signature = `${lightSignature(lights, true)}@${where}`;
+    // The cap and sheen pair come from the lights that reach the control; an unmeasured canvas counts as partly reached
+    let capped = '';
+
+    if (lights) {
+      const rects = this.lightCanvases().map((canvas) => this.lightRects.get(canvas));
+      const reach = lights.filter((light) => !light.region || rects.some((rect) => !rect || overlaps(light.region!, rect)));
+
+      capped = capKey(reach, reach.some((light) => light.kind !== 'ambient' && light.region && rects.some((rect) => !rect || !covers(light.region!, rect))));
+    }
+
+    const signature = `${lightSignature(lights, true)}@${where}#${capped}${lights === PLAIN_LIGHTS ? '#plain' : ''}`;
 
     if (signature === this.litSignature) {
       return;
@@ -1180,7 +1224,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       this.litCache = page === null && this.materialRecordCache.defaultLight ? defaultRig(isRTL(this)) : page;
     }
 
-    return this.litCache && this.litCache.length > 0 ? this.litCache : null;
+    if (this.litCache && this.litCache.length > 0) return this.litCache;
+
+    if (plainPending(this)) return PLAIN_LIGHTS;
+
+    noteUnlit(this);
+
+    return null;
   }
 
   materialText (): RGB | null {
@@ -1209,6 +1259,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     painted = true,
     solid = false,
     owner: object | null = null,
+    extra: readonly string[] = [],
   ): void {
     if (!points.length) {
       if (!painted) redraw(ctx);
@@ -1293,10 +1344,91 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       }
     }
 
-    const text     = this.materialText();
     const fill     = rgbOf(surface);
     const material = this.materialRecordCache;
+
     const gloss    = this.glossKnob;
+    const text     = this.materialText();
+
+    let hold: Light | null = null;
+
+    if (flashGuarded(lights)) {
+      const fills   = [fill, ...extra.map(rgbOf)];
+      const box     = { x: vx, y: vy, ex, ey };
+      const grid    = sampleGrid(cssW * unitX, cssH * unitY, fills.length);
+      const sampler = surfaceSampler(fills, text, lights, material, gloss, box, grid);
+      const plainly = (): number[] => surfaceSampler(fills, text, [], material, gloss, box, grid).levels(1);
+      const gate    = surfaceGate(this, owner ?? this, grid, this.ownerDocument, performance.now(), plainly);
+      const full    = sampler.levels(1);
+      const asked   = gate.check(full);
+
+      let gain    = 1;
+      let only: number | undefined;
+      let showing = full;
+
+      if (!asked.ok) {
+        relightAfter(this, asked.wait);
+
+        // Side-light shadow brightens as gain falls, so a bisected gain can miss; the last held gain, then 0, back it up
+        const search = (mask?: number): number | null => {
+          const fits = (g: number): boolean => gate.check(sampler.levels(g, mask)).ok;
+
+          // A hold keeps its gain until a slot frees, which spares the search and can't oscillate
+          if (mask === undefined && gate.gain < 1 && fits(gate.gain)) return gate.gain;
+
+          let lo = 0;
+          let hi = 1;
+
+          for (let i = 0; i < 10; i++) {
+            const mid = (lo + hi) / 2;
+
+            if (fits(mid)) lo = mid;
+            else hi = mid;
+          }
+
+          return [lo, gate.gain, 0].find(fits) ?? null;
+        };
+
+        // Lights that reach held points only dim alone, so the rest of the surface keeps its light
+        let alone = 0;
+
+        lights.forEach((_, i) => {
+          const bit = 1 << i;
+
+          if (sampler.masks.some((mask) => mask & bit) && sampler.masks.every((mask, p) => !(mask & bit) || asked.blocked[p])) alone |= bit;
+        });
+
+        const part = alone ? search(alone) : null;
+
+        if (part !== null) {
+          gain = part;
+          only = alone;
+        } else {
+          gain = search() ?? 0;
+        }
+
+        showing = sampler.levels(gain, only);
+      }
+
+      gate.record(showing, only === undefined ? gain : 1, lights === PLAIN_LIGHTS, gain < 1);
+
+      if (gain < 1) {
+        const dimmed = new Set(lights.filter((_, i) => only === undefined || only & (1 << i)));
+        const dim    = (list: Light[]): Light[] => list.map((light) => (dimmed.has(light) ? Object.freeze({ ...light, intensity: light.intensity * gain }) : light));
+
+        everywhere.splice(0, everywhere.length, ...dim(everywhere));
+
+        for (const zone of zones.values()) zone.lights = dim(zone.lights);
+
+        if (only === undefined) hold = normalizeLight({ kind: 'ambient', intensity: gain, id: '~hold' });
+      }
+
+      // A plain transition that lands draws as unlit does, so its last frame matches the unlit path exactly
+      if (lights === PLAIN_LIGHTS && gain === 1) {
+        if (!painted) redraw(ctx);
+        return;
+      }
+    }
 
     // The painting space to viewport px, so caustics run continuously across controls
     const toViewport = new DOMMatrix()
@@ -1347,7 +1479,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       const scale = Math.hypot(device.a, device.b) || 1;
       const sig   = [
         surface, text?.join(',') ?? '', material.diffuse, material.specular, material.sharpness, material.rim, gloss,
-        lightSignature(zoneLights, true), Math.round(rotation * 100), Math.round(scale * 20),
+        lightSignature(zoneLights, true), capKey(zoneLights), Math.round(rotation * 100), Math.round(scale * 20),
         zoneLights.some((light) => light.kind === 'point') ? `${Math.round(vx / 2)},${Math.round(vy / 2)}` : '',
       ].join('|');
 
@@ -1388,7 +1520,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return fresh;
     };
 
-    const baseLights = baseKey ? [...everywhere, ...zones.get(baseKey)!.lights] : everywhere;
+    const lit        = baseKey ? [...everywhere, ...zones.get(baseKey)!.lights] : everywhere;
+    const baseLights = lit.length || !hold ? lit : [hold];
     const zoned      = rect !== undefined && zones.size > (baseKey ? 1 : 0);
     const cached     = plain && !painted && !zoned && owner && baseLights.length ? cachedShade(owner, baseLights) : null;
 
@@ -1585,7 +1718,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   // For a capsule track painted outside paintBody (slider, range)
-  shadeTrack (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, surface: string, redraw: (target: CanvasRenderingContext2D) => void): void {
+  // accents names the other colors redraw lays down, which flash safety measures too
+  shadeTrack (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, surface: string, redraw: (target: CanvasRenderingContext2D) => void, accents?: () => string[]): void {
     const lights = this.litLights();
 
     if (!lights) {
@@ -1598,7 +1732,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     const place = { centerX: 0, centerY: 0, cssW: this.cssW, cssH: this.cssH, rotation: 0, scaleX: 1, scaleY: 1 };
 
-    this.paintLit(ctx, path, [{ x, y }, { x: x + width, y: y + height }], lights, surface, place, redraw);
+    this.paintLit(ctx, path, [{ x, y }, { x: x + width, y: y + height }], lights, surface, place, redraw, true, false, null, accents?.() ?? []);
   }
 
   // Painting is synchronous: whatever a returned promise draws lands on a cleared canvas
@@ -1834,8 +1968,23 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return;
     }
 
-    this.hostFocusTarget.tabIndex = this.hasAttribute('disabled') ? -1 : 0;
-    this.removeAttribute('tabindex');
+    this.hostFocusTarget.tabIndex = this.innerTabIndex(this.hasAttribute('disabled'));
+  }
+
+  // Re-run when the host tabindex changes; a control with a private inner tab stop overrides it
+  syncTabStops (): void {
+    this.syncHostFocusTarget();
+  }
+
+  // The host attribute places the shadow scope in the page order, so the inner stop only opts in or out.
+  // jelly-* tags discard the host attribute instead.
+  innerTabIndex (disabled: boolean): number {
+    if (isLegacy(this)) {
+      this.removeAttribute('tabindex');
+      return disabled ? -1 : 0;
+    }
+
+    return disabled || parseInt(this.getAttribute('tabindex') ?? '', 10) < 0 ? -1 : 0;
   }
 
   // Interaction helpers

@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import { mount } from '../../testing/index.js';
 
@@ -16,18 +17,71 @@ test('mirrors text into the bubble and describes the trigger', () => {
   host.remove();
 });
 
-test('shows on pointerenter and hides on pointerleave', () => {
+test('stays open while the pointer is on the bubble, closes after it leaves, and Escape closes it while hovered', async () => {
   const host = mount('<droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip>');
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;
   const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+  const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms));
 
-  el.dispatchEvent(new Event('pointerenter'));
+  const trigger = host.querySelector('button')!;
+
+  await userEvent.hover(trigger);
   expect(bubble.hasAttribute('data-show')).toBe(true);
 
-  el.dispatchEvent(new Event('pointerleave'));
+  // Not a timed gap crossing: under parallel load it races the 200 ms close delay
+  await userEvent.hover(bubble, { force: true });
+  await wait(300);
+  expect(bubble.hasAttribute('data-show')).toBe(true);
+
+  el.dispatchEvent(new PointerEvent('pointerleave'));
+  el.dispatchEvent(new PointerEvent('pointerenter'));
+  await wait(300);
+  expect(bubble.hasAttribute('data-show')).toBe(true);
+
+  await userEvent.unhover(bubble);
+  await wait(300);
   expect(bubble.hasAttribute('data-show')).toBe(false);
 
+  await userEvent.hover(trigger);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect(bubble.hasAttribute('data-show')).toBe(false);
+
+  await userEvent.unhover(trigger);
   host.remove();
+});
+
+test('follows a scrolling container by translate, leaving left and top alone, and inside a transformed block at the origin', async () => {
+  const content = '<div style="height: 100px"></div><droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip><div style="height: 600px"></div>';
+  const markups = [
+    `<div style="height: 200px; overflow: auto">${content}</div>`,
+    `<div style="position: fixed; inset: 0 auto auto 0; width: 300px; height: 200px; overflow: auto"><div style="transform: translateZ(0)">${content}</div></div>`,
+  ];
+
+  for (const [i, markup] of markups.entries()) {
+    const host = mount(markup);
+    const scroller = host.firstElementChild as HTMLElement;
+    const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+    const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+
+    el.show();
+    const { left, top } = bubble.style;
+    const gap = (): number => el.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom;
+    const before = gap();
+
+    scroller.scrollTop = 30;
+    await new Promise(resolve => scroller.addEventListener('scroll', resolve, { once: true }));
+
+    expect(Math.abs(gap() - before), markup).toBeLessThan(2);
+
+    if (i === 0) {
+      expect([bubble.style.left, bubble.style.top]).toEqual([left, top]);
+    }
+
+    el.hide();
+    expect(bubble.style.translate).toBe('');
+
+    host.remove();
+  }
 });
 
 test('repositions an open tooltip when its text changes', () => {
@@ -41,6 +95,31 @@ test('repositions an open tooltip when its text changes', () => {
 
   expect(bubble.style.left).not.toBe('999px');
 
+  host.remove();
+});
+
+test('places at fractional sizes from the rects, before and during the entrance scale', () => {
+  const host = mount('<div dir="rtl" style="position: fixed; left: 120.625px; top: 100px"><droplet-tooltip text="Info" placement="end"><button style="width: 30.5px">T</button></droplet-tooltip></div>');
+  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+
+  bubble.style.width = '40.25px';
+
+  const expected = `${Math.round(el.getBoundingClientRect().left - bubble.getBoundingClientRect().width - 8)}px`;
+
+  el.show();
+
+  expect(bubble.style.left).toBe(expected);
+
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    expect(bubble.getBoundingClientRect().width).toBeLessThan(bubble.offsetWidth - 1);
+  }
+
+  bubble.style.left = '999px';
+  el.reposition();
+  expect(bubble.style.left).toBe(expected);
+
+  el.hide();
   host.remove();
 });
 

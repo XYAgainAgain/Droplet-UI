@@ -9,7 +9,7 @@ import { ensureThemeTokens }    from '../../theme/index.js';
 import { syncColorPick }        from '../../theme/pick.js';
 import { variantColors }        from '../../theme/index.js';
 import { HTMLElementBase }      from '../../element/base.js';
-import { defineStrict, TAGS }   from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import otpStyles                from './otp.css?inline';
@@ -54,7 +54,7 @@ export class DropletOtp extends HTMLElementBase {
   pendingValue: string | null = null;
 
   static get observedAttributes (): string[] {
-    return ['length', 'size', 'variant', 'color', 'disabled', 'label', 'required', ...FORWARDED_ARIA];
+    return ['length', 'size', 'variant', 'color', 'disabled', 'label', 'required', 'tabindex', ...FORWARDED_ARIA];
   }
 
   connectedCallback (): void {
@@ -115,6 +115,7 @@ export class DropletOtp extends HTMLElementBase {
       case 'size':     canonicalizeSize(this);  break;
       case 'length':   this.render();           break;
       case 'disabled': this.syncDisabled();     break;
+      case 'tabindex': if (!isLegacy(this)) this.syncTabStops(); break;
       case 'label':    this.syncLabel(); this.refreshAria(); break;
     }
   }
@@ -154,7 +155,7 @@ export class DropletOtp extends HTMLElementBase {
       this.boxes.push(input);
     }
 
-    this.removeAttribute('tabindex');
+    this.syncTabStops();
     this.syncDisabled();
     this.syncLabel();
     this.refreshAria();
@@ -172,6 +173,20 @@ export class DropletOtp extends HTMLElementBase {
 
   get isDisabled (): boolean {
     return this.hasAttribute('disabled') || this.formDisabled;
+  }
+
+  // Mirrors DropletElement.innerTabIndex: an authored negative host tabindex takes every box out of the Tab order
+  syncTabStops (): void {
+    if (isLegacy(this)) {
+      this.removeAttribute('tabindex');
+      return;
+    }
+
+    const tab = parseInt(this.getAttribute('tabindex') ?? '', 10) < 0 ? -1 : 0;
+
+    for (const box of this.boxes || []) {
+      box.tabIndex = tab;
+    }
   }
 
   syncDisabled (): void {

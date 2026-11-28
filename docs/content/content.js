@@ -879,7 +879,7 @@ export const COMPONENTS = [
         "name": "type",
         "type": "string",
         "default": "text",
-        "description": "Native input type (text, email, password, search, ...). Password fields measure bullet glyphs for the caret ripple."
+        "description": "Input type: text, search, email, url, tel, password, number, date, month, week, time, datetime-local, or file; any other value runs as text. A named file field submits its files, or one empty file entry when none are chosen, as native does (jelly-input submits nothing). Password fields measure bullet glyphs for the caret ripple."
       },
       {
         "name": "label",
@@ -1201,6 +1201,11 @@ export const COMPONENTS = [
     "summary": "A one-time-code input: one box per digit with typing, backspace, arrow and paste handling.",
     "description": "Form-associated (the joined code submits like a native field). The digit row is pinned left-to-right even on RTL pages, because codes read that way in every locale. The first box carries autocomplete=\"one-time-code\" so SMS autofill works.",
     "attributes": [
+      {
+        "name": "tabindex",
+        "type": "number",
+        "description": "A negative value takes every digit box out of the Tab order; the boxes still take focus by pointer or script. Removing it restores the default. jelly-otp discards the attribute, as Jelly UI did."
+      },
       {
         "name": "required",
         "type": "boolean",
@@ -1603,6 +1608,11 @@ export const COMPONENTS = [
     "description": "The radios still group by their shared name attribute; this container adds role=\"radiogroup\" semantics with the legend linked as the accessible name via aria-labelledby, a wrapping flex layout (horizontal by default, vertical with direction=\"vertical\") and propagates its size attribute to child radios that have not set their own.",
     "attributes": [
       {
+        "name": "tabindex",
+        "type": "number",
+        "description": "A negative value takes the group's radios out of the Tab order; a radio still takes focus by pointer or script, and the arrow keys work from there. jelly-radio-group ignores the attribute, as Jelly UI did."
+      },
+      {
         "name": "label",
         "type": "string",
         "description": "Legend text shown above the items and linked to the group as its accessible name."
@@ -1764,19 +1774,19 @@ export const COMPONENTS = [
         "name": "step",
         "type": "number (string attribute)",
         "default": "1",
-        "description": "Increment values snap to during dragging and keyboard stepping (always treated as positive)."
+        "description": "Increment values snap to, counted from min: drags, keyboard steps, and the low and high values all land on the grid, like a native range. step=\"any\" turns snapping off, so drags are continuous. A non-positive or invalid step is treated as 1."
       },
       {
         "name": "low",
         "type": "number (string attribute)",
         "default": "(min)",
-        "description": "The lower selected value. Clamped into [min, max] and kept ≤ high."
+        "description": "The lower selected value. Clamped into [min, max], snapped to the step grid, and kept ≤ high."
       },
       {
         "name": "high",
         "type": "number (string attribute)",
         "default": "(max)",
-        "description": "The upper selected value. Clamped into [min, max] and kept ≥ low."
+        "description": "The upper selected value. Clamped into [min, max], snapped to the step grid, and kept ≥ low."
       },
       {
         "name": "label",
@@ -1911,8 +1921,12 @@ export const COMPONENTS = [
         "description": "Step by 10× the step increment."
       },
       {
+        "keys": "PageUp / PageDown",
+        "description": "Step by 10× the step increment."
+      },
+      {
         "keys": "Home / End",
-        "description": "Jump the focused knob to its minimum / maximum (clamped by the other knob)."
+        "description": "Jump the focused knob to min, or to the highest step that fits under max (max itself with step=\"any\"), clamped by the other knob."
       }
     ],
     "examples": [
@@ -4045,6 +4059,11 @@ export const COMPONENTS = [
     "summary": "A soft-body surface container; add `squish` to make it press in like a soft cushion and act as a button.",
     "attributes": [
       {
+        "name": "color",
+        "type": "string (any CSS color)",
+        "description": "Fills the card with any CSS color the browser understands (#beef69, oklch(), named colors). Text on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+      },
+      {
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
@@ -4127,7 +4146,7 @@ export const COMPONENTS = [
       {
         "name": "click",
         "detail": "-",
-        "description": "In squish mode: pointer tap, or a synthetic composed click on Enter/Space keyup."
+        "description": "In squish mode: a pointer tap, or a keyboard activation (Enter on keydown, Space on keyup)."
       }
     ],
     "slots": [
@@ -4170,7 +4189,7 @@ export const COMPONENTS = [
     "keyboard": [
       {
         "keys": "Enter / Space",
-        "description": "Squish mode: press-and-hold squishes; release activates."
+        "description": "Squish mode: the surface squishes while a key is held; Enter activates on keydown and Space on keyup."
       }
     ],
     "examples": [
@@ -4515,7 +4534,7 @@ export const COMPONENTS = [
     "slots": [
       {
         "name": "(default)",
-        "description": "Optional label text."
+        "description": "Optional label, text or markup; it updates live, and the content attribute replaces it."
       }
     ],
     "parts": [],
@@ -4625,6 +4644,11 @@ export const COMPONENTS = [
         "name": "decorative",
         "type": "boolean",
         "description": "Display-only hint: no button role and no tab stop, so the cap can sit inside a real button whose accessible name keeps the key text."
+      },
+      {
+        "name": "tabindex",
+        "type": "number",
+        "description": "A non-decorative keycap is a Tab stop by default. An authored value is kept, and setting decorative leaves it in place. jelly-kbd resets it to 0 and strips it when decorative, as Jelly UI did."
       },
       {
         "name": "size",
@@ -4994,7 +5018,7 @@ export const COMPONENTS = [
     "tag": "droplet-dialog",
     "group": "Overlays",
     "summary": "A modal dialog that springs in with a jello pop, locks the page and returns focus on close.",
-    "description": "While open it portals itself to <body>, freezes background scroll, inerts everything behind it (a true focus trap for keyboard and screen readers) and restores it all on close — even if removed mid-open. Named by its label attribute or its first heading.",
+    "description": "While open it portals itself to <body>, freezes background scroll, inerts everything behind it (a true focus trap for keyboard and screen readers) and restores it all on close — even if removed mid-open. Modals stack: one opened from another is the only live one, and closing it restores the one beneath. Named by its label attribute or its first heading.",
     "attributes": [
       {
         "name": "open",
@@ -5072,7 +5096,7 @@ export const COMPONENTS = [
     "keyboard": [
       {
         "keys": "Escape",
-        "description": "Closes the dialog."
+        "description": "Closes the topmost open modal; with a popover open inside it, Escape closes the popover first."
       },
       {
         "keys": "Tab",
@@ -5168,7 +5192,7 @@ export const COMPONENTS = [
     "keyboard": [
       {
         "keys": "Escape",
-        "description": "Closes the drawer."
+        "description": "Closes the topmost open modal; with a popover open inside it, Escape closes the popover first."
       }
     ],
     "examples": [
@@ -5450,7 +5474,7 @@ export const COMPONENTS = [
     "keyboard": [
       {
         "keys": "Escape",
-        "description": "Closes the panel."
+        "description": "Closes the panel (ignored while a modal covers it)."
       }
     ],
     "examples": [
@@ -5463,7 +5487,7 @@ export const COMPONENTS = [
     "tag": "droplet-tooltip",
     "group": "Overlays",
     "summary": "A lightweight tooltip that anchors a themed bubble over its trigger on hover or keyboard focus.",
-    "description": "The tooltip text is exposed as the trigger's accessible description via ARIA reflection (idrefs can't cross shadow roots). Escape dismisses without moving the pointer (WCAG 1.4.13). The bubble inverts with the theme and stays AA in both modes.",
+    "description": "The tooltip text is exposed as the trigger's accessible description via ARIA reflection (idrefs can't cross shadow roots). Escape dismisses without moving the pointer, and the bubble is hoverable (WCAG 1.4.13): it takes pointer events while shown and closes 200 ms after the pointer leaves both trigger and bubble (at once for touch). The bubble inverts with the theme and stays AA in both modes.",
     "attributes": [
       {
         "name": "text",

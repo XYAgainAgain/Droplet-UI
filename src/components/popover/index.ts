@@ -14,6 +14,13 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import popoverStyles         from './popover.css?inline';
 
+function insideInert (el: Element): boolean {
+  for (let node: Node | null = el; node; node = node.parentNode ?? (node as ShadowRoot).host ?? null) {
+    if ((node as HTMLElement).inert) return true;
+  }
+  return false;
+}
+
 /**
  * A click-triggered, non-modal floating panel anchored to its trigger.
  *
@@ -52,12 +59,17 @@ export class DropletPopover extends HTMLElementBase {
   };
 
   onDocumentKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+    if (event.key === 'Escape' && !event.defaultPrevented && this.takesEscape()) {
       // Marks it handled so an enclosing dialog or drawer stays open
       event.preventDefault();
       this.close();
     }
   };
+
+  // Enclosing modals defer to this so both agree on who owns Escape; under a higher modal it is inert and declines
+  takesEscape (): boolean {
+    return this.isOpen && !insideInert(this);
+  }
 
   static get observedAttributes (): string[] {
     return ['placement', 'size', 'label'];

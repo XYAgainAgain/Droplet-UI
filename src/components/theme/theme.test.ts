@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { mount, raf, settle } from '../../testing/index.js';
 
 import { DARK_TOKENS, LIGHT_TOKENS } from '../../theme/index.js';
+import { resolve } from '../../theme/pick.js';
 
 import type { DropletTheme } from './index.js';
 import '../../testing/define-all.js';
@@ -33,6 +34,19 @@ test('a custom accent publishes a resolved accent + readable on-color', async ()
   expect(accent).toBe('#7C3AED');
   expect(onAccent).toBe('#ffffff');
 
+  const theme = host.querySelector('droplet-theme') as DropletTheme;
+  let events = 0;
+  const count = (): void => void events++;
+
+  theme.style.setProperty('--brand', '#000');
+  theme.setAttribute('accent', 'var(--brand)');
+  await settle(3);
+
+  window.addEventListener('droplet-theme-change', count);
+  theme.style.setProperty('--brand', '#123');
+  await expect.poll(() => events).toBeGreaterThan(0);
+  window.removeEventListener('droplet-theme-change', count);
+
   host.remove();
 });
 
@@ -54,6 +68,75 @@ test('accent= and color= pick the same on-color for the same fill', async () => 
   theme.setAttribute('accent', 'var(--missing)');
   expect(read('background-accent')).toBe(tokens['background-accent']);
   expect(read('foreground-on-accent')).toBe(tokens['foreground-on-accent']);
+
+  // A translucent white reads dark over the default light surface, light over a black override
+  const veil = 'rgb(255 255 255 / 0.3)';
+
+  theme.setAttribute('mode', 'light');
+  theme.setAttribute('accent', veil);
+  button.setAttribute('color', veil);
+  theme.style.setProperty('--droplet-color-background-surface', '#000');
+
+  await expect.poll(() => read('foreground-on-accent')).toBe('#ffffff');
+  await expect.poll(() => button.style.getPropertyValue('--droplet-pick-on')).toBe('#ffffff');
+
+  theme.removeAttribute('accent');
+  await settle(3);
+  theme.style.setProperty('--droplet-color-background-surface', '#fff');
+  await settle(3);
+  expect(button.style.getPropertyValue('--droplet-pick-on')).toBe('oklch(0.2 0 0)');
+
+  // The override equals the surface read before the mode switch
+  theme.style.removeProperty('--droplet-color-background-surface');
+  await settle(3);
+  theme.setAttribute('mode', 'dark');
+  await expect.poll(() => button.style.getPropertyValue('--droplet-pick-on')).toBe('#ffffff');
+  theme.style.setProperty('--droplet-color-background-surface', LIGHT_TOKENS['background-surface']!);
+  await expect.poll(() => button.style.getPropertyValue('--droplet-pick-on')).toBe('oklch(0.2 0 0)');
+
+  host.remove();
+});
+
+test('an accent that reads its own published on-color settles', async () => {
+  const host  = mount('<droplet-theme mode="light" accent="var(--droplet-color-foreground-on-accent, white)"><span class="child">x</span></droplet-theme>');
+  const theme = host.querySelector('droplet-theme') as DropletTheme;
+  const child = host.querySelector('.child') as HTMLElement;
+  const read  = (): string => getComputedStyle(child).getPropertyValue('--droplet-color-foreground-on-accent').trim();
+
+  await raf();
+
+  const settled = read();
+  let events = 0;
+  const count = (): void => void events++;
+
+  window.addEventListener('droplet-theme-change', count);
+  theme.sync(false);
+  window.removeEventListener('droplet-theme-change', count);
+
+  expect(events).toBe(0);
+  expect(read()).toBe(settled);
+
+  const fill = resolve(child, 'var(--droplet-color-background-accent)')!;
+  const ink  = resolve(child, 'var(--droplet-color-foreground-on-accent)')!;
+  const lum  = (c: readonly number[]): number => {
+    const [r, g, b] = [0, 1, 2].map((i) => (c[i]! <= 0.04045 ? c[i]! / 12.92 : ((c[i]! + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const [hi, lo] = [lum(fill), lum(ink)].sort((a, b) => b - a);
+
+  expect((hi! + 0.05) / (lo! + 0.05)).toBeGreaterThan(4.5);
+
+  // The fallback equals the base accent, so only the published token shows the cycle
+  theme.setAttribute('accent', `var(--droplet-color-background-accent, ${LIGHT_TOKENS['background-accent']})`);
+
+  const base = resolve(host, LIGHT_TOKENS['background-accent']!)!;
+
+  for (const token of ['--droplet-color-background-accent', '--jelly-color-background-accent']) {
+    const published = resolve(child, `var(${token})`);
+
+    expect(published).not.toBeNull();
+    published!.forEach((c, i) => expect(c).toBeCloseTo(base[i]!, 2));
+  }
 
   host.remove();
 });

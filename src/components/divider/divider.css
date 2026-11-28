@@ -78,3 +78,7 @@
   writing-mode:     vertical-rl;
   text-orientation: mixed;
 }
+
+:is(.line, .labeled)[hidden] {
+  display: none;
+}

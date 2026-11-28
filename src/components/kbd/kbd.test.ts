@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import { mount, settle } from '../../testing/index.js';
 
@@ -205,6 +206,19 @@ test('decorative drops the role and tab stop and restores them when removed', as
   expect(el.hasAttribute('tabindex')).toBe(false);
   expect(document.activeElement).not.toBe(el);
 
+  el.decorative = false;
+  el.tabIndex = 0;
+  el.decorative = true;
+  expect(el.getAttribute('tabindex')).toBe('0');
+
+  el.removeAttribute('tabindex');
+  el.decorative = false;
+  expect(el.getAttribute('tabindex')).toBe('0');
+  el.tabIndex = -1;
+  el.tabIndex = 0;
+  el.decorative = true;
+  expect(el.getAttribute('tabindex')).toBe('0');
+
   host.remove();
 });
 
@@ -252,6 +266,24 @@ test('the cap stays down until every press source lets go', async () => {
 
   el.remove();
   expect(el.classList.contains('pressed')).toBe(false);
+
+  host.remove();
+});
+
+test('droplet-kbd takes focus by Tab', async () => {
+  const host = mount('<button>before</button><droplet-kbd>K</droplet-kbd>');
+  const el = host.querySelector('droplet-kbd') as DropletKbd;
+
+  await settle(3);
+  host.querySelector('button')!.focus();
+  await userEvent.tab();
+  expect(document.activeElement).toBe(el);
+
+  el.setAttribute('tabindex', '-1');
+  await settle();
+  el.removeAttribute('tabindex');
+  await settle();
+  expect(el.getAttribute('tabindex')).toBe('0');
 
   host.remove();
 });

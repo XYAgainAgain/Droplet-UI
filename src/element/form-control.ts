@@ -4,6 +4,9 @@ import { AriaLink }         from '../utilities/index.js';
 import { FORWARDED_ARIA }   from '../utilities/index.js';
 import { forwardAria }      from '../utilities/index.js';
 import { reflectAttribute } from '../utilities/index.js';
+import { unwatchLabels }    from './label-watch.js';
+import { liveLabels }       from './label-watch.js';
+import { watchLabels }      from './label-watch.js';
 
 // TypeScript requires a mixin base's constructor to take exactly ...any[]
 type Ctor<T> = abstract new (...args: any[]) => T;
@@ -104,6 +107,7 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
       this.formDisabled ||= this.matches(':disabled') && !this.hasAttribute('disabled');
 
       this.ariaLink.connect();
+      watchLabels(this, () => this.refreshAria());
       this.addEventListener('click', this.onLabelActivation);
       this.updateValidity();
     }
@@ -112,6 +116,7 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
       super.disconnectedCallback();
 
       this.ariaLink.disconnect();
+      unwatchLabels(this);
       this.removeEventListener('click', this.onLabelActivation);
     }
 
@@ -141,7 +146,7 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
 
       this.forwardAriaTo(anchor, own ? ['aria-label'] : []);
 
-      const labels = own || this.hasAttribute('aria-labelledby') ? [] : Array.from(this.internals.labels ?? []) as Element[];
+      const labels = own || this.hasAttribute('aria-labelledby') ? [] : liveLabels(this, this.internals);
 
       // Only when outer labels exist or did, so a name from shadow markup (a radio's aria-labelledby) survives
       if ('ariaLabelledByElements' in anchor && !this.hasAttribute('aria-labelledby') && (labels.length || this.linkedLabels)) {

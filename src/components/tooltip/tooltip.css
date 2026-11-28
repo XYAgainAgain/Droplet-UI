@@ -51,8 +51,9 @@
 }
 
 .bubble[data-show] {
-  opacity:    1;
-  visibility: visible;
+  opacity:        1;
+  visibility:     visible;
+  pointer-events: auto;
 }
 
 @media (forced-colors: active) {

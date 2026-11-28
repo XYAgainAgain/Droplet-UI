@@ -23,9 +23,9 @@ export function inertOutside (el: HTMLElement): () => void {
   };
 }
 
-// Moves `el` to body so no ancestor overflow, transform, or z-index clips it; returns an undo
+// Moves `el` to the end of body so no ancestor clips it and a later modal paints over an earlier one; returns an undo
 export function portalToBody (el: HTMLElement): () => void {
-  if (el.parentNode === document.body) {
+  if (el.parentNode === document.body && document.body.lastElementChild === el) {
     return () => {};
   }
 
@@ -41,10 +41,148 @@ export function portalToBody (el: HTMLElement): () => void {
   document.body.appendChild(el);
 
   return () => {
-    if (marker.parentNode) {
-      marker.parentNode.insertBefore(el, marker);
+    try {
+      // The marker's container may have moved inside `el`
+      if (marker.parentNode && !el.contains(marker)) {
+        marker.parentNode.insertBefore(el, marker);
+      }
+    } finally {
+      marker.remove();
+    }
+  };
+}
+
+export interface StackedModal extends HTMLElement {
+  open: boolean;
+  closing: boolean;
+  openers: Openers;
+  yieldsEscape (): boolean;
+}
+
+export interface Openers {
+  readonly targets: readonly Element[];
+  /* Opened from inside another open modal */
+  readonly stacked: boolean;
+}
+
+export const noOpeners: Openers = { targets: [], stacked: false };
+
+const stack: StackedModal[] = [];
+const known = new WeakSet<StackedModal>();
+
+let stackInert = new Set<HTMLElement>();
+
+export function topModal (): StackedModal | undefined {
+  return stack.slice().reverse().find((modal) => modal.isConnected);
+}
+
+// Inerts everything outside the top modal, leaving author-set inert alone
+export function syncModals (): void {
+  const next = new Set<HTMLElement>();
+
+  let node: HTMLElement | null = topModal() ?? null;
+
+  while (node && node.parentElement && node !== document.body) {
+    for (const child of node.parentElement.children) {
+      const sibling = child as HTMLElement;
+
+      if (sibling === node || sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
+      if (sibling.inert && !stackInert.has(sibling)) continue;
+
+      next.add(sibling);
     }
 
-    marker.remove();
-  };
+    node = node.parentElement;
+  }
+
+  for (const el of stackInert) {
+    if (!next.has(el)) el.inert = false;
+  }
+
+  for (const el of next) {
+    if (!el.inert) el.inert = true;
+  }
+
+  stackInert = next;
+}
+
+// A modal mid-exit passes the key down, as a closed native dialog would
+function onStackKey (event: KeyboardEvent): void {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
+
+  for (const modal of stack.slice().reverse()) {
+    if (modal.closing || !modal.isConnected) continue;
+    if (!modal.yieldsEscape()) {
+      event.preventDefault();
+      modal.open = false;
+    }
+    return;
+  }
+}
+
+// Call before the portal move so modals opened during it stack above; syncModals after
+export function pushModal (modal: StackedModal): void {
+  const index = stack.indexOf(modal);
+
+  if (index >= 0) stack.splice(index, 1);
+
+  known.add(modal);
+  stack.push(modal);
+
+  if (stack.length === 1) document.addEventListener('keydown', onStackKey);
+}
+
+/** Whether the modal was the top one; false when it was never pushed. */
+export function releaseModal (modal: StackedModal): boolean {
+  const index = stack.indexOf(modal);
+
+  if (index < 0) return false;
+
+  stack.splice(index, 1);
+
+  if (stack.length === 0) document.removeEventListener('keydown', onStackKey);
+
+  syncModals();
+
+  return index === stack.length;
+}
+
+function closedModalAround (target: Element): StackedModal | undefined {
+  for (let node: Element | null = target; node; node = node.parentElement) {
+    if (known.has(node as StackedModal) && !stack.includes(node as StackedModal)) return node as StackedModal;
+  }
+  return undefined;
+}
+
+// The focused element, then the openers of the open modal holding it, so a return can skip past closed modals
+export function captureOpeners (): Openers {
+  const target = document.activeElement;
+
+  if (!target) return noOpeners;
+
+  const around = topModalAround(target);
+
+  return { targets: [...new Set([target, ...(around?.openers.targets ?? [])])], stacked: !!around };
+}
+
+function topModalAround (target: Element): StackedModal | undefined {
+  return stack.slice().reverse().find((modal) => modal.contains(target));
+}
+
+export function returnFocus (openers: Openers): void {
+  const top = topModal();
+
+  for (const target of openers.targets) {
+    if (!target.isConnected || closedModalAround(target) || (top && !top.contains(target))) continue;
+
+    (target as HTMLElement).focus?.();
+    if (document.activeElement === target) return;
+  }
+
+  top?.focus();
+}
+
+// For a removed top modal: a lone one leaves focus alone, one opened from another modal hands focus back
+export function returnFocusIfStacked (openers: Openers): void {
+  if (topModal() || openers.stacked) returnFocus(openers);
 }

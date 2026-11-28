@@ -295,6 +295,8 @@ export class DropletBody {
   membrane: MembranePoint[];
   state: DropletState;
   baseArea: number;
+  sizeAwareReach = true;
+  bulgeCap = Infinity; // px
 
   constructor ({ width, height, radius, config }: DropletBodyOptions) {
     this.width  = width;
@@ -358,6 +360,16 @@ export class DropletBody {
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
     // The rest outline: getSurfacePoints() mid-press would bake the held bulge into the pressure target
     this.baseArea = polygonArea(this.membrane);
+  }
+
+  get reach (): number {
+    if (!this.sizeAwareReach) {
+      return 1;
+    }
+
+    const reach = Math.min(this.width, this.height) / 64;
+
+    return reach > 1 ? Math.min(reach, 6) : 1;
   }
 
   sdf (x: number, y: number): number {
@@ -428,8 +440,9 @@ export class DropletBody {
     const dy                = point.y - this.state.pointerLocalY;
     const distanceFromClick = Math.hypot(dx, dy);
 
-    const local = gaussian(distanceFromClick, this.config.insidePointInfluenceWidth);
-    const halo  = gaussian(distanceFromClick, this.config.insidePointHaloWidth);
+    const reach = this.reach;
+    const local = gaussian(distanceFromClick, this.config.insidePointInfluenceWidth * reach);
+    const halo  = gaussian(distanceFromClick, this.config.insidePointHaloWidth * reach);
 
     const pointerRadius = clamp(
       Math.hypot(
@@ -450,11 +463,12 @@ export class DropletBody {
 
   heldMembraneOffsets (index: number): { d: number; z: number } {
     const insidePoint = this.insidePointInfluence(index);
+    const heldScale   = Math.sqrt(this.reach);
 
     return {
       d: this.state.insideCurveHold *
-         (this.config.insideHeldBulgeAmount * insidePoint.local -
-          this.config.insideHeldHaloAmount * insidePoint.halo),
+         (this.config.insideHeldBulgeAmount * heldScale * insidePoint.local -
+          this.config.insideHeldHaloAmount * heldScale * insidePoint.halo),
       z: -this.state.insideCurveHold *
          this.config.insideHeldDepthAmount *
          insidePoint.local,
@@ -659,8 +673,9 @@ export class DropletBody {
   }
 
   updateMembrane (dt: number): void {
-    const length = this.membrane.length;
-    const c      = this.config;
+    const length   = this.membrane.length;
+    const c        = this.config;
+    const maxBulge = Math.min(c.maxBulge, this.bulgeCap);
 
     const points    = this.getSurfacePoints();
     const area      = polygonArea(points);
@@ -706,7 +721,7 @@ export class DropletBody {
       p.zv += depthAccel[i]! * dt;
       p.z  += p.zv * dt;
 
-      p.d  = clamp(p.d, -c.maxDent, c.maxBulge);
+      p.d  = clamp(p.d, -c.maxDent, maxBulge);
       p.v  = clamp(p.v, -410, 410);
       p.z  = clamp(p.z, c.maxDepthIn, c.maxDepthOut);
       p.zv = clamp(p.zv, -600, 600);
@@ -719,7 +734,7 @@ export class DropletBody {
     }
     average /= length;
     for (const p of this.membrane) {
-      p.d -= average * c.volumeCorrection;
+      p.d = Math.min(p.d - average * c.volumeCorrection, this.bulgeCap);
     }
   }
 

@@ -1,7 +1,14 @@
 import { lockScroll }           from '../../anchor/index.js';
 import { unlockScroll }         from '../../anchor/index.js';
-import { inertOutside }         from '../../anchor/index.js';
 import { portalToBody }         from '../../anchor/index.js';
+import { pushModal }            from '../../anchor/index.js';
+import { releaseModal }         from '../../anchor/index.js';
+import { captureOpeners }       from '../../anchor/index.js';
+import { returnFocus }          from '../../anchor/index.js';
+import { returnFocusIfStacked } from '../../anchor/index.js';
+import { noOpeners }            from '../../anchor/index.js';
+import type { Openers }         from '../../anchor/index.js';
+import { syncModals }           from '../../anchor/index.js';
 import { springOut }            from '../../anchor/index.js';
 
 import { emit }                 from '../../utilities/index.js';
@@ -49,17 +56,9 @@ export class DropletDialog extends HTMLElementBase {
   dialog!: HTMLElement;
   wrap!: HTMLElement;
 
-  prevFocus: Element | null = null;
+  openers: Openers = noOpeners;
   restorePortal: (() => void) | null = null;
   portalMarker: Comment | null = null;
-  restoreInert: (() => void) | null = null;
-
-  onDocumentKey = (event: KeyboardEvent): void => {
-    // An inner overlay that handled Escape marks it defaultPrevented
-    if (event.key === 'Escape' && !event.defaultPrevented && !this.yieldsEscape()) {
-      this.open = false;
-    }
-  };
 
   static get observedAttributes (): string[] {
     return ['open', 'label'];
@@ -119,8 +118,20 @@ export class DropletDialog extends HTMLElementBase {
 
       if (this.closing) {
         this.removeAttribute('open');
-      } else {
-        this.teardownModal(false);
+        return;
+      }
+
+      const openers = this.openers;
+      const wasTop  = this.teardownModal(false);
+
+      if (this.modalActive) {
+        return;
+      }
+
+      this.openers = noOpeners;
+
+      if (wasTop) {
+        returnFocusIfStacked(openers);
       }
     });
   }
@@ -154,9 +165,9 @@ export class DropletDialog extends HTMLElementBase {
     }
   }
 
-  // Document listeners run in registration order, so an open inner popover can't mark the key first
+  // An open inner popover takes Escape, and its listener may run after the stack's, so defaultPrevented can't signal it
   yieldsEscape (): boolean {
-    return [...this.querySelectorAll<HTMLElement & { isOpen?: boolean }>(anyTag('popover'))].some((popover) => popover.isOpen);
+    return [...this.querySelectorAll<HTMLElement & { takesEscape? (): boolean }>(anyTag('popover'))].some((popover) => popover.takesEscape?.());
   }
 
   // Mirrors the heading into aria-label because IDREFs can't cross the shadow boundary
@@ -186,11 +197,11 @@ export class DropletDialog extends HTMLElementBase {
     this.dialog.style.transform = '';
 
     // Captured before portaling, which can collapse activeElement to <body>
-    this.prevFocus = document.activeElement;
+    this.openers = captureOpeners();
 
     // Taken before the move: slotted connect handlers can close the modal during it
-    document.addEventListener('keydown', this.onDocumentKey);
     lockScroll();
+    pushModal(this);
 
     this.portal();
 
@@ -202,10 +213,11 @@ export class DropletDialog extends HTMLElementBase {
       this.restorePortal?.();
       this.restorePortal = null;
       this.portalMarker  = null;
+      syncModals();
       return;
     }
 
-    this.restoreInert = inertOutside(this);
+    syncModals();
 
     this.syncLabel();
 
@@ -228,14 +240,17 @@ export class DropletDialog extends HTMLElementBase {
     }
   }
 
-  // Reparented while open: the old session's marker, inert set, and lock belong to the old place
+  // Reparented while open: the old session's marker, stack entry, and lock belong to the old place
   reattach (): void {
     const closing   = this.closing;
-    const prevFocus = this.prevFocus;
+    const openers   = this.openers;
 
     this.teardownModal(false);
     this.afterOpen(false);
-    this.prevFocus = prevFocus;
+
+    if (this.modalActive) {
+      this.openers = openers;
+    }
 
     if (closing) {
       this.open = false;
@@ -254,8 +269,20 @@ export class DropletDialog extends HTMLElementBase {
       return;
     }
 
-    this.teardownModal(this.isConnected);
-    (this.prevFocus as HTMLElement | null)?.focus?.();
+    const openers = this.openers;
+    const wasTop  = this.teardownModal(this.isConnected);
+
+    // A reconnect during the restore reopened it; that session owns focus
+    if (this.modalActive) {
+      return;
+    }
+
+    // Cleared so a mounted, closed modal keeps no detached opener alive
+    this.openers = noOpeners;
+
+    if (wasTop) {
+      returnFocus(openers);
+    }
 
     emit(this, 'close');
   }
@@ -269,33 +296,40 @@ export class DropletDialog extends HTMLElementBase {
     this.restorePortal = portalToBody(this);
     this.moving        = false;
 
-    const marker = parent && parent !== document.body ? (next ? next.previousSibling : parent.lastChild) : null;
+    const marker = parent ? (next ? next.previousSibling : parent.lastChild) : null;
 
     this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
   }
 
-  teardownModal (restore = true): void {
+  // True when it was the top modal; fields clear first because the restore move can start a new session
+  teardownModal (restore = true): boolean {
     if (!this.modalActive) {
-      return;
+      return false;
     }
 
     this.modalActive = false;
 
-    document.removeEventListener('keydown', this.onDocumentKey);
-
-    this.restoreInert?.();
-    this.restoreInert = null;
-
-    unlockScroll();
-
-    if (restore) {
-      this.restorePortal?.();
-    } else {
-      this.portalMarker?.remove();
-    }
+    const restorePortal = this.restorePortal;
+    const marker        = this.portalMarker;
 
     this.restorePortal = null;
     this.portalMarker  = null;
+
+    unlockScroll();
+
+    const wasTop = releaseModal(this);
+
+    try {
+      if (restore) {
+        restorePortal?.();
+      } else {
+        marker?.remove();
+      }
+    } finally {
+      syncModals();
+    }
+
+    return wasTop;
   }
 
   showModal (): void {

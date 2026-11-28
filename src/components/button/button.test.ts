@@ -8,6 +8,7 @@ import { DEFAULT_CONFIG, DropletBody } from '../../core/index.js';
 import { registerPreset } from '../../presets/index.js';
 import { defineAll, RegistrationError } from '../../register.js';
 import { defineButton, DropletButton } from './index.js';
+import { defineCompat } from '../../compat/index.js';
 
 defineAll({ strict: false });
 
@@ -1093,6 +1094,73 @@ describe('droplet-button as a native button', () => {
     }
 
     observer.disconnect();
+    host.remove();
+  });
+
+});
+
+describe('droplet-button and its jelly-button twin', () => {
+
+  defineCompat();
+
+  test('only the canonical tag gets the size-aware reach and the PAD bulge cap', async () => {
+    const host = mount('<droplet-button>A</droplet-button><jelly-button>B</jelly-button>');
+    await settle(3);
+
+    const [canonical, legacy] = [...host.children] as DropletButton[];
+
+    expect(canonical!.body!.sizeAwareReach).toBe(true);
+    expect(canonical!.body!.bulgeCap).toBe(DropletButton.PAD - 8);
+    expect(legacy!.body!.sizeAwareReach).toBe(false);
+    expect(legacy!.body!.bulgeCap).toBe(Infinity);
+
+    host.remove();
+  });
+
+  test('tabindex="-1" leaves the Tab order on droplet-button and is discarded on jelly-button', async () => {
+    const host = mount('<button id="before">0</button><droplet-button tabindex="-1">A</droplet-button><button id="after">1</button><jelly-button tabindex="-1">B</jelly-button>');
+    await settle(3);
+
+    const canonical = host.querySelector('droplet-button') as DropletButton;
+    const legacy    = host.querySelector('jelly-button') as DropletButton;
+
+    expect(canonical.getAttribute('tabindex')).toBe('-1');
+    expect(legacy.hasAttribute('tabindex')).toBe(false);
+
+    (host.querySelector('#before') as HTMLButtonElement).focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(host.querySelector('#after'));
+    await userEvent.tab();
+    expect(document.activeElement).toBe(legacy);
+
+    canonical.focus();
+    expect(canonical.matches(':focus')).toBe(true);
+
+    canonical.removeAttribute('tabindex');
+    await settle();
+    (host.querySelector('#before') as HTMLButtonElement).focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(canonical);
+
+    canonical.setAttribute('tabindex', '-1');
+    await settle();
+    canonical.remove();
+    canonical.removeAttribute('tabindex');
+    host.append(canonical);
+    expect(canonical.shadowRoot!.querySelector('button')!.tabIndex).toBe(0);
+
+    host.remove();
+  });
+
+  test('tabindex="-1" takes droplet-slider out of the Tab order and stays on the host', async () => {
+    const host = mount('<droplet-slider tabindex="-1"></droplet-slider>');
+    await settle(3);
+
+    const el = host.firstElementChild as HTMLElement;
+
+    expect(el.getAttribute('tabindex')).toBe('-1');
+    expect(el.shadowRoot!.querySelector('input')!.tabIndex).toBe(-1);
+
     host.remove();
   });
 

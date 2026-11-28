@@ -41,7 +41,7 @@ export class DropletRadioGroup extends HTMLElementBase {
   slotEl!: HTMLSlotElement;
 
   static get observedAttributes (): string[] {
-    return ['label', 'direction', 'size'];
+    return ['label', 'direction', 'size', 'tabindex'];
   }
 
   connectedCallback (): void {
@@ -85,6 +85,8 @@ export class DropletRadioGroup extends HTMLElementBase {
 
     if (name === 'label') {
       this.syncLabel();
+    } else if (name === 'tabindex') {
+      this.querySelectorAll<DropletRadio>(anyTag('radio')).forEach((radio) => radio.ensureTabbable?.());
     } else if (name === 'size') {
       canonicalizeSize(this);
       propagateSize(this, anyTag('radio'));

@@ -5,6 +5,7 @@ import { emit }          from '../../utilities/index.js';
 import { triggerHaptic } from '../../utilities/index.js';
 
 import { variantColors } from '../../theme/index.js';
+import { PALETTE }       from '../../theme/index.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { readToken } from '../../theme/token-read.js';
@@ -110,6 +111,17 @@ export class DropletChip extends DropletElement {
     const radius   = Number.isFinite(declared) && declared < 900 ? Math.min(declared, h / 2) : (square ? h * 0.32 : h / 2);
 
     return { width: w, height: h, radius };
+  }
+
+  // Unselected, the ring skips the base's half alpha, which falls under 3:1 (WCAG 2.2 SC 1.4.11)
+  override ringColor (): string {
+    if (this.hasAttribute('selected')) {
+      return super.ringColor();
+    }
+
+    const ring = this.rgbaTuple(`var(--jelly-ring, var(--droplet-ring, var(--jelly-color-border-focus, var(--droplet-color-border-focus, ${PALETTE['border-focus']}))))`);
+
+    return this.colorString(ring, { forceAlpha: true });
   }
 
   override fill (): string {

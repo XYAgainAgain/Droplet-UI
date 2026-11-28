@@ -35,6 +35,12 @@ interface RangeSize {
 
 type ThumbIndex = 0 | 1;
 
+function decimals (n: number): number {
+  const [mantissa = '', exponent = '0'] = String(n).toLowerCase().split('e');
+
+  return Math.max(0, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));
+}
+
 // px, mirroring range.css
 const RANGE_SIZES: Record<Size, RangeSize> = {
   small:  { width: 220, height: 30, thumb: 24, track: 9 },
@@ -119,7 +125,13 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   active: ThumbIndex = 1;
   drag: ThumbIndex | null = null;
   pointerId: number | null = null;
+  pointerType = '';
+  captor: HTMLElement | null = null;
+  dragStart = '';
+  // The press down() handled, which bubbles on to the window listener
+  pressEvent: Event | null = null;
   windowBound = false;
+  boundDocument: Document | null = null;
   trackW = 0;
   trackH = 0;
 
@@ -192,10 +204,12 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     ];
     this.normalizeValues();
 
-    this.track.addEventListener('pointerdown', this);
+    this.track.addEventListener('pointerdown',        this);
+    this.track.addEventListener('lostpointercapture', this);
 
     for (const knob of this.knobs) {
       knob.addEventListener('pointerdown', this);
+      knob.addEventListener('lostpointercapture', this);
       knob.addEventListener('keydown',     this);
       knob.addEventListener('focus',       this);
       knob.addEventListener('blur',        this);
@@ -208,21 +222,36 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   override disconnectedCallback (): void {
     super.disconnectedCallback();
 
+    this.endDrag(false);
     this.unbindWindow();
-
-    this.drag      = null;
-    this.pointerId = null;
   }
 
   handleEvent (event: Event): void {
+    const onWindow = event.currentTarget === window;
+
     switch (event.type) {
-      case 'pointerdown':   this.down(event as PointerEvent, this.knobIndex(event)); break;
-      case 'pointermove':   this.move(event as PointerEvent);                        break;
+      case 'pointerdown':
+        if (!onWindow) {
+          this.pressEvent = event;
+          this.down(event as PointerEvent, this.knobIndex(event));
+
+          if (!this.windowBound) {
+            this.pressEvent = null;
+          }
+        } else if (event === this.pressEvent) {
+          this.pressEvent = null;
+        } else if (this.isStalePress(event as PointerEvent)) {
+          this.abandonDrag();
+        }
+        break;
+      case 'pointermove':        this.move(event as PointerEvent);                        break;
       case 'pointerup':
-      case 'pointercancel': this.up(event as PointerEvent);                          break;
-      case 'keydown':       this.key(event as KeyboardEvent, this.knobIndex(event)); break;
-      case 'focus':         this.focusKnob(event as FocusEvent);                     break;
-      case 'blur':          this.blurKnob();                                         break;
+      case 'pointercancel':      this.up(event as PointerEvent);                          break;
+      case 'lostpointercapture': this.lostCapture(event as PointerEvent);                 break;
+      case 'keydown':            this.key(event as KeyboardEvent, this.knobIndex(event)); break;
+      case 'focus':              this.focusKnob(event as FocusEvent);                     break;
+      case 'blur':               if (onWindow) this.abandonDrag(); else this.blurKnob();  break;
+      case 'visibilitychange':   if (this.boundDocument?.hidden) this.abandonDrag();      break;
     }
   }
 
@@ -281,33 +310,60 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       fraction = 1 - fraction;
     }
 
-    const min  = this.min;
-    const step = this.step;
-    const raw  = fraction * (this.max - min);
+    return this.snap(this.min + fraction * (this.max - this.min));
+  }
 
-    return Number((min + Math.min(Math.round(raw / step), this.lastStep) * step).toFixed(10));
+  get stepAny (): boolean {
+    return this.getAttribute('step')?.trim().toLowerCase() === 'any';
+  }
+
+  // step="any" leaves values unsnapped, as a native range does
+  snap (value: number): number {
+    return this.stepAny ? clamp(value, this.min, this.max) : this.snapToGrid(value);
+  }
+
+  // Native range sanitization: the nearest step from min, ties upward, never past the top step
+  snapToGrid (value: number): number {
+    const min   = this.min;
+    const step  = this.step;
+    const index = clamp(Math.round((value - min) / step + 1e-9), 0, this.lastStep);
+
+    return this.onGrid(index);
+  }
+
+  // Where a double can't resolve one step at the grid's magnitude, index arithmetic can land past max
+  onGrid (index: number): number {
+    return Math.min(this.gridValue(index), Math.max(this.min, this.max));
+  }
+
+  // Rounded to the decimals of min and step, as native does
+  gridValue (index: number): number {
+    if (index === 0) {
+      return this.min;
+    }
+
+    const digits = Math.min(100, Math.max(decimals(this.min), decimals(this.step)));
+
+    return Number((this.min + index * this.step).toFixed(digits));
   }
 
   // The index of the highest step that fits within max; epsilon absorbs float division error
   get lastStep (): number {
-    return Math.max(0, Math.floor((this.max - this.min) / this.step + 1e-9));
+    const last = Math.max(0, Math.floor((this.max - this.min) / this.step + 1e-9));
+
+    return last > 0 && this.gridValue(last) > this.max ? last - 1 : last;
   }
 
   // The highest value on the step grid, which is where a native range stops
   get topValue (): number {
-    return Number((this.min + this.lastStep * this.step).toFixed(10));
+    return this.stepAny ? Math.max(this.min, this.max) : this.onGrid(this.lastStep);
   }
 
   normalizeValues (): void {
-    const min  = this.min;
-    const max  = this.max;
-    const low  = Number.isFinite(this.val?.[0]) ? this.val[0] : min;
-    const high = Number.isFinite(this.val?.[1]) ? this.val[1] : max;
+    const low  = Number.isFinite(this.val?.[0]) ? this.val[0] : this.min;
+    const high = Number.isFinite(this.val?.[1]) ? this.val[1] : this.max;
 
-    this.val = [
-      clamp(Math.min(low, high), min, max),
-      clamp(Math.max(low, high), min, max),
-    ];
+    this.val = [this.snap(Math.min(low, high)), this.snap(Math.max(low, high))];
   }
 
   syncValueState (): void {
@@ -332,7 +388,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       return;
     }
 
-    value = clamp(value, this.min, this.max);
+    value = this.snap(value);
     value = i === 0 ? Math.min(value, this.val[1]) : Math.max(value, this.val[0]);
 
     if (value === this.val[i]) {
@@ -374,6 +430,14 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     });
   }
 
+  override syncTabStops (): void {
+    const tab = this.innerTabIndex(this.isDisabled);
+
+    for (const knob of this.knobs ?? []) {
+      knob.tabIndex = tab;
+    }
+  }
+
   syncA11y (): void {
     if (!this.knobs) {
       return;
@@ -382,12 +446,12 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const disabled = this.isDisabled;
     const label    = this.getAttribute('label') || this.hostName();
 
-    this.removeAttribute('tabindex');
+    const tab      = this.innerTabIndex(disabled);
 
     this.knobs.forEach((knob, i) => {
       const name = i === 0 ? 'Minimum' : 'Maximum';
 
-      knob.tabIndex = disabled ? -1 : 0;
+      knob.tabIndex = tab;
 
       knob.setAttribute('aria-label',     label ? `${label} ${name.toLowerCase()}` : name);
       // Each thumb stops at the other, per the APG multi-thumb slider
@@ -414,9 +478,14 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     this.windowBound = true;
 
+    this.boundDocument = this.ownerDocument;
+
+    window.addEventListener('pointerdown',   this);
     window.addEventListener('pointermove',   this);
     window.addEventListener('pointerup',     this);
     window.addEventListener('pointercancel', this);
+    window.addEventListener('blur',          this);
+    this.boundDocument.addEventListener('visibilitychange', this);
   }
 
   unbindWindow (): void {
@@ -426,29 +495,61 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     this.windowBound = false;
 
+    window.removeEventListener('pointerdown',   this);
     window.removeEventListener('pointermove',   this);
     window.removeEventListener('pointerup',     this);
     window.removeEventListener('pointercancel', this);
+    window.removeEventListener('blur',          this);
+    this.boundDocument?.removeEventListener('visibilitychange', this);
+    this.boundDocument = null;
   }
 
-  // The same pointer pressing again means its up was lost, so it may take over
+  // Only one primary pointer per type is down at once, so a new one means the dragging pointer lifted unseen
+  isStalePress (event: PointerEvent): boolean {
+    return this.drag != null && (event.pointerId === this.pointerId || (event.isPrimary && event.pointerType === this.pointerType));
+  }
+
   down (event: PointerEvent, forced: ThumbIndex | null): void {
-    if (this.isDisabled || (this.drag != null && event.pointerId !== this.pointerId)) {
+    if (this.isDisabled) {
       return;
     }
+
+    if (this.drag != null) {
+      if (!this.isStalePress(event)) {
+        return;
+      }
+
+      this.abandonDrag();
+
+      // A change handler may have removed or disabled the host, or started a drag
+      if (!this.isConnected || this.isDisabled || this.drag != null) {
+        return;
+      }
+    }
+
+    this.dragStart = this.value;
 
     const local = this.toLocal(event.clientX, 0);
     const drag  = forced != null ? forced : this.nearest(local.x);
 
-    this.drag      = drag;
-    this.active    = drag;
-    this.pointerId = event.pointerId;
+    this.drag        = drag;
+    this.active      = drag;
+    this.pointerId   = event.pointerId;
+    this.pointerType = event.pointerType;
 
     this.focus({ preventScroll: true });
 
     // A focus handler may have removed or disabled the host, ending this drag
     if (!this.isConnected || this.isDisabled || this.drag !== drag || this.pointerId !== event.pointerId) {
       return;
+    }
+
+    this.captor = event.currentTarget as HTMLElement;
+
+    try {
+      this.captor.setPointerCapture(event.pointerId);
+    } catch {
+      // Inactive pointer
     }
 
     if (!this.reducedMotion) {
@@ -469,9 +570,9 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       return;
     }
 
-    // A mouse moving with no button held lost its pointerup, so the drag ends here
-    if (event.pointerType === 'mouse' && event.buttons === 0) {
-      this.up(event);
+    // Moving with no button held means its pointerup was lost
+    if (event.buttons === 0) {
+      this.abandonDrag();
       return;
     }
 
@@ -481,20 +582,49 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   up (event: PointerEvent): void {
+    if (this.drag != null && this.pointerId === event.pointerId) {
+      this.endDrag(true);
+    }
+  }
+
+  // A press that takes over moves capture, so the previous captor's loss arrives during the new drag
+  lostCapture (event: PointerEvent): void {
+    if (this.drag != null && this.pointerId === event.pointerId && event.currentTarget === this.captor) {
+      this.abandonDrag();
+    }
+  }
+
+  // Ends a drag whose release never arrived, committing only a changed value
+  abandonDrag (): void {
+    this.endDrag(this.value !== this.dragStart);
+  }
+
+  endDrag (commit: boolean): void {
     const drag = this.drag;
 
-    if (drag == null || this.pointerId !== event.pointerId) {
+    if (drag == null) {
       return;
     }
+
+    const id     = this.pointerId;
+    const captor = this.captor;
 
     this.thumbs?.[drag]?.release();
 
     this.drag      = null;
     this.pointerId = null;
+    this.captor    = null;
+
+    if (id != null && captor?.hasPointerCapture(id)) {
+      captor.releasePointerCapture(id);
+    }
 
     this.unbindWindow();
-    emit(this, 'change');
     this.requestFrame();
+
+    if (commit) {
+      emit(this, 'change');
+    }
   }
 
   key (event: KeyboardEvent, i: ThumbIndex | null): void {
@@ -609,7 +739,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     };
 
     paintTrack(ctx);
-    this.shadeTrack(ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, paintTrack);
+    this.shadeTrack(ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, paintTrack, () => [accent]);
 
     for (const i of [0, 1] as const) {
       const speed       = Math.abs(this.xVelocity[i]);
@@ -739,14 +869,8 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   override syncDisabled (): void {
-    if (this.isDisabled && this.drag != null) {
-      this.thumbs?.[this.drag]?.release();
-
-      this.drag      = null;
-      this.pointerId = null;
-
-      this.unbindWindow();
-      this.requestFrame();
+    if (this.isDisabled) {
+      this.endDrag(false);
     }
 
     this.syncA11y();

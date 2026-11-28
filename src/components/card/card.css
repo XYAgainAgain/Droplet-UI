@@ -26,6 +26,13 @@
   --droplet-card-font-size: 16.5px; --jelly-card-font-size: var(--droplet-card-font-size);
 }
 
+:host([data-droplet-pick]) {
+  --droplet-fill: var(--droplet-pick); --jelly-fill: var(--droplet-fill);
+  --droplet-label: var(--droplet-pick-on); --jelly-label: var(--droplet-label);
+
+  color: var(--jelly-label, var(--droplet-label));
+}
+
 :host([squish]) {
   cursor: pointer;
 }

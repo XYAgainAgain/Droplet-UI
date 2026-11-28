@@ -293,7 +293,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       // Born with its record, so the first shape never rebuilds it
       const record = this.thumbRecord ?? this.resolveThumb();
 
-      this.thumbBody = new DropletBody({ width: thumb, height: thumb, radius: thumb / 2, config: { ...record.config } });
+      this.thumbBody = this.adoptBody(new DropletBody({ width: thumb, height: thumb, radius: thumb / 2, config: { ...record.config } }));
       this.seedResolved(this.thumbBody, record);
     } else {
       this.thumbBody.resize(thumb, thumb, thumb / 2);
@@ -365,11 +365,16 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     }
   }
 
+  override syncTabStops (): void {
+    if (this.input) {
+      this.input.tabIndex = this.innerTabIndex(this.isDisabled);
+    }
+  }
+
   syncA11y (): void {
     const disabled = this.isDisabled;
 
-    this.input.tabIndex = disabled ? -1 : 0;
-    this.removeAttribute('tabindex');
+    this.input.tabIndex = this.innerTabIndex(disabled);
 
     const [min, max] = this.bounds;
 
@@ -605,7 +610,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       } finally {
         target.restore();
       }
-    });
+    }, () => [this.resolveColor(`var(--jelly-accent, var(--droplet-accent, ${PALETTE['background-accent']}))`)]);
   }
 
   trackColor (): string {

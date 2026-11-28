@@ -1,5 +1,4 @@
-import { placeAnchored }     from '../../anchor/index.js';
-import { trackAnchor }       from '../../anchor/index.js';
+import { followAnchor }      from '../../anchor/index.js';
 import { springIn }          from '../../anchor/index.js';
 import type { Placement }    from '../../anchor/index.js';
 
@@ -12,6 +11,9 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import tooltipStyles         from './tooltip.css?inline';
+
+// ms; bridges the trigger-to-bubble gap for a pointer (WCAG 2.2 SC 1.4.13)
+const HOVER_CLOSE_DELAY = 200;
 
 /**
  * An accessible tooltip that anchors a bubble over its trigger.
@@ -37,6 +39,11 @@ export class DropletTooltip extends HTMLElementBase {
   contentSlot!: HTMLSlotElement;
 
   untrack: (() => void) | null = null;
+
+  hovered = false;
+  focused = false;
+  closeTimer = 0;
+  pointerType = '';
 
   // Escape dismisses without moving the pointer (WCAG 2.2 SC 1.4.13)
   onDocumentKey = (event: KeyboardEvent): void => {
@@ -88,6 +95,8 @@ export class DropletTooltip extends HTMLElementBase {
   }
 
   disconnectedCallback (): void {
+    this.hovered = false;
+    this.focused = false;
     this.hide();
   }
 
@@ -121,9 +130,8 @@ export class DropletTooltip extends HTMLElementBase {
       return;
     }
 
-    const placement = (this.getAttribute('placement') as Placement | null) || 'top';
-
-    placeAnchored(this, this.bubble, placement, 8);
+    this.untrack?.();
+    this.untrack = followAnchor(this, this.bubble, (this.getAttribute('placement') as Placement | null) || 'top', 8);
   }
 
   // aria-describedby can't reach into this shadow root, so ARIA reflection sets it on the trigger
@@ -136,15 +144,17 @@ export class DropletTooltip extends HTMLElementBase {
   }
 
   show (): void {
-    const placement = (this.getAttribute('placement') as Placement | null) || 'top';
-    const bubble    = this.bubble;
+    clearTimeout(this.closeTimer);
+
+    const bubble = this.bubble;
+
+    if (bubble.hasAttribute('data-show')) {
+      return;
+    }
 
     bubble.setAttribute('data-show', '');
 
-    placeAnchored(this, bubble, placement, 8);
-
-    this.untrack?.();
-    this.untrack = trackAnchor(this, bubble, placement, 8);
+    this.reposition();
 
     document.addEventListener('keydown', this.onDocumentKey);
 
@@ -152,6 +162,8 @@ export class DropletTooltip extends HTMLElementBase {
   }
 
   hide (): void {
+    clearTimeout(this.closeTimer);
+
     this.untrack?.();
     this.untrack = null;
 
@@ -160,12 +172,41 @@ export class DropletTooltip extends HTMLElementBase {
     this.bubble?.removeAttribute('data-show');
   }
 
+  // The bubble sits in this shadow tree, so the pointer moving onto it stays inside the host
   handleEvent (event: Event): void {
     switch (event.type) {
-      case 'pointerenter': this.show(); break;
-      case 'focusin':      this.show(); break;
-      case 'pointerleave': this.hide(); break;
-      case 'focusout':     this.hide(); break;
+      case 'pointerenter':
+        this.pointerType = (event as PointerEvent).pointerType ?? '';
+        this.hovered = true;
+        this.show();
+        break;
+
+      case 'focusin':
+        this.focused = true;
+        this.show();
+        break;
+
+      case 'pointerleave':
+        this.pointerType = (event as PointerEvent).pointerType ?? '';
+        this.hovered = false;
+
+        if ((event as PointerEvent).pointerType === 'touch') {
+          this.hide();
+        } else if (!this.focused) {
+          clearTimeout(this.closeTimer);
+          this.closeTimer = window.setTimeout(() => this.hide(), HOVER_CLOSE_DELAY);
+        }
+        break;
+
+      case 'focusout':
+        this.focused = false;
+        // A host hidden or detached under the pointer fires no pointerleave; touch leaves :hover stuck
+        this.hovered = this.pointerType !== 'touch' && this.matches(':hover');
+
+        if (!this.hovered) {
+          this.hide();
+        }
+        break;
     }
   }
 

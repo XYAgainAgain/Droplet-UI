@@ -1,6 +1,6 @@
 import { DropletElement } from '../../element/index.js';
 import type { Shape }   from '../../element/index.js';
-import { defineStrict, TAGS } from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import kbdStyles         from './kbd.css?inline';
@@ -126,6 +126,11 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
   static override usesResolver = true;
 
+  static override delegatesFocus = false;
+
+  // Set when the default tabindex is ours, so decorative never strips an authored one
+  ownsTabIndex = false;
+
   onDocumentKeyDown: ((event: KeyboardEvent) => void) | null = null;
   onDocumentKeyUp: ((event: KeyboardEvent) => void) | null = null;
 
@@ -134,7 +139,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
   spaceArmed = false;
 
   static get observedAttributes (): string[] {
-    return ['key', 'decorative', ...DropletElement.AXIS_ATTRIBUTES];
+    return ['key', 'decorative', 'tabindex', ...DropletElement.AXIS_ATTRIBUTES];
   }
 
   get decorative (): boolean {
@@ -177,6 +182,12 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
   }
 
   attributeChangedCallback (name: string): void {
+    // Fires synchronously on every write, same value included, so library writes set ownsTabIndex after
+    if (name === 'tabindex') {
+      this.ownsTabIndex = false;
+      return;
+    }
+
     if (this.axisAttributeChanged(name)) {
       return;
     }
@@ -192,15 +203,33 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     }
   }
 
+  override syncTabStops (): void {
+    if (!this.decorative && !this.hasAttribute('tabindex')) {
+      this.tabIndex     = 0;
+      this.ownsTabIndex = true;
+    }
+  }
+
   syncDecorative (): void {
+    const legacy = isLegacy(this);
+
     if (!this.decorative) {
-      this.tabIndex = 0;
+      if (legacy || !this.hasAttribute('tabindex')) {
+        this.tabIndex     = 0;
+        this.ownsTabIndex = true;
+      }
+
       this.setAttribute('role', 'button');
       return;
     }
 
     this.removeAttribute('role');
-    this.removeAttribute('tabindex');
+
+    if (legacy || (this.ownsTabIndex && this.getAttribute('tabindex') === '0')) {
+      this.removeAttribute('tabindex');
+    }
+
+    this.ownsTabIndex = false;
 
     if (this.matches(':focus')) {
       this.blur();

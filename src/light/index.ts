@@ -77,7 +77,20 @@ const MAX_TRANSITIONS_REDUCED = 2;
 const MAX_RISE = 1.6;
 const MAX_RISE_REDUCED = 1.25;
 
+// A counted rise lands its first step at once, then reaches its target by RAMP_MS in STEP_MS steps
+const RAMP_MS = 250;
+const RAMP_MS_REDUCED = 500;
+const STEP_MS = 50;
+const STEP_MS_REDUCED = 125;
+
 export const LIGHT_CHANGE_EVENT = 'droplet-light-change';
+
+interface Ramp {
+  start: number;
+  // Each rising light's glow when the ramp began, and the most it has shown since
+  from: Map<string, number>;
+  top: Map<string, number>;
+}
 
 interface ScopeState {
   applied: readonly Light[];
@@ -86,6 +99,16 @@ interface ScopeState {
   timer: ReturnType<typeof setTimeout> | undefined;
   flashSafety: boolean;
   clearing: boolean;
+  ramp: Ramp | null;
+  // performance.now() when the queued continuation fires
+  due: number;
+}
+
+// Light sets from scopes that opted out of flash safety, which the per-control stage skips too
+const unguarded = new WeakSet<readonly Light[]>();
+
+export function flashGuarded (lights: readonly Light[]): boolean {
+  return !unguarded.has(lights);
 }
 
 const scopes = new WeakMap<Element | Document, ScopeState>();
@@ -225,50 +248,94 @@ function atGlow (light: Light, target: number): Light {
   return Object.freeze({ ...light, intensity: own > 0 ? light.intensity * (target / own) : 0 });
 }
 
-// A flash is a rise and its fall, so this counts rises by id: three a second, two reduced (WCAG 2.2 SC 2.3.1).
-// Each rise is capped in size; falls land at once, and the rest of a capped rise lands in later steps.
+// A flash is a rise and its fall, so this counts rises: three a second, two reduced (WCAG 2.2 SC 2.3.1). One rise
+// is one ramp, which the lights in it finish without another count; a light that falls mid-ramp leaves it.
 function admit (state: ScopeState, next: readonly Light[], doc: Document): { lights: readonly Light[]; owed: boolean; wait: number } {
   const before = new Map(state.applied.map((light) => [light.id, glow(light)]));
   const total  = Math.max(totalLight(state.applied), totalLight(next), 0.05);
+  const ramp   = state.ramp;
 
-  let climb = 0;
+  let climb   = 0;
+  let outside = 0;
 
-  for (const light of next) climb += Math.max(0, glow(light) - (before.get(light.id) ?? 0));
+  // Excursions, not jitter: a light leaves the ramp only by falling a transition below its peak
+  for (const light of next) {
+    const was   = before.get(light.id) ?? 0;
+    const level = glow(light);
+    const top   = Math.max(ramp?.top.get(light.id) ?? 0, was);
+
+    climb += Math.max(0, level - was);
+
+    if (ramp?.from.has(light.id) && level < top - TRANSITION * total) {
+      ramp.from.delete(light.id);
+      ramp.top.delete(light.id);
+    } else if (ramp?.from.has(light.id)) {
+      ramp.top.set(light.id, top);
+    } else {
+      outside += Math.max(0, level - was);
+    }
+  }
+
+  // A light dropped from the set fell to nothing, so it leaves the ramp too
+  if (ramp) {
+    const present = new Set(next.map((light) => light.id));
+
+    for (const id of [...ramp.from.keys()]) {
+      if (!present.has(id)) {
+        ramp.from.delete(id);
+        ramp.top.delete(id);
+      }
+    }
+  }
+
+  const fresh = outside / total > TRANSITION;
 
   if (!state.flashSafety || climb / total <= TRANSITION) {
+    state.ramp = null;
     return { lights: next, owed: false, wait: 0 };
   }
 
-  const now     = Date.now();
+  const now     = performance.now();
   const reduced = reducedMotion(doc);
   const limit   = reduced ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
 
-  state.history = state.history.filter((time) => now - time < WINDOW_MS);
+  if (fresh || !ramp) {
+    state.history = state.history.filter((time) => now - time < WINDOW_MS);
 
-  // Out of rises this second: rising lights hold, falls still land
-  if (state.history.length >= limit) {
-    const lights = next.map((light) => {
-      const was = before.get(light.id) ?? 0;
+    // Out of rises this second: rising lights hold, falls land
+    if (state.history.length >= limit) {
+      state.ramp = null;
 
-      return glow(light) > was ? atGlow(light, was) : light;
-    });
+      const lights = next.map((light) => {
+        const was = before.get(light.id) ?? 0;
 
-    return { lights, owed: true, wait: WINDOW_MS - (now - (state.history[0] ?? now)) };
+        return glow(light) > was ? atGlow(light, was) : light;
+      });
+
+      return { lights, owed: true, wait: WINDOW_MS - (now - (state.history[0] ?? now)) };
+    }
+
+    state.history.push(now);
+    const rising = next.filter((light) => glow(light) > (before.get(light.id) ?? 0)).map((light) => [light.id, before.get(light.id) ?? 0] as const);
+
+    state.ramp = { start: now, from: new Map(rising), top: new Map(rising) };
   }
 
-  state.history.push(now);
-
-  // A light may grow by the rise factor per step; a new one by that share of the old total
+  // The first step grows a light by the rise factor (a new one by that share of the old total), then closes in linearly
+  const { start, from } = state.ramp!;
   const rise  = reduced ? MAX_RISE_REDUCED : MAX_RISE;
   const floor = (rise - 1) * Math.max(totalLight(state.applied), 0.05);
+  const done  = Math.min(1, (now - start) / (reduced ? RAMP_MS_REDUCED : RAMP_MS));
 
   let owed = false;
 
   const lights = next.map((light) => {
-    const was  = before.get(light.id) ?? 0;
-    const most = was > 0 ? was * rise : floor;
+    const was    = before.get(light.id) ?? 0;
+    const target = glow(light);
+    const base   = from.get(light.id) ?? was;
+    const most   = Math.max(was, base > 0 ? base * rise : floor, base + (target - base) * done);
 
-    if (glow(light) <= most) {
+    if (target <= most) {
       return light;
     }
 
@@ -277,7 +344,209 @@ function admit (state: ScopeState, next: readonly Light[], doc: Document): { lig
     return atGlow(light, most);
   });
 
-  return { lights, owed, wait: WINDOW_MS / limit };
+  if (!owed) state.ramp = null;
+
+  return { lights, owed, wait: reduced ? STEP_MS_REDUCED : STEP_MS };
+}
+
+// WCAG 2.2's general flash: opposing changes of 0.1 relative luminance where the darker side is below 0.8
+const FLASH_STEP = 0.1;
+const FLASH_DARK = 0.8;
+
+interface Received {
+  shown: number;
+  // Low point before the current rise, high point after it
+  trough: number;
+  peak: number;
+  counted: boolean;
+  history: number[];
+}
+
+interface Surface {
+  // Sample positions as fractions of the half-extents, parallel to points
+  at: ReadonlyArray<readonly [number, number, number]>;
+  points: Received[];
+  gain: number;
+  epoch: number;
+}
+
+interface ControlRecord {
+  surfaces: WeakMap<object, Surface>;
+  // Surfaces whose last paint was lit or held short of plain, with when; one the control stops painting expires
+  pending: Map<object, number>;
+  latest: number;
+  // Whether every record of the open paint pass landed plain (null with none open), and of the last closed pass
+  pass: boolean | null;
+  settled: boolean;
+  // Bumped each time the control resolves to unlit, so a surface recorded before re-reads its plain levels
+  epoch: number;
+}
+
+const records = new WeakMap<object, ControlRecord>();
+
+// Controls that painted (or resolved to paint) unlit
+const unlit = new WeakSet<object>();
+
+export function noteUnlit (control: object): void {
+  const record = records.get(control);
+
+  if (record) record.epoch++;
+
+  unlit.add(control);
+}
+
+// Stands in for no lights while a control that was lit returns to its plain fill, so that change is gated too
+export const PLAIN_LIGHTS: readonly Light[] = Object.freeze([normalizeLight({ kind: 'ambient', intensity: 1, id: '~plain' })]);
+
+// Every surface must land plain; one skipped for WINDOW_MS has no live flash history, so it expires, timed by
+// the control's later paints, or by the clock once a whole pass landed plain without it
+export function plainPending (control: object): boolean {
+  const record = records.get(control);
+
+  if (!record) return false;
+
+  const clock = record.settled ? performance.now() : record.latest;
+
+  for (const [surface, at] of record.pending) {
+    if (clock - at >= WINDOW_MS) record.pending.delete(surface);
+  }
+
+  return record.pending.size > 0;
+}
+
+export interface SurfaceGate {
+  readonly gain: number;
+  check (levels: readonly number[]): { ok: boolean; wait: number; blocked: boolean[] };
+  // What was painted, never what was asked for, so a dip the hold causes counts as a fall
+  record (levels: readonly number[], gain: number, plain: boolean, held: boolean): void;
+}
+
+// One gate per painted surface (a body or a track), so a canvas only holds pixels admitted against what it last showed
+// seed gives the plain-fill levels, a start for a new surface and a baseline after unlit paints
+export function surfaceGate (control: object, surface: object, at: ReadonlyArray<readonly [number, number, number]>, doc: Document, now: number, seed: () => readonly number[]): SurfaceGate {
+  let record = records.get(control);
+
+  if (!record) records.set(control, record = { surfaces: new WeakMap(), pending: new Map(), latest: now, epoch: 0, pass: null, settled: false });
+
+  const owner = record;
+  const was   = owner.surfaces.get(surface);
+
+  const fresh = (value: number): Received => ({ shown: value, trough: value, peak: value, counted: false, history: [] });
+  const far   = (p: readonly number[], q: readonly number[]): number => Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!) + 10 * Math.abs(p[2]! - q[2]!);
+
+  // A new grid takes each point's history from the nearest old point of the same fill, so a resize never resets the envelope
+  const remap = (old: Surface): Received[] => at.map((point) => {
+    let best = 0;
+
+    old.at.forEach((spot, i) => {
+      if (far(spot, point) < far(old.at[best]!, point)) best = i;
+    });
+
+    const from = old.points[best]!;
+
+    return { ...from, history: [...from.history] };
+  });
+
+  // A new surface of a control that painted unlit starts from its plain fill, so its first lit paint is checked
+  let points = was ? (was.at === at ? was.points : remap(was)) : unlit.has(control) ? seed().map(fresh) : null;
+
+  // Unlit paints since the last record showed the plain fill, which may have changed; a point keeps its rise history,
+  // and its trough while a rise is in the window, since the unlit move may be half of one
+  if (was && points && was.epoch !== owner.epoch) {
+    const plain = seed();
+
+    points = points.map((state, i) => {
+      const value = plain[i]!;
+
+      if (Math.abs(state.shown - value) < 1e-9) return state;
+
+      if (!state.history.some((time) => now - time < WINDOW_MS)) return { ...fresh(value), history: state.history };
+
+      // The unlit move is never charged, but it ends or continues a counted rise as a lit one would
+      if (value < state.shown && state.peak - value >= FLASH_STEP) return { ...fresh(value), history: state.history };
+
+      return { ...state, shown: value, trough: Math.min(state.trough, value), peak: Math.max(state.peak, value) };
+    });
+  }
+
+  let limit: number | undefined;
+
+  const blocked = (state: Received, value: number): number => {
+    if (value <= state.shown || state.counted || value - state.trough < FLASH_STEP || state.trough >= FLASH_DARK) return 0;
+
+    limit ??= reducedMotion(doc) ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
+    state.history = state.history.filter((time) => now - time < WINDOW_MS);
+
+    return state.history.length < limit ? 0 : Math.max(1, WINDOW_MS - (now - state.history[0]!));
+  };
+
+  return {
+    gain: was?.gain ?? 1,
+
+    check (levels) {
+      let wait = 0;
+
+      const held = levels.map((value, i) => {
+        const free = points ? blocked(points[i]!, value) : 0;
+
+        if (free) wait = wait ? Math.min(wait, free) : free;
+
+        return free > 0;
+      });
+
+      return { ok: wait === 0, wait, blocked: held };
+    },
+
+    record (levels, gain, plain, held) {
+      const states = points ?? levels.map(fresh);
+
+      levels.forEach((value, i) => {
+        const state = states[i]!;
+
+        if (value <= state.shown) {
+          state.trough = Math.min(state.trough, value);
+
+          if (state.peak - value >= FLASH_STEP) {
+            state.counted = false;
+            state.peak    = value;
+            state.trough  = value;
+          }
+        } else {
+          if (!state.counted && value - state.trough >= FLASH_STEP && state.trough < FLASH_DARK) {
+            state.history.push(now);
+            state.counted = true;
+          }
+
+          state.peak = Math.max(state.peak, value);
+        }
+
+        state.shown = value;
+      });
+
+      owner.surfaces.set(surface, { at, points: states, gain, epoch: owner.epoch });
+      owner.latest = now;
+
+      const landed = plain && !held;
+
+      if (landed) {
+        owner.pending.delete(surface);
+      } else {
+        owner.pending.set(surface, now);
+        owner.settled = false;
+      }
+
+      // A control paints every surface of a pass in one task
+      if (owner.pass === null) {
+        owner.pass = landed;
+        queueMicrotask(() => {
+          owner.settled = owner.pass ?? false;
+          owner.pass    = null;
+        });
+      } else {
+        owner.pass &&= landed;
+      }
+    },
+  };
 }
 
 function commit (state: ScopeState, next: readonly Light[], target: Element | Document): void {
@@ -288,17 +557,24 @@ function commit (state: ScopeState, next: readonly Light[], target: Element | Do
   if (owed) {
     state.pending = next;
 
-    state.timer ??= setTimeout(() => {
-      state.timer = undefined;
+    const due = performance.now() + Math.max(0, wait);
 
-      const pending = state.pending;
+    // A continuation keeps its place unless this admission is due sooner, as after reduced motion turns off
+    if (state.timer === undefined || due < state.due) {
+      clearTimeout(state.timer);
+      state.due   = due;
+      state.timer = setTimeout(() => {
+        state.timer = undefined;
 
-      state.pending = null;
+        const pending = state.pending;
 
-      if (pending) {
-        commit(state, pending, target);
-      }
-    }, Math.max(0, wait));
+        state.pending = null;
+
+        if (pending) {
+          commit(state, pending, target);
+        }
+      }, Math.max(0, wait));
+    }
   } else {
     // Nothing owed: a queued continuation would only replay stale light
     clearTimeout(state.timer);
@@ -320,8 +596,12 @@ export function anchored (light: Light): boolean {
 }
 
 function announce (target: Element | Document): void {
-  const doc = isDocument(target) ? target : target.ownerDocument;
-  const lit = scopes.get(target)?.applied.some(anchored) ?? false;
+  const doc   = isDocument(target) ? target : target.ownerDocument;
+  const state = scopes.get(target);
+  const lit   = state?.applied.some(anchored) ?? false;
+
+  if (state && !state.flashSafety) unguarded.add(state.applied);
+  else if (state) unguarded.delete(state.applied);
 
   if (lit) positionalScopes.add(target);
   else positionalScopes.delete(target);
@@ -518,12 +798,12 @@ export function setLights (lights: readonly DropletLight[] | null, options: Ligh
   const safe = options.flashSafety !== false;
 
   if (!state) {
-    const now  = Date.now();
+    const now  = performance.now();
     const past = afterimages.get(target);
 
     afterimages.delete(target);
 
-    state = { applied: [], pending: null, history: [], timer: undefined, flashSafety: safe, clearing: false };
+    state = { applied: [], pending: null, history: [], timer: undefined, flashSafety: safe, clearing: false, ramp: null, due: 0 };
     scopes.set(target, state);
 
     // Soon after a clear the lights rise from what the clear uncovered; a first set lands whole
@@ -554,6 +834,9 @@ export function setLights (lights: readonly DropletLight[] | null, options: Ligh
 
   // A repeat of what's applied changes nothing; a pending rise must land through commit
   if (state.pending === null && sameLights(state.applied, normalized)) {
+    if (safe) unguarded.delete(state.applied);
+    else unguarded.add(state.applied);
+
     return;
   }
 
@@ -590,7 +873,7 @@ function release (target: Element | Document, state: ScopeState, safe: boolean):
   state.pending = null;
 
   if (safe && rises(state.applied, underneath(target))) {
-    const now   = Date.now();
+    const now   = performance.now();
     const limit = reducedMotion(isDocument(target) ? target : target.ownerDocument) ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
 
     state.history = state.history.filter((time) => now - time < WINDOW_MS);
@@ -613,7 +896,7 @@ function release (target: Element | Document, state: ScopeState, safe: boolean):
   scopes.delete(target);
 
   // Opting out of flash safety on a clear also forgets the scope's history
-  if (safe) afterimages.set(target, { history: state.history, at: Date.now() });
+  if (safe) afterimages.set(target, { history: state.history, at: performance.now() });
   else afterimages.delete(target);
 
   announce(target);

@@ -92,3 +92,8 @@ export function defineElements (entries: ReadonlyArray<DefineEntry>, options: De
 export function defineStrict (entries: ReadonlyArray<DefineEntry>, options: DefineOptions = {}): DefineResult {
   return defineElements(entries, { ...options, strict: options.strict ?? true });
 }
+
+/* True for the generated Jelly* classes in src/compat and anything subclassing them */
+export function isLegacy (element: object): boolean {
+  return (element.constructor as { legacy?: unknown }).legacy === true;
+}

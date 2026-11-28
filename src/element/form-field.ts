@@ -9,6 +9,9 @@ import { forwardAria }      from '../utilities/index.js';
 import { reflectAttribute } from '../utilities/index.js';
 import { replayProperties } from './configure.js';
 import { SUBMIT_BUTTON }    from './submitter.js';
+import { unwatchLabels }    from './label-watch.js';
+import { liveLabels }       from './label-watch.js';
+import { watchLabels }      from './label-watch.js';
 
 import { PALETTE }          from '../theme/index.js';
 import { readToken } from '../theme/token-read.js';
@@ -207,6 +210,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
 
     // Labels and IDREF targets may have arrived since the last connect
     this.ariaLink.connect();
+    watchLabels(this, () => this.refreshAria());
 
     if (this.control) {
       this.updateValidity();
@@ -217,6 +221,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     super.disconnectedCallback();
 
     this.ariaLink.disconnect();
+    unwatchLabels(this);
     this.internals.states.delete('user-invalid');
   }
 
@@ -321,7 +326,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     const own        = this.getAttribute('label') || this.getAttribute('aria-label') || '';
     const labelledBy = this.hasAttribute('aria-labelledby');
     const reflects   = 'ariaLabelledByElements' in (control as object);
-    const labels     = own || labelledBy ? [] : Array.from(this.internals.labels ?? []) as HTMLElement[];
+    const labels     = own || labelledBy ? [] : liveLabels(this, this.internals);
 
     // Without element reflection the labels' text stands in; this is the inner aria-label's only writer
     const fallback = reflects ? '' : labels.map((label) => label.textContent?.trim() ?? '').join(' ').trim();

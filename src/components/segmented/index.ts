@@ -18,7 +18,7 @@ import { integrateSpring } from '../../utilities/index.js';
 import { PALETTE }         from '../../theme/index.js';
 
 import '../segment/index.js';
-import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
+import { anyTag, defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { DropletSegment }       from '../segment/index.js';
 
@@ -187,6 +187,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
     const stateAttr     = this.stateAttribute;
     const groupDisabled = this.isDisabled;
     const stop          = this.tabStop(this.index);
+    const stopTab       = this.innerTabIndex(false);
 
     this.wrap.setAttribute('role', tablist ? 'tablist' : 'radiogroup');
 
@@ -197,14 +198,13 @@ export class DropletSegmented extends FormControl(DropletElement) {
         return `
         <button class="segment" type="button" role="${tablist ? 'tab' : 'radio'}" data-index="${i}"
                 ${stateAttr}="${i === this.index}"
-                tabindex="${i === stop ? 0 : -1}"
+                tabindex="${i === stop ? stopTab : -1}"
                 ${s.disabled || groupDisabled ? 'disabled' : ''}><span class="segment-top"><span>${label}</span><span class="segment-bottom" aria-hidden="true">${label}</span></span></button>`;
       })
       .join('');
 
     this.syncLabel();
     this.syncValue();
-    this.removeAttribute('tabindex');
     this.onShape();
 
     this.refreshAria();
@@ -305,11 +305,13 @@ export class DropletSegmented extends FormControl(DropletElement) {
     const dir       = Math.sign(this.pillTarget - this.pillX) || 1;
     const stateAttr = this.stateAttribute;
 
-    const stop = this.tabStop(index);
+    const stop    = this.tabStop(index);
+    // Legacy hosts ignore the host tabindex
+    const stopTab = isLegacy(this) ? 0 : this.innerTabIndex(false);
 
     ([...this.wrap.children] as HTMLElement[]).forEach((button, i) => {
       button.setAttribute(stateAttr, String(i === index));
-      button.tabIndex = i === stop ? 0 : -1;
+      button.tabIndex = i === stop ? stopTab : -1;
     });
 
     this.syncValue();
@@ -341,6 +343,19 @@ export class DropletSegmented extends FormControl(DropletElement) {
     if (seg) {
       this.select(Number(seg.dataset.index), true);
     }
+  }
+
+  override syncTabStops (): void {
+    if (!this.wrap) {
+      return;
+    }
+
+    const stop    = this.tabStop(this.index);
+    const stopTab = this.innerTabIndex(false);
+
+    ([...this.wrap.children] as HTMLElement[]).forEach((button, i) => {
+      button.tabIndex = i === stop ? stopTab : -1;
+    });
   }
 
   onKey (event: KeyboardEvent): void {

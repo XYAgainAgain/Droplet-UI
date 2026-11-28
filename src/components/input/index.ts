@@ -7,7 +7,7 @@ import type { Shape }       from '../../element/index.js';
 import { clamp }            from '../../utilities/index.js';
 import { isRTL }            from '../../utilities/index.js';
 import { reflectAttribute } from '../../utilities/index.js';
-import { defineStrict, TAGS } from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { readToken } from '../../theme/token-read.js';
 
@@ -33,7 +33,7 @@ function fieldType (value: string | null): string {
  *
  * @attr {string} value - The default value; the `value` property holds the live value.
  * @attr {string} placeholder - Placeholder text.
- * @attr {"text"|"search"|"email"|"url"|"tel"|"password"|"number"|"date"|"month"|"week"|"time"|"datetime-local"|"file"} type - Input type (default `text`). `file` submits its selected files under `name`; any other type (checkbox, radio, range, color, hidden, and the button types included) runs the inner control as `text` and leaves the attribute as authored, as a native input treats an unknown type.
+ * @attr {"text"|"search"|"email"|"url"|"tel"|"password"|"number"|"date"|"month"|"week"|"time"|"datetime-local"|"file"} type - Input type (default `text`). `file` submits its selected files under `name`, or with none chosen one empty file entry, as native does (`jelly-input` submits nothing); any other type (checkbox, radio, range, color, hidden, and the button types included) runs the inner control as `text` and leaves the attribute as authored, as a native input treats an unknown type.
  * @attr {string} label - Accessible name for the field.
  * @attr {string} name - Form field name submitted with the value.
  * @attr {boolean} disabled - Disable the field and remove it from the tab order.
@@ -266,11 +266,15 @@ export class DropletInput extends DropletFormField {
 
     const files = Array.from(input.files ?? []);
 
-    if (!files.length || !this.name) {
+    if (!this.name || (!files.length && isLegacy(this))) {
       return null;
     }
 
     const data = new FormData();
+
+    if (!files.length) {
+      data.append(this.name, new File([], '', { type: 'application/octet-stream' }));
+    }
 
     for (const file of files) {
       data.append(this.name, file);

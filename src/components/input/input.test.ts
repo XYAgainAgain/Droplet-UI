@@ -372,6 +372,101 @@ test('a <label for> and a wrapping <label> are linked to the inner input', () =>
   host.remove();
 });
 
+// Hides ARIA element reflection so the label text fallback runs in every engine
+function hideLabelReflection (): () => void {
+  let owner: object | null = HTMLInputElement.prototype;
+
+  while (owner && !Object.hasOwn(owner, 'ariaLabelledByElements')) {
+    owner = Object.getPrototypeOf(owner) as object | null;
+  }
+
+  if (!owner) {
+    return () => {};
+  }
+
+  const descriptor = Object.getOwnPropertyDescriptor(owner, 'ariaLabelledByElements')!;
+
+  delete (owner as Record<string, unknown>).ariaLabelledByElements;
+
+  return () => Object.defineProperty(owner, 'ariaLabelledByElements', descriptor);
+}
+
+test('a <label> added or edited after connect names the field without focus, in a shadow root too', async () => {
+  const host = mount('<droplet-input id="late"></droplet-input><div></div><label>Wrap <droplet-input></droplet-input></label>');
+  const [el, wrapped] = Array.from(host.querySelectorAll('droplet-input')) as DropletInput[];
+  const wrapper = host.querySelector('label')!;
+  const shadow = host.querySelector('div')!.attachShadow({ mode: 'open' });
+
+  shadow.innerHTML = '<droplet-input id="deep"></droplet-input>';
+
+  const deep = shadow.querySelector('droplet-input') as DropletInput;
+  const label = document.createElement('label');
+  const deepLabel = document.createElement('label');
+
+  label.htmlFor = 'late';
+  label.textContent = 'Email';
+  deepLabel.htmlFor = 'deep';
+  deepLabel.textContent = 'Phone';
+
+  if ('ariaLabelledByElements' in inner(el!)) {
+    host.prepend(label);
+    shadow.prepend(deepLabel);
+    await settle(1);
+    expect((inner(el!) as Reflected).ariaLabelledByElements).toEqual([label]);
+    expect((inner(deep) as Reflected).ariaLabelledByElements).toEqual([deepLabel]);
+    label.remove();
+    deepLabel.remove();
+    await settle(1);
+  }
+
+  const restore = hideLabelReflection();
+
+  try {
+    host.prepend(label);
+    shadow.prepend(deepLabel);
+    await settle(1);
+    expect(inner(el!).getAttribute('aria-label')).toBe('Email');
+    expect(inner(deep).getAttribute('aria-label')).toBe('Phone');
+
+    label.firstChild!.nodeValue = 'Work email';
+    deepLabel.textContent = 'Mobile';
+    await settle(1);
+    expect(inner(el!).getAttribute('aria-label')).toBe('Work email');
+    expect(inner(deep).getAttribute('aria-label')).toBe('Mobile');
+
+    label.htmlFor = 'elsewhere';
+    wrapper.firstChild!.nodeValue = 'Wrapped ';
+    await settle(1);
+    expect(inner(el!).hasAttribute('aria-label')).toBe(false);
+    expect(inner(wrapped!).getAttribute('aria-label')).toBe('Wrapped');
+
+    label.htmlFor = 'late';
+    await settle(1);
+    expect(inner(el!).getAttribute('aria-label')).toBe('Work email');
+
+    label.htmlFor = 'other';
+    shadow.append(label);
+    await settle(1);
+    expect(inner(el!).hasAttribute('aria-label')).toBe(false);
+
+    host.prepend(label);
+    label.htmlFor = 'late';
+    await settle(1);
+    expect(inner(el!).getAttribute('aria-label')).toBe('Work email');
+
+    label.htmlFor = 'other';
+    label.remove();
+    wrapper.prepend(document.createElement('input'));
+    await settle(1);
+    expect(inner(el!).hasAttribute('aria-label')).toBe(false);
+    expect(inner(wrapped!).hasAttribute('aria-label')).toBe(false);
+  } finally {
+    restore();
+  }
+
+  host.remove();
+});
+
 test('clicking a <label for> focuses the inner input', async () => {
   const host = mount('<label for="g">Email</label><droplet-input id="g"></droplet-input>');
   const el = host.querySelector('droplet-input') as DropletInput;

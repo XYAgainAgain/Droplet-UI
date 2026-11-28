@@ -6,6 +6,50 @@ import { DEFAULT_CONFIG } from './config.js';
 const normalsOf = (body: DropletBody): Array<[number, number]> =>
   body.membrane.map((point) => [point.nx, point.ny]);
 
+const holdPress = (body: DropletBody, x: number, y: number, frames = 30): DropletBody => {
+  body.pressAtLocal(x, y);
+  for (let i = 0; i < frames; i++) body.update(1 / 60);
+  return body;
+};
+
+const peakDisplacement = (body: DropletBody): number =>
+  Math.max(...body.getSurfacePoints().map((s, i) => Math.hypot(s.x - body.membrane[i]!.x, s.y - body.membrane[i]!.y)));
+
+test('size-aware reach deepens a press inside a big body and leaves a 64 px body bit-identical', () => {
+  const big = { width: 1170, height: 460 };
+  const fixed = new DropletBody(big);
+  fixed.sizeAwareReach = false;
+
+  expect(new DropletBody(big).reach).toBe(6);
+  expect(peakDisplacement(holdPress(new DropletBody(big), 0, 0))).toBeGreaterThan(peakDisplacement(holdPress(fixed, 0, 0)) * 10);
+
+  const small = { width: 160, height: 64 };
+  const legacy = new DropletBody(small);
+  legacy.sizeAwareReach = false;
+
+  const aware = holdPress(new DropletBody(small), 50, 10);
+  holdPress(legacy, 50, 10);
+  expect(aware.reach).toBe(1);
+  expect(aware.getSurfacePoints()).toEqual(legacy.getSurfacePoints());
+  expect(aware.membrane).toEqual(legacy.membrane);
+});
+
+test('bulgeCap bounds the membrane bulge below config.maxBulge', () => {
+  const uncapped = holdPress(new DropletBody({ width: 160, height: 48 }), 70, 0, 8);
+  const capped = new DropletBody({ width: 160, height: 48 });
+  capped.bulgeCap = 1;
+  holdPress(capped, 70, 0, 8);
+
+  expect(Math.max(...uncapped.membrane.map((p) => p.d))).toBeGreaterThan(1);
+  expect(Math.max(...capped.membrane.map((p) => p.d))).toBeLessThanOrEqual(1);
+
+  const dented = new DropletBody({ width: 160, height: 48 });
+  dented.bulgeCap = 1;
+  dented.membrane.forEach((p, i) => { p.d = i === 0 ? 1 : -2; });
+  dented.update(1 / 600);
+  expect(Math.max(...dented.membrane.map((p) => p.d))).toBeLessThanOrEqual(1);
+});
+
 test('membrane sampling rejects non-finite counts and clamps undersized counts', () => {
   const fallback = new DropletBody({ width: 100, height: 40, config: { samples: Infinity } });
   const clamped = new DropletBody({ width: 100, height: 40, config: { samples: 0 } });

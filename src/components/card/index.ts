@@ -6,7 +6,7 @@ import { emit }          from '../../utilities/index.js';
 import { triggerHaptic } from '../../utilities/index.js';
 
 import { PALETTE }       from '../../theme/index.js';
-import { defineStrict, TAGS } from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { readToken } from '../../theme/token-read.js';
 
@@ -24,6 +24,7 @@ const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [
  *
  * @attr {boolean} squish - Make the card pressable (acts as a button).
  * @attr {"small"|"medium"|"large"} size - Padding/radius scale.
+ * @attr {string} color - Any CSS color for the surface fill; text on it turns white or near-black, whichever reads better.
  * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
  * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
  * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
@@ -94,6 +95,13 @@ export class DropletCard extends DropletElement {
     this.syncSquish();
   }
 
+  // A passive card is no Tab stop, whatever the host tabindex says
+  override syncHostFocusTarget (): void {
+    if (this.hasAttribute('squish')) {
+      super.syncHostFocusTarget();
+    }
+  }
+
   // Hand-rolled instead of wirePress, which would let Space scroll a role="button" div
   syncSquish (): void {
     if (!this.card) {
@@ -115,6 +123,9 @@ export class DropletCard extends DropletElement {
     }
 
     if (!squish || this.squishWired) {
+      if (squish && !isLegacy(this)) {
+        this.syncHostFocusTarget();
+      }
       return;
     }
 

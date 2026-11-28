@@ -1,7 +1,7 @@
 import { DropletElement } from '../../element/index.js';
 import type { Shape }   from '../../element/index.js';
 import type { Border }  from '../../element/index.js';
-import { defineStrict, TAGS } from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { readToken } from '../../theme/token-read.js';
 
@@ -45,6 +45,8 @@ export class DropletBadge extends DropletElement {
   }
 
   static override usesResolver = true;
+
+  static override delegatesFocus = false;
 
   mutationObserver: MutationObserver | null = null;
 
@@ -113,6 +115,10 @@ export class DropletBadge extends DropletElement {
 
   override onBuilt (): void {
     this.sync();
+
+    if (!isLegacy(this)) {
+      this.trackFocus(this);
+    }
 
     this.mutationObserver = new MutationObserver(() => this.centerPop(0.7));
     this.mutationObserver.observe(this, { childList: true, characterData: true, subtree: true });

@@ -9,10 +9,12 @@ import type { DropletButton }   from '../components/button/index.js';
 import type { DropletInput }    from '../components/input/index.js';
 import type { DropletTextarea } from '../components/textarea/index.js';
 import { implicitlySubmit }   from './form-field.js';
+import { defineCompat }       from '../compat/index.js';
 
 defineButton({ strict: false });
 defineInput({ strict: false });
 defineTextarea({ strict: false });
+defineCompat();
 
 // A foreign form-associated element that claims to be a submit button
 class SubmitProbe extends HTMLElement {
@@ -186,38 +188,64 @@ function assignFiles (input: HTMLInputElement, files: File[]): boolean {
   return input.files?.length === files.length;
 }
 
-test('a file-type field submits its selected files under its name, and nothing when empty or unnamed', () => {
-  const host = mount('<form><droplet-input type="file" name="upload"></droplet-input></form>');
+const describeFile = (value: FormDataEntryValue | null): unknown => value instanceof File ? [value.name, value.type, value.size] : value;
+
+test('an empty named file field submits one empty file like native, and nothing when disabled or unnamed', () => {
+  const host = mount(`<form><input type="file" name="native"><droplet-input type="file" name="upload"></droplet-input>
+    <droplet-input type="file"></droplet-input><droplet-input type="file" name="off" disabled></droplet-input></form>`);
   const form = host.querySelector('form') as HTMLFormElement;
-  const el = host.querySelector('droplet-input') as DropletInput;
+  const data = new FormData(form);
+
+  expect(data.getAll('upload').map(describeFile)).toEqual(data.getAll('native').map(describeFile));
+  expect(data.getAll('upload')).toHaveLength(1);
+  expect([...data.keys()].sort()).toEqual(['native', 'upload']);
+
+  host.remove();
+});
+
+test('a file-type field submits its selected files under its name and resets like native, and jelly-input nothing when empty or unnamed', () => {
+  const host = mount(`<form><input type="file" name="native"><droplet-input type="file" name="canon"></droplet-input>
+    <jelly-input type="file" name="upload"></jelly-input></form>`);
+  const form = host.querySelector('form') as HTMLFormElement;
+  const el = host.querySelector('jelly-input') as DropletInput;
   const input = control(el) as HTMLInputElement;
+  const canon = control(host.querySelector('droplet-input') as DropletInput) as HTMLInputElement;
   const files = [new File(['a'], 'a.txt', { type: 'text/plain' }), new File(['bb'], 'b.txt', { type: 'text/plain' })];
+  const names = (key: string): string[] => (new FormData(form).getAll(key) as File[]).map((file) => file.name);
 
   expect(new FormData(form).getAll('upload')).toEqual([]);
 
-  if (!assignFiles(input, files)) {
+  if (!assignFiles(input, files) || !assignFiles(canon, files)) {
     host.remove();
     return;
   }
 
-  input.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  for (const picked of [input, canon]) {
+    picked.dispatchEvent(new Event('input', { bubbles: true, composed: true }));
+  }
 
   const sent = new FormData(form).getAll('upload') as File[];
 
   expect(sent.map((file) => file.name)).toEqual(['a.txt', 'b.txt']);
   expect(sent.every((file) => file instanceof File)).toBe(true);
+  expect(names('canon')).toEqual(['a.txt', 'b.txt']);
 
   el.name = 'renamed';
   expect(new FormData(form).getAll('upload')).toEqual([]);
-  expect((new FormData(form).getAll('renamed') as File[]).map((file) => file.name)).toEqual(['a.txt', 'b.txt']);
+  expect(names('renamed')).toEqual(['a.txt', 'b.txt']);
 
   el.removeAttribute('name');
-  expect([...new FormData(form).keys()]).toEqual([]);
+  expect([...new FormData(form).keys()].sort()).toEqual(['canon', 'canon', 'native']);
 
   el.name = 'upload';
   form.reset();
   expect(input.files?.length ?? 0).toBe(0);
-  expect([...new FormData(form).keys()]).toEqual([]);
+  expect(canon.files?.length ?? 0).toBe(0);
+
+  const data = new FormData(form);
+
+  expect([...data.keys()].sort()).toEqual(['canon', 'native']);
+  expect(data.getAll('canon').map(describeFile)).toEqual(data.getAll('native').map(describeFile));
 
   // A string state can never reach the file-type value setter
   expect(() => el.formStateRestoreCallback('C:\\fakepath\\a.txt')).not.toThrow();

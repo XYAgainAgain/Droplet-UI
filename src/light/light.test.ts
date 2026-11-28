@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mount, settle } from '../testing/index.js';
 import '../testing/define-all.js';
 
-import { canvasPointToViewport, getLights, LIGHT_CHANGE_EVENT, lightsFor, MAX_LIGHTS_PER_SCOPE, normalizeLight, setLights, staticLights, totalLight } from './index.js';
+import { canvasPointToViewport, getLights, LIGHT_CHANGE_EVENT, lightsFor, MAX_LIGHTS_PER_SCOPE, normalizeLight, noteUnlit, plainPending, setLights, staticLights, surfaceGate, totalLight } from './index.js';
 
 afterEach(() => {
   setLights(null, { flashSafety: false });
@@ -183,6 +183,9 @@ describe('flash safety', () => {
 
     expect(sky()).toBeLessThan(2);
 
+    swap(0.1, 2);
+    expect(getLights().find((light) => light.id === 'sea')!.intensity).toBeLessThan(2);
+
     for (let i = 0; i < 8; i++) swap(i % 2 ? 0.1 : 2, i % 2 ? 2 : 0.1);
     vi.advanceTimersByTime(10000);
     expect(sky()).toBeCloseTo(0.1, 5);
@@ -208,6 +211,29 @@ describe('flash safety', () => {
 
     flash(1.2);
     expect(totalLight(getLights())).toBeCloseTo(1, 5);
+  });
+
+  test('brings a light back from near zero within one ramp, whatever another light jitters', () => {
+    vi.useFakeTimers();
+
+    const key = (): number => getLights().find((light) => light.id === 'key')!.intensity;
+    const push = (intensity: number, jitter: number): void => setLights([
+      { kind: 'ambient', intensity, id: 'key' },
+      { kind: 'ambient', intensity: 0.3 + jitter, id: 'fill' },
+    ]);
+
+    push(0.01, 0);
+    vi.advanceTimersByTime(2000);
+
+    for (let ms = 0; ms <= 300; ms += 20) {
+      push(1, (ms / 20) % 2 ? 0.01 : -0.01);
+      vi.advanceTimersByTime(20);
+    }
+
+    expect(key()).toBeCloseTo(1, 5);
+
+    push(2, 0);
+    expect(key()).toBeGreaterThan(1);
   });
 
   test('lets a fall land at once while a capped rise is still arriving', () => {
@@ -386,6 +412,88 @@ describe('whole-run review', () => {
     expect(getLights(root)).toHaveLength(2);
 
     setLights(null, { scope: root, flashSafety: false });
+  });
+
+  test('a control returns to plain only once every surface lands there, and a dropped surface expires, timed by later paints or once a pass lands without it', async () => {
+    const control = {};
+    const [track, thumb, gone] = [{}, {}, {}];
+    const at   = [[0, 0, 0]] as const;
+    const gate = (surface: object, now: number) => surfaceGate(control, surface, at, document, now, () => [0.2]);
+
+    for (const surface of [track, thumb, gone]) gate(surface, 0).record([0.4], 1, false, false);
+
+    gate(track, 10).record([0.2], 1, true, false);
+    expect(plainPending(control)).toBe(true);
+    gate(thumb, 10).record([0.3], 0.5, true, true);
+    expect(plainPending(control)).toBe(true);
+
+    gate(track, 20).record([0.2], 1, true, false);
+    gate(thumb, 20).record([0.2], 1, true, false);
+    expect(plainPending(control)).toBe(true);
+
+    gate(track, 1000).record([0.2], 1, true, false);
+    expect(plainPending(control)).toBe(false);
+
+    const t = performance.now() - 2000;
+
+    await Promise.resolve();
+    gate(gone, t).record([0.4], 1, false, false);
+    gate(track, t).record([0.4], 1, false, false);
+    await Promise.resolve();
+    gate(thumb, t + 100).record([0.3], 0.5, true, true);
+    gate(track, t + 100).record([0.2], 1, true, false);
+    await Promise.resolve();
+    expect(plainPending(control)).toBe(true);
+
+    gate(track, t + 200).record([0.2], 1, true, false);
+    gate(thumb, t + 200).record([0.2], 1, true, false);
+    expect(plainPending(control)).toBe(true);
+    await Promise.resolve();
+    expect(plainPending(control)).toBe(false);
+  });
+
+  test('a plain fill changed while unlit is the baseline for the next lit paint, rise history and a trough in its window kept', () => {
+    const control = {};
+    const at      = [[0, 0, 0]] as const;
+
+    let plain = 0.1;
+
+    const gate = (now: number) => surfaceGate(control, control, at, document, now, () => [plain]);
+
+    noteUnlit(control);
+
+    for (let i = 0; i < 3; i++) {
+      gate(i * 20).record([0.5], 1, false, false);
+      gate(i * 20 + 10).record([0.1], 1, i === 2, false);
+    }
+
+    noteUnlit(control);
+    plain = 0.3;
+
+    expect(gate(60).check([0.3]).ok).toBe(true);
+    expect(gate(60).check([0.5]).ok).toBe(false);
+
+    plain = 0.16;
+
+    expect(gate(60).check([0.16]).ok).toBe(true);
+    expect(gate(60).check([0.22]).ok).toBe(false);
+
+    const rose  = {};
+    const again = (now: number) => surfaceGate(rose, rose, at, document, now, () => [plain]);
+
+    plain = 0.1;
+    noteUnlit(rose);
+
+    for (let i = 0; i < 2; i++) {
+      again(i * 20).record([0.5], 1, false, false);
+      again(i * 20 + 10).record([0.1], 1, false, false);
+    }
+
+    again(40).record([0.23], 1, true, false);
+    noteUnlit(rose);
+    plain = 0.18;
+
+    expect(again(50).check([0.24]).ok).toBe(true);
   });
 
   test('ignores keywords that are only object prototype names', () => {

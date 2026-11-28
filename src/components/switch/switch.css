@@ -11,7 +11,7 @@
   --droplet-switch-thumb-off: var(--jelly-color-background-white, var(--droplet-color-background-white)); --jelly-switch-thumb-off: var(--droplet-switch-thumb-off);
   --droplet-switch-thumb-on: var(--jelly-color-background-white, var(--droplet-color-background-white)); --jelly-switch-thumb-on: var(--droplet-switch-thumb-on);
   --droplet-ring: var(--jelly-on, var(--droplet-on, var(--jelly-color-border-focus, var(--droplet-color-border-focus)))); --jelly-ring: var(--droplet-ring);
-  --droplet-label: var(--jelly-color-foreground-muted, var(--droplet-color-foreground-muted)); --jelly-label: var(--droplet-label);
+  --droplet-label: var(--jelly-color-foreground-default, var(--droplet-color-foreground-default)); --jelly-label: var(--droplet-label);
 
   font: 600 var(--jelly-switch-font-size, var(--droplet-switch-font-size))/1.2 var(--jelly-font-display, var(--droplet-font-display));
 }

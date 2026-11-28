@@ -14,6 +14,15 @@ test('upgrades and renders its slotted content in a surface', async () => {
   expect(el.shadowRoot!.querySelector('.card')).toBeTruthy();
   expect(el.querySelector('h3')?.textContent).toBe('Title');
 
+  const surface = el.fill();
+
+  el.setAttribute('color', '#7C3AED');
+  expect(el.fill()).toBe('#7C3AED');
+  expect(getComputedStyle(el).color).toBe('rgb(255, 255, 255)');
+
+  el.removeAttribute('color');
+  expect(el.fill()).toBe(surface);
+
   host.remove();
 });
 

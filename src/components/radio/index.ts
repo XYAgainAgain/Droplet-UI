@@ -16,7 +16,7 @@ import { integrateSpring }  from '../../utilities/index.js';
 
 import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
-import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
+import { anyTag, defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import radioStyles          from './radio.css?inline';
@@ -221,10 +221,31 @@ export class DropletRadio extends FormControl(DropletElement) {
     }
   }
 
+  // An authored negative tabindex on the radio, or on its droplet-radio-group, keeps it out of the Tab order
+  rovable (): boolean {
+    const box = this.closest(TAGS.radioGroup);
+
+    // Legacy hosts discard the host tabindex, so it never gates the stop
+    if (isLegacy(this)) {
+      return !this.isDisabled;
+    }
+
+    return !this.isDisabled
+      && this.innerTabIndex(false) === 0
+      && !(box && parseInt(box.getAttribute('tabindex') ?? '', 10) < 0);
+  }
+
+  override syncTabStops (): void {
+    if (this.control) {
+      this.ensureTabbable();
+    }
+  }
+
   // One tab stop per group, as natively
   ensureTabbable (): void {
     const group = this.group();
-    const stop  = group.find((radio) => radio.checked && !radio.isDisabled) ?? group.find((radio) => !radio.isDisabled);
+    const open  = group.filter((radio) => radio.rovable());
+    const stop  = open.find((radio) => radio.checked) ?? open[0];
 
     for (const radio of group) {
       if (radio.control) radio.control.tabIndex = radio === stop ? 0 : -1;
@@ -295,8 +316,7 @@ export class DropletRadio extends FormControl(DropletElement) {
 
     this.control.setAttribute('aria-checked', String(checked));
     this.control.setAttribute('aria-disabled', String(disabled));
-    this.control.tabIndex = disabled ? -1 : checked ? 0 : -1;
-    this.removeAttribute('tabindex');
+    this.control.tabIndex = this.innerTabIndex(disabled || !checked);
 
     this.internals.setFormValue(checked ? this.value : null, checked ? 'on' : 'off');
   }
@@ -334,6 +354,7 @@ export class DropletRadio extends FormControl(DropletElement) {
       case 'value':
         this.reflect();
         this.requestFrame();
+        queueMicrotask(() => this.ensureTabbable());
         break;
 
       case 'disabled':

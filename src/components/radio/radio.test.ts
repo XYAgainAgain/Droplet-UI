@@ -121,3 +121,14 @@ test('a group keeps one checked radio and one tab stop as radios are checked and
 
   host.remove();
 });
+
+test('a checked radio with tabindex="-1" hands the group Tab stop to a peer', async () => {
+  const host = mount('<droplet-radio name="tab-opt" checked tabindex="-1">A</droplet-radio><droplet-radio name="tab-opt">B</droplet-radio>');
+  const [a, b] = [...host.children] as DropletRadio[];
+
+  await settle(3);
+  expect(a!.getAttribute('tabindex')).toBe('-1');
+  expect([a!.control.tabIndex, b!.control.tabIndex]).toEqual([-1, 0]);
+
+  host.remove();
+});

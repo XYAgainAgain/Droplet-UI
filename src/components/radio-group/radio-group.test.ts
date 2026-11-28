@@ -34,3 +34,13 @@ test('propagates its size to child radios', async () => {
 
   host.remove();
 });
+
+test('tabindex="-1" on the group leaves none of its radios in the Tab order', async () => {
+  const host = mount('<droplet-radio-group tabindex="-1"><droplet-radio name="g-opt" checked>A</droplet-radio><droplet-radio name="g-opt">B</droplet-radio></droplet-radio-group>');
+
+  await raf();
+  await raf();
+  expect([...host.querySelectorAll<HTMLElement & { control: HTMLElement }>('droplet-radio')].map((radio) => radio.control.tabIndex)).toEqual([-1, -1]);
+
+  host.remove();
+});

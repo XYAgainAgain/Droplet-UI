@@ -5,6 +5,7 @@ import { DARK_TOKENS }       from '../../theme/index.js';
 import type { ThemeMode }    from '../../theme/index.js';
 import { onColorOver }       from '../../theme/pick.js';
 import { resolve }           from '../../theme/pick.js';
+import { surfaceAt }         from '../../theme/pick.js';
 import { HTMLElementBase }   from '../../element/base.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
@@ -12,6 +13,17 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 // Declares the legacy name too, so an outer override under either name stops here
 function scoped (name: string, value: string): string {
   return `--droplet-color-${name}: ${value}; --jelly-color-${name}: var(--droplet-color-${name});`;
+}
+
+const ACCENT = 'var(--droplet-color-background-accent)';
+
+function rule (mode: string, decls: string[]): string {
+  return `:host { display: contents; color-scheme: ${mode}; ${decls.join(' ')} }`;
+}
+
+// Legacy rgba(), since canvas strokeStyle parses color(srgb) inconsistently
+function rgba (fill: readonly number[]): string {
+  return `rgba(${fill.slice(0, 3).map((c) => Math.round(c * 255)).join(', ')}, ${fill[3]})`;
 }
 
 /**
@@ -33,6 +45,22 @@ export class DropletTheme extends HTMLElementBase {
   schemeQuery: MediaQueryList | null;
   onSchemeChange: () => void;
   tokenStyle: HTMLStyleElement | null = null;
+  styleObserver: MutationObserver | null = null;
+
+  // Mirrors DropletElement.onThemeChange
+  onSurfaceChange = (): void => this.sync(false);
+  publishedPaint = '';
+  frame = 0;
+
+  // The frame-later rescore heals a stale style read (suspected WebKit flush quirk)
+  onHostStyle = (): void => {
+    this.sync(false);
+
+    this.frame ||= requestAnimationFrame(() => {
+      this.frame = 0;
+      this.sync(false);
+    });
+  };
 
   static get observedAttributes (): string[] {
     return ['mode', 'accent'];
@@ -61,12 +89,20 @@ export class DropletTheme extends HTMLElementBase {
     this.tokenStyle = this.shadowRoot!.querySelector('[data-droplet-theme-tokens]');
 
     this.schemeQuery?.addEventListener?.('change', this.onSchemeChange);
+    window.addEventListener('droplet-theme-change', this.onSurfaceChange);
+
+    this.styleObserver ??= new MutationObserver(this.onHostStyle);
+    this.styleObserver.observe(this, { attributes: true, attributeFilter: ['style', 'class'] });
 
     this.sync();
   }
 
   disconnectedCallback (): void {
     this.schemeQuery?.removeEventListener?.('change', this.onSchemeChange);
+    window.removeEventListener('droplet-theme-change', this.onSurfaceChange);
+    this.styleObserver?.disconnect();
+    cancelAnimationFrame(this.frame);
+    this.frame = 0;
   }
 
   adoptedCallback (): void {
@@ -110,13 +146,15 @@ export class DropletTheme extends HTMLElementBase {
   }
 
   // A :host rule rather than inline host styles, so a consumer's inline tokens still win
-  sync (): void {
+  sync (always = true): void {
     if (!this.tokenStyle) {
       return;
     }
 
     const tokens = this.resolvedMode === 'dark' ? DARK_TOKENS : LIGHT_TOKENS;
     const decls  = Object.entries(tokens).map(([name, value]) => scoped(name, value));
+    const base   = rule(this.resolvedMode, decls);
+    const before = this.tokenStyle.textContent;
 
     const accent = this.getAttribute('accent')?.trim();
 
@@ -126,21 +164,49 @@ export class DropletTheme extends HTMLElementBase {
       const hue   = named || accent;
       const valid = Boolean(named) || CSS.supports('color', hue);
 
+      // Read under this mode's tokens and any page override, never the accent tokens this publishes
+      if (valid && !named && this.tokenStyle.textContent !== base) {
+        this.tokenStyle.textContent = base;
+      }
+
       const fill = valid && !named ? resolve(this, hue) : null;
 
       if (named || fill) {
-        const on = fill
-          ? onColorOver(fill, resolve(this, tokens['background-surface']!) ?? [1, 1, 1, 1])
-          : tokens['foreground-on-emphasis'];
+        const on = fill ? onColorOver(fill, surfaceAt(this)) : tokens['foreground-on-emphasis'];
 
         decls.push(scoped('background-accent', hue));
         decls.push(scoped('foreground-on-accent', on!));
       }
+
+      // An accent that reads the tokens it sets resolves differently once published, so publish the scored fill
+      if (fill) {
+        this.tokenStyle.textContent = rule(this.resolvedMode, decls);
+
+        // A var() fallback can mask a cycle, so check the token consumers read
+        const published = resolve(this, ACCENT);
+
+        if (!published || published.some((c, i) => Math.abs(c - fill[i]!) > 1e-3)) {
+          decls[decls.length - 2] = scoped('background-accent', rgba(fill));
+        }
+      }
     }
 
-    this.tokenStyle.textContent = `:host { display: contents; color-scheme: ${this.resolvedMode}; ${decls.join(' ')} }`;
+    const text = rule(this.resolvedMode, decls);
 
-    notifyThemeChange();
+    if (this.tokenStyle.textContent !== text) {
+      this.tokenStyle.textContent = text;
+    }
+
+    // An accent like var(--brand) can change with host styles while the rule text stays put
+    const paint   = surfaceAt(this).join() + '|' + resolve(this, ACCENT)?.join();
+    const moved   = paint !== this.publishedPaint;
+
+    this.publishedPaint = paint;
+
+    // The theme-change listener re-enters here, so only a real change notifies and the loop settles
+    if (always || moved || text !== before) {
+      notifyThemeChange();
+    }
   }
 
 }

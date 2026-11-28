@@ -105,6 +105,22 @@ test('panels arriving after connect build the bar and keep the authored selectio
   host.remove();
 });
 
+test('a panel added later inside a slotted wrapper reaches the bar', async () => {
+  const host = mount('<droplet-tabs><div></div></droplet-tabs>');
+  const el   = host.querySelector('droplet-tabs') as DropletTabs;
+  const wrap = el.querySelector('div')!;
+  await settle(2);
+
+  wrap.insertAdjacentHTML('beforeend', '<section><droplet-tab-panel label="Late">L</droplet-tab-panel></section>');
+  wrap.insertAdjacentHTML('beforeend', '<droplet-tabs><droplet-tab-panel label="Inner">i</droplet-tab-panel></droplet-tabs>');
+  await settle(2);
+
+  expect([...el.shadowRoot!.querySelectorAll('droplet-segment')].map((segment) => segment.textContent)).toEqual(['Late']);
+  expect(wrap.querySelector<HTMLElement>('droplet-tab-panel')!.hidden).toBe(false);
+
+  host.remove();
+});
+
 test('an outer tab set leaves nested tab panels alone', async () => {
   const host = mount(`
     <droplet-tabs>

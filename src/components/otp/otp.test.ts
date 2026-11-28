@@ -64,3 +64,13 @@ test('a value assigned before connect is kept, and non-digits are dropped as typ
 
   form.remove();
 });
+
+test('an authored tabindex="-1" stays on the host and takes every box out of the Tab order', () => {
+  const host = mount('<droplet-otp length="3" tabindex="-1"></droplet-otp>');
+  const el = host.firstElementChild as DropletOtp;
+
+  expect(el.getAttribute('tabindex')).toBe('-1');
+  expect([...el.shadowRoot!.querySelectorAll('input')].map((box) => box.tabIndex)).toEqual([-1, -1, -1]);
+
+  host.remove();
+});

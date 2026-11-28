@@ -6,7 +6,7 @@
   --droplet-on: var(--jelly-color-background-accent, var(--droplet-color-background-accent)); --jelly-on: var(--droplet-on);
   --droplet-label: var(--jelly-color-foreground-on-neutral, var(--droplet-color-foreground-on-neutral)); --jelly-label: var(--droplet-label);
   --droplet-label-on: var(--jelly-color-foreground-on-accent, var(--droplet-color-foreground-on-accent)); --jelly-label-on: var(--droplet-label-on);
-  --droplet-ring: var(--jelly-fill, var(--droplet-fill, var(--jelly-color-border-focus, var(--droplet-color-border-focus)))); --jelly-ring: var(--droplet-ring);
+  --droplet-ring: var(--jelly-color-border-focus, var(--droplet-color-border-focus)); --jelly-ring: var(--droplet-ring);
   --droplet-chip-radius: 999px; --jelly-chip-radius: var(--droplet-chip-radius);
 
   font: 600 14px/1 var(--jelly-font-display, var(--droplet-font-display));

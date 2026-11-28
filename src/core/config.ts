@@ -1,4 +1,4 @@
-// "Index units" are independent of shape size (the ring always has the same sample count); pixel values scale with it
+// "Index units" count ring samples, so they span the same share of any shape; pixel values are absolute px
 
 export const DEFAULT_CONFIG = {
   clickDepthSpring:            115,

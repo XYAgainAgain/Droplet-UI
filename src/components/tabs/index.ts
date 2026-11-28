@@ -89,6 +89,17 @@ export class DropletTabs extends HTMLElementBase {
   authoredActive = new WeakMap<DropletTabPanel, boolean>();
   chosen = false;
 
+  // Slotchange misses panels added inside a slotted wrapper
+  panelObserver = new MutationObserver((records) => {
+    const panel = anyTag('tabPanel');
+    const moved = records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) =>
+      node.nodeType === Node.ELEMENT_NODE && ((node as Element).matches(panel) || (node as Element).querySelector(panel) !== null)));
+
+    if (moved) {
+      this.renderBar();
+    }
+  });
+
   static get observedAttributes (): string[] {
     return ['size', 'value'];
   }
@@ -96,7 +107,10 @@ export class DropletTabs extends HTMLElementBase {
   connectedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
 
+    this.panelObserver.observe(this, { childList: true, subtree: true });
+
     if (this.built) {
+      this.renderBar();
       return;
     }
 
@@ -131,6 +145,10 @@ export class DropletTabs extends HTMLElementBase {
     this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => this.renderBar());
 
     this.renderBar();
+  }
+
+  disconnectedCallback (): void {
+    this.panelObserver.disconnect();
   }
 
   // Nested tab sets keep their panels

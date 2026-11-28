@@ -256,7 +256,34 @@ export function relight (el: Relightable): void {
   schedule(scheduler, el.ownerDocument);
 }
 
+const wakes = new Map<Relightable, { at: number; timer: ReturnType<typeof setTimeout> }>();
+
+// A held flash-safety rise lands on this repaint, which skips the light signature check
+export function relightAfter (el: Relightable, ms: number): void {
+  const at   = performance.now() + ms;
+  const wake = wakes.get(el);
+
+  if (wake && wake.at <= at) return;
+  if (wake) clearTimeout(wake.timer);
+
+  wakes.set(el, {
+    at,
+    timer: setTimeout(() => {
+      wakes.delete(el);
+
+      if (el.isConnected) relight(el);
+    }, ms),
+  });
+}
+
 export function forgetRelight (el: Relightable): void {
+  const wake = wakes.get(el);
+
+  if (wake) {
+    clearTimeout(wake.timer);
+    wakes.delete(el);
+  }
+
   const scheduler = homes.get(el);
 
   if (!scheduler) {

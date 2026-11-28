@@ -13,7 +13,7 @@ import dividerStyles         from './divider.css?inline';
  *
  * @element droplet-divider
  *
- * @slot - Optional label text shown in the middle of the rule.
+ * @slot - Optional label, text or markup, shown in the middle of the rule; the `content` attribute replaces it.
  *
  * @attr {"horizontal"|"vertical"} direction - Orientation of the rule.
  * @attr {string} content - Label text (alternative to slotted text).
@@ -29,6 +29,9 @@ export class DropletDivider extends HTMLElementBase {
 
   built = false;
 
+  // Slotchange misses edits to a text node's data
+  textObserver = new MutationObserver(() => this.syncLabel());
+
   static get observedAttributes (): string[] {
     return ['direction', 'content', 'size'];
   }
@@ -37,7 +40,10 @@ export class DropletDivider extends HTMLElementBase {
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
+    this.textObserver.observe(this, { characterData: true, subtree: true });
+
     if (this.built) {
+      this.syncLabel();
       return;
     }
 
@@ -48,6 +54,10 @@ export class DropletDivider extends HTMLElementBase {
     this.attachShadow({ mode: 'open' });
 
     this.render();
+  }
+
+  disconnectedCallback (): void {
+    this.textObserver.disconnect();
   }
 
   adoptedCallback (): void {
@@ -75,7 +85,7 @@ export class DropletDivider extends HTMLElementBase {
 
   render (): void {
     const vertical = this.getAttribute('direction') === 'vertical';
-    const label    = this.label;
+    const content  = this.getAttribute('content');
 
     if (vertical) {
       this.setAttribute('aria-orientation', 'vertical');
@@ -83,13 +93,42 @@ export class DropletDivider extends HTMLElementBase {
       this.removeAttribute('aria-orientation');
     }
 
+    // The content attribute beats slotted children, so it renders without a slot
     this.shadowRoot!.innerHTML = `
       <style>${dividerStyles}</style>
 
-      ${label
-        ? `<div class="labeled${vertical ? ' vertical' : ''}"><span class="label">${escapeHTML(label)}</span></div>`
-        : `<div class="line"></div>`}
+      <div class="line"></div>
+      <div class="labeled${vertical ? ' vertical' : ''}"><span class="label">${content === null ? '<slot></slot>' : escapeHTML(content)}</span></div>
     `;
+
+    this.shadowRoot!.querySelector('slot')?.addEventListener('slotchange', () => this.syncLabel());
+
+    this.syncLabel();
+  }
+
+  hasLabel (): boolean {
+    const content = this.getAttribute('content');
+
+    if (content !== null) {
+      return content !== '';
+    }
+
+    const nodes = this.shadowRoot?.querySelector('slot')?.assignedNodes({ flatten: true }) ?? [];
+
+    return nodes.some((node) => node.nodeType === Node.ELEMENT_NODE || (node.textContent ?? '').trim() !== '');
+  }
+
+  syncLabel (): void {
+    const root = this.shadowRoot;
+
+    if (!root) {
+      return;
+    }
+
+    const labeled = this.hasLabel();
+
+    root.querySelector<HTMLElement>('.line')!.hidden    = labeled;
+    root.querySelector<HTMLElement>('.labeled')!.hidden = !labeled;
   }
 
 }

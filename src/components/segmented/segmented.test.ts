@@ -68,3 +68,14 @@ test('submits the selected value in a form', async () => {
 
   host.remove();
 });
+
+test('an authored tabindex="-1" stays on the host and leaves no segment in the Tab order', async () => {
+  const host = mount('<droplet-segmented tabindex="-1"><droplet-segment value="a">A</droplet-segment><droplet-segment value="b">B</droplet-segment></droplet-segmented>');
+  const el = host.firstElementChild as DropletSegmented;
+
+  await settle(3);
+  expect(el.getAttribute('tabindex')).toBe('-1');
+  expect([...el.shadowRoot!.querySelectorAll<HTMLElement>('.segment')].map((button) => button.tabIndex)).toEqual([-1, -1]);
+
+  host.remove();
+});

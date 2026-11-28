@@ -54,6 +54,11 @@ export function onColorOver (fill: RGBA, backdrop: RGBA): string {
   return onColorFor([0, 1, 2].map((i) => fill[i]! * alpha + backdrop[i]! * (1 - alpha)) as [number, number, number]);
 }
 
+// The effective surface, so color= and droplet-theme's accent= score a translucent fill alike
+export function surfaceAt (el: HTMLElement): RGBA {
+  return resolve(el, 'var(--jelly-color-background-surface, var(--droplet-color-background-surface, #fff))') ?? [1, 1, 1, 1];
+}
+
 function restore (el: HTMLElement): void {
   const before = saved.get(el);
 
@@ -108,10 +113,8 @@ export function syncColorPick (el: HTMLElement): void {
     });
   }
 
-  const surface = resolve(el, 'var(--jelly-color-background-surface, var(--droplet-color-background-surface, #fff))') ?? [1, 1, 1, 1];
-
   // Unchanged values aren't rewritten, so a style observer that calls back here settles
-  const on = onColorOver(fill, surface);
+  const on = onColorOver(fill, surfaceAt(el));
 
   if (el.style.getPropertyValue('--droplet-pick') !== value) el.style.setProperty('--droplet-pick', value);
   if (el.style.getPropertyValue('--droplet-pick-on') !== on) el.style.setProperty('--droplet-pick-on', on);

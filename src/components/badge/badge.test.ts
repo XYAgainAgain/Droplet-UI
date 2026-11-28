@@ -41,3 +41,14 @@ test('live badges expose a polite status region', async () => {
 
   host.remove();
 });
+
+test('an authored tabindex makes the badge focusable', async () => {
+  const host = mount('<droplet-badge tabindex="0">3</droplet-badge>');
+  const el = host.querySelector('droplet-badge') as DropletBadge;
+
+  await settle(3);
+  el.focus();
+  expect(document.activeElement).toBe(el);
+
+  host.remove();
+});

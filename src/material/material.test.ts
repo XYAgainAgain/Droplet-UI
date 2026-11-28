@@ -3,12 +3,13 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mount, settle } from '../testing/index.js';
 import '../testing/define-all.js';
 
-import { canvasPointToViewport, setLights } from '../light/index.js';
+import { canvasPointToViewport, normalizeLight, PLAIN_LIGHTS, setLights } from '../light/index.js';
 import type { DropletLight } from '../light/index.js';
 import { registerPreset, PresetError } from '../presets/index.js';
 import type { DropletElement } from '../element/index.js';
 
-import { contrast, luminance, materialRecord } from './index.js';
+import { capKey, contrast, incidences, luminance, MATTE, materialRecord, sampleGrid, shade, strongest, surfaceSampler } from './index.js';
+import type { RGB } from './index.js';
 
 afterEach(() => {
   setLights(null, { flashSafety: false });
@@ -36,6 +37,14 @@ function sampler (el: DropletElement): (x: number, y: number) => Pixel {
 }
 
 const brightness = ([r, g, b]: Pixel): number => 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+function hue ([r, g, b]: Pixel): number {
+  const max = Math.max(r, g, b);
+  const d   = max - Math.min(r, g, b);
+  const h   = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+
+  return (h * 60 + 360) % 360;
+}
 
 async function button (attrs = '', style = ''): Promise<{ host: HTMLDivElement; el: DropletElement }> {
   const host = mount(`<droplet-button ${attrs} style="width: 240px; ${style}">Lit label</droplet-button>`);
@@ -452,6 +461,22 @@ describe('light API polish', () => {
     host.remove();
   });
 
+  test('sums every ambient light, so positional lights keep their places under the cap, in one order however they tie', () => {
+    const ambients = [2, 3, 4, 5, 6].map((intensity, i) => normalizeLight({ kind: 'ambient', intensity, id: `a${i}` }));
+    const keys     = [normalizeLight({ kind: 'directional', angle: 90, id: 'k1' }), normalizeLight({ kind: 'point', x: 50, y: 0, id: 'k2' })];
+    const seen     = incidences([...ambients, ...keys], 0, 0);
+
+    expect(seen.lights).toHaveLength(2);
+
+    for (const channel of seen.ambient) expect(channel).toBeCloseTo(20, 6);
+
+    const tied = ['c', 'a', 'b'].map((id, i) => normalizeLight({ kind: 'directional', angle: 90 * i, intensity: id === 'c' ? 1 : 0.5, id }));
+
+    expect(strongest(tied).map((light) => light.id)).toEqual(['c', 'a', 'b']);
+    expect(strongest([...tied].reverse()).map((light) => light.id)).toEqual(['c', 'a', 'b']);
+    expect(capKey([...tied].reverse(), true)).toBe(capKey(tied, true));
+  });
+
   test('a point light with an elevation keeps that angle at any distance', async () => {
     const { incidences } = await import('./index.js');
     const { normalizeLight } = await import('../light/index.js');
@@ -587,6 +612,154 @@ test('an outer point-light scope uncovered after a reconnect still follows scrol
 
   setLights(null, { scope: outer });
   host.remove();
+});
+
+describe('library batch', () => {
+
+  test('flash safety throttles a light moving on and off one end of a control, and only there', async () => {
+    const host = mount('<droplet-button style="width: 300px; --droplet-fill: #606060; --droplet-label: #000">A</droplet-button><div style="height: 60px"></div><droplet-button style="width: 200px; --droplet-fill: #606060; --droplet-label: #000">B</droplet-button><div style="height: 3000px"></div>');
+    const [a, b] = [...host.querySelectorAll('droplet-button')] as DropletElement[];
+
+    await settle(40);
+
+    const real  = performance.now.bind(performance);
+    const start = real();
+    let skip    = 0;
+
+    vi.spyOn(performance, 'now').mockImplementation(() => start + (real() - start) / 20 + skip);
+
+    const nowhere = { top: -5000, bottom: -4000 };
+    const part    = (el: DropletElement, from: number, to: number): DropletLight['region'] => {
+      const rect = el.getBoundingClientRect();
+
+      return { top: rect.top - 30, bottom: rect.bottom + 30, left: rect.left + from * rect.width, right: rect.left + to * rect.width };
+    };
+
+    const spot = async (region: DropletLight['region']): Promise<void> => {
+      setLights([
+        { kind: 'ambient', intensity: 1, id: 'base' },
+        { kind: 'ambient', intensity: 1.5, id: 'steady', region: part(a!, -0.2, 0.4) },
+        { kind: 'ambient', intensity: 1.5, id: 'spot', region },
+      ]);
+      a!.requestFrame();
+      b!.requestFrame();
+      await settle(4);
+    };
+
+    const level = (el: DropletElement): number => brightness(sampler(el)(el.getBoundingClientRect().width - 24, el.getBoundingClientRect().height / 2));
+    const left  = (): number => brightness(sampler(a!)(24, a!.getBoundingClientRect().height / 2));
+
+    await spot(nowhere);
+
+    const dark   = level(a!);
+    const steady = left();
+
+    let bright = 0;
+
+    for (let i = 0; i < 3; i++) {
+      await spot(part(a!, 0.6, 1.2));
+      bright = level(a!);
+      expect(bright).toBeGreaterThan(dark + 50);
+      await spot(nowhere);
+    }
+
+    const held = (): boolean => level(a!) < bright - 25;
+
+    window.scrollTo(0, 1000);
+    await spot(part(a!, 0.6, 1.2));
+    window.scrollTo(0, 0);
+    await settle(4);
+    expect(held()).toBe(true);
+
+    await spot(part(a!, 0.6, 1.2));
+    expect(held()).toBe(true);
+    expect(Math.abs(left() - steady)).toBeLessThanOrEqual(2);
+
+    await spot(part(b!, -0.2, 1.2));
+    expect(level(b!)).toBeGreaterThan(dark + 20);
+
+    skip = 1100;
+    await spot(part(a!, 0.6, 1.2));
+    expect(level(a!)).toBeGreaterThan(dark + 20);
+
+    setLights(null, { flashSafety: false });
+    expect(a!.litLights()).toBe(PLAIN_LIGHTS);
+
+    host.remove();
+  });
+
+  test('the flash gate measures a tinted fill as painted, hue cap and label contrast included, and a track accent through the track layers', () => {
+    const screen = (a: number, b: number): number => 1 - (1 - a) * (1 - b);
+    const box    = { x: 0, y: 0, ex: 50, ey: 20 };
+    const fills: RGB[] = [[1, 1, 0], [0.2, 0.4, 0.9]];
+
+    const measure = (layers: RGB[], text: RGB | null, color: readonly [number, number, number]): { levels: number[]; painted: (fill: RGB) => number } => {
+      const ambient = normalizeLight({ kind: 'ambient', color });
+      const seen    = incidences([ambient], 0, 0);
+      const { multiply, screen: over } = shade(layers[0]!, text, seen.ambient, seen.lights, MATTE);
+
+      return {
+        levels:  surfaceSampler(layers, text, [ambient], MATTE, 0.5, box, sampleGrid(100, 40, layers.length)).levels(1),
+        painted: (fill) => luminance(fill.map((c, i) => screen(c * multiply[i]!, over[i]!)) as unknown as RGB),
+      };
+    };
+
+    for (const color of [[0, 1, 1.5], [0.75, 1.5, 1.25]] as const) {
+      const { levels, painted } = measure(fills, null, color);
+
+      expect(levels[0]).toBeCloseTo(painted(fills[0]!), 6);
+      expect(levels[levels.length - 1]).toBeCloseTo(painted(fills[1]!), 6);
+    }
+
+    const labeled: RGB = [0.7, 0.4, 0.2];
+    const { levels, painted } = measure([labeled], [0, 0, 0], [0.4, 1.4, 0.4]);
+
+    expect(levels[0]).toBeCloseTo(painted(labeled), 6);
+    expect(levels[0]! - luminance(labeled)).toBeGreaterThan(0.1);
+  });
+
+  test('keeps a dark blue its hue when no light reaches it', () => {
+    const hueOf = (rgb: RGB): number => {
+      const lin = rgb.map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      const [l, m, s] = [
+        [0.4122214708, 0.5363325363, 0.0514459929], [0.2119034982, 0.6806995451, 0.1073969566], [0.0883024619, 0.2817188376, 0.6299787005],
+      ].map((row) => Math.cbrt(row[0]! * lin[0]! + row[1]! * lin[1]! + row[2]! * lin[2]!)) as [number, number, number];
+
+      return (Math.atan2(0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s) * 180) / Math.PI;
+    };
+
+    const fill: RGB = [0.05, 0, 0.2];
+    const { multiply, screen: over } = shade(fill, null, [0, 0, 0], [], MATTE);
+    const shown = fill.map((c, i) => 1 - (1 - c * multiply[i]!) * (1 - over[i]!)) as unknown as RGB;
+
+    expect(Math.abs(hueOf(shown) - hueOf(fill))).toBeLessThanOrEqual(8.01);
+    expect(luminance(shown)).toBeLessThan(luminance(fill));
+  });
+
+  test('a tinted ambient keeps a picked color its hue, while a grey takes the tint', async () => {
+    document.documentElement.setAttribute('data-droplet-mode', 'dark');
+
+    const host = mount('<droplet-button color="oklch(0.9 0.18 100)" style="width: 240px">Pick</droplet-button><droplet-button style="width: 240px; --droplet-fill: #606060; --droplet-label: #ffffff">Grey</droplet-button>');
+    const [pick, grey] = [...host.querySelectorAll('droplet-button')] as DropletElement[];
+
+    await settle(40);
+
+    const y      = pick!.getBoundingClientRect().height / 2;
+    const before = hue(sampler(pick!)(30, y));
+
+    await repaint(pick!, [{ kind: 'ambient', color: [0.163, 0.636, 1], intensity: 1 }]);
+    grey!.requestFrame();
+    await settle(4);
+
+    const tinted = sampler(grey!)(30, y);
+
+    expect(Math.abs(hue(sampler(pick!)(30, y)) - before)).toBeLessThan(10);
+    expect(tinted[2]).toBeGreaterThan(tinted[0] + 25);
+
+    document.documentElement.removeAttribute('data-droplet-mode');
+    host.remove();
+  });
+
 });
 
 describe('whole-run review', () => {

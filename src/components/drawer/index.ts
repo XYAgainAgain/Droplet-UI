@@ -1,7 +1,14 @@
 import { lockScroll }           from '../../anchor/index.js';
 import { unlockScroll }         from '../../anchor/index.js';
-import { inertOutside }         from '../../anchor/index.js';
 import { portalToBody }         from '../../anchor/index.js';
+import { pushModal }            from '../../anchor/index.js';
+import { releaseModal }         from '../../anchor/index.js';
+import { captureOpeners }       from '../../anchor/index.js';
+import { returnFocus }          from '../../anchor/index.js';
+import { returnFocusIfStacked } from '../../anchor/index.js';
+import { noOpeners }            from '../../anchor/index.js';
+import type { Openers }         from '../../anchor/index.js';
+import { syncModals }           from '../../anchor/index.js';
 
 import { emit }                 from '../../utilities/index.js';
 import { isRTL }                from '../../utilities/index.js';
@@ -55,16 +62,9 @@ export class DropletDrawer extends HTMLElementBase {
 
   sheet!: HTMLElement;
 
-  prevFocus: Element | null = null;
+  openers: Openers = noOpeners;
   restorePortal: (() => void) | null = null;
   portalMarker: Comment | null = null;
-  restoreInert: (() => void) | null = null;
-
-  onDocumentKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && !event.defaultPrevented && !this.yieldsEscape()) {
-      this.open = false;
-    }
-  };
 
   static get observedAttributes (): string[] {
     return ['open', 'label'];
@@ -123,8 +123,20 @@ export class DropletDrawer extends HTMLElementBase {
 
       if (this.closing) {
         this.removeAttribute('open');
-      } else {
-        this.teardownModal(false);
+        return;
+      }
+
+      const openers = this.openers;
+      const wasTop  = this.teardownModal(false);
+
+      if (this.modalActive) {
+        return;
+      }
+
+      this.openers = noOpeners;
+
+      if (wasTop) {
+        returnFocusIfStacked(openers);
       }
     });
   }
@@ -159,7 +171,7 @@ export class DropletDrawer extends HTMLElementBase {
   }
 
   yieldsEscape (): boolean {
-    return [...this.querySelectorAll<HTMLElement & { isOpen?: boolean }>(anyTag('popover'))].some((popover) => popover.isOpen);
+    return [...this.querySelectorAll<HTMLElement & { takesEscape? (): boolean }>(anyTag('popover'))].some((popover) => popover.takesEscape?.());
   }
 
   syncLabel (): void {
@@ -186,11 +198,11 @@ export class DropletDrawer extends HTMLElementBase {
     this.sheet.style.opacity   = '';
     this.sheet.style.transform = '';
 
-    this.prevFocus = document.activeElement;
+    this.openers = captureOpeners();
 
-    // Registered before the move, as in dialog
-    document.addEventListener('keydown', this.onDocumentKey);
+    // Stack slot taken before the move, as in dialog
     lockScroll();
+    pushModal(this);
 
     this.portal();
 
@@ -202,10 +214,11 @@ export class DropletDrawer extends HTMLElementBase {
       this.restorePortal?.();
       this.restorePortal = null;
       this.portalMarker  = null;
+      syncModals();
       return;
     }
 
-    this.restoreInert = inertOutside(this);
+    syncModals();
 
     this.syncLabel();
     this.slideIn();
@@ -220,11 +233,14 @@ export class DropletDrawer extends HTMLElementBase {
   // Mirrors reattach in dialog/index.ts
   reattach (): void {
     const closing   = this.closing;
-    const prevFocus = this.prevFocus;
+    const openers   = this.openers;
 
     this.teardownModal(false);
     this.afterOpen(false);
-    this.prevFocus = prevFocus;
+
+    if (this.modalActive) {
+      this.openers = openers;
+    }
 
     if (closing) {
       this.open = false;
@@ -243,8 +259,19 @@ export class DropletDrawer extends HTMLElementBase {
       return;
     }
 
-    this.teardownModal(this.isConnected);
-    (this.prevFocus as HTMLElement | null)?.focus?.();
+    const openers = this.openers;
+    const wasTop  = this.teardownModal(this.isConnected);
+
+    // A reconnect during the restore reopened it; that session owns focus
+    if (this.modalActive) {
+      return;
+    }
+
+    this.openers = noOpeners;
+
+    if (wasTop) {
+      returnFocus(openers);
+    }
 
     emit(this, 'close');
   }
@@ -257,33 +284,39 @@ export class DropletDrawer extends HTMLElementBase {
     this.restorePortal = portalToBody(this);
     this.moving        = false;
 
-    const marker = parent && parent !== document.body ? (next ? next.previousSibling : parent.lastChild) : null;
+    const marker = parent ? (next ? next.previousSibling : parent.lastChild) : null;
 
     this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
   }
 
-  teardownModal (restore = true): void {
+  teardownModal (restore = true): boolean {
     if (!this.modalActive) {
-      return;
+      return false;
     }
 
     this.modalActive = false;
 
-    document.removeEventListener('keydown', this.onDocumentKey);
-
-    this.restoreInert?.();
-    this.restoreInert = null;
-
-    unlockScroll();
-
-    if (restore) {
-      this.restorePortal?.();
-    } else {
-      this.portalMarker?.remove();
-    }
+    const restorePortal = this.restorePortal;
+    const marker        = this.portalMarker;
 
     this.restorePortal = null;
     this.portalMarker  = null;
+
+    unlockScroll();
+
+    const wasTop = releaseModal(this);
+
+    try {
+      if (restore) {
+        restorePortal?.();
+      } else {
+        marker?.remove();
+      }
+    } finally {
+      syncModals();
+    }
+
+    return wasTop;
   }
 
   get resolvedSide (): 'right' | 'left' | 'bottom' {

@@ -94,6 +94,46 @@ test('snaps pointer values to steps counted from min', async () => {
   host.remove();
 });
 
+test('snaps attribute and default values to the step grid like a native range', async () => {
+  const host = mount('<droplet-range min="5" max="22" step="10" low="11"></droplet-range>');
+  const el = host.querySelector('droplet-range') as DropletRange;
+
+  await settle(3);
+  expect(el.value).toBe('15,15');
+
+  el.setAttribute('low', '9');
+  expect(el.value).toBe('5,15');
+
+  el.shadowRoot!.querySelectorAll('.knob')[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  expect(el.value).toBe('5,5');
+
+  el.setAttribute('step', 'any');
+  el.setAttribute('high', '10.5');
+  expect(el.value).toBe('5,10.5');
+
+  el.setAttribute('min', '0');
+  el.setAttribute('low', '0');
+  el.setAttribute('high', '1');
+  el.setAttribute('max', '0.00000000003');
+  el.setAttribute('step', '0.00000000001');
+  expect(el.value).toBe('0,3e-11');
+
+  el.setAttribute('max', '0.12345678906');
+  el.setAttribute('step', '0.12345678906');
+  el.setAttribute('high', '2');
+  expect(el.topValue).toBe(0.12345678906);
+  expect(el.value).toBe('0,0.12345678906');
+
+  el.setAttribute('min', '-100000000000000000000');
+  el.setAttribute('max', '-1');
+  el.setAttribute('step', '1');
+  el.setAttribute('high', '5');
+  expect(el.topValue).toBe(-1);
+  expect(el.value).toBe('-1,-1');
+
+  host.remove();
+});
+
 test('disabling mid-drag ends the drag, and a disabled knob ignores keys', async () => {
   const host = mount('<droplet-range low="20" high="70"></droplet-range>');
   const el = host.querySelector('droplet-range') as DropletRange;
@@ -112,6 +152,17 @@ test('disabling mid-drag ends the drag, and a disabled knob ignores keys', async
   const before = el.value;
   lowKnob.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
   expect(el.value).toBe(before);
+
+  host.remove();
+});
+
+test('an authored tabindex="-1" stays on the host and takes both knobs out of the Tab order', async () => {
+  const host = mount('<droplet-range tabindex="-1"></droplet-range>');
+  const el = host.firstElementChild as DropletRange;
+
+  await settle(3);
+  expect(el.getAttribute('tabindex')).toBe('-1');
+  expect([...el.shadowRoot!.querySelectorAll<HTMLElement>('.knob')].map((knob) => knob.tabIndex)).toEqual([-1, -1]);
 
   host.remove();
 });
