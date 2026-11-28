@@ -9,7 +9,7 @@ import { prefersReducedMotion } from '../../utilities/index.js';
 
 import { ensureThemeTokens }    from '../../theme/index.js';
 import { HTMLElementBase }      from '../../element/base.js';
-import { defineStrict, TAGS }   from '../../registry/index.js';
+import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import drawerStyles             from './drawer.css?inline';
@@ -50,15 +50,18 @@ export class DropletDrawer extends HTMLElementBase {
   built = false;
   closing = false;
   modalActive = false;
+  exitSeq = 0;
+  moving = false;
 
   sheet!: HTMLElement;
 
   prevFocus: Element | null = null;
   restorePortal: (() => void) | null = null;
+  portalMarker: Comment | null = null;
   restoreInert: (() => void) | null = null;
 
   onDocumentKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+    if (event.key === 'Escape' && !event.defaultPrevented && !this.yieldsEscape()) {
       this.open = false;
     }
   };
@@ -68,9 +71,14 @@ export class DropletDrawer extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
 
     if (this.built) {
+      if (this.modalActive && !this.moving) {
+        this.reattach();
+      } else {
+        this.syncOpen();
+      }
       return;
     }
 
@@ -102,32 +110,56 @@ export class DropletDrawer extends HTMLElementBase {
     this.shadowRoot!.querySelector('.close')!.addEventListener('click', () => {
       this.open = false;
     });
+
+    this.syncOpen();
   }
 
   disconnectedCallback (): void {
     // Modal lifecycle mirrors DropletDialog, which explains this guard
     queueMicrotask(() => {
-      if (!this.isConnected && this.modalActive) {
-        this.teardownModal();
+      if (this.isConnected || !this.modalActive) {
+        return;
+      }
+
+      if (this.closing) {
+        this.removeAttribute('open');
+      } else {
+        this.teardownModal(false);
       }
     });
   }
 
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
+  }
+
   attributeChangedCallback (name: string, was: string | null, now: string | null): void {
-    if (!this.sheet || was === now) {
+    if (!this.sheet) {
       return;
     }
 
     if (name === 'label') {
-      this.syncLabel();
+      if (was !== now) {
+        this.syncLabel();
+      }
       return;
     }
 
-    if (this.hasAttribute('open')) {
-      this.afterOpen();
-    } else {
-      this.afterClose();
+    if ((was === null) !== (now === null)) {
+      this.syncOpen();
     }
+  }
+
+  syncOpen (): void {
+    if (!this.hasAttribute('open')) {
+      this.afterClose();
+    } else if (this.isConnected) {
+      this.afterOpen();
+    }
+  }
+
+  yieldsEscape (): boolean {
+    return [...this.querySelectorAll<HTMLElement & { isOpen?: boolean }>(anyTag('popover'))].some((popover) => popover.isOpen);
   }
 
   syncLabel (): void {
@@ -141,20 +173,38 @@ export class DropletDrawer extends HTMLElementBase {
     }
   }
 
-  afterOpen (): void {
-    this.closing = false;
+  afterOpen (announce = true): void {
+    if (this.modalActive) {
+      return;
+    }
+
+    this.modalActive = true;
+    this.closing     = false;
+    this.exitSeq++;
 
     this.sheet.getAnimations?.().forEach((animation) => animation.cancel());
     this.sheet.style.opacity   = '';
     this.sheet.style.transform = '';
 
-    this.prevFocus     = document.activeElement;
-    this.restorePortal = portalToBody(this);
-    this.modalActive   = true;
+    this.prevFocus = document.activeElement;
 
+    // Registered before the move, as in dialog
     document.addEventListener('keydown', this.onDocumentKey);
-
     lockScroll();
+
+    this.portal();
+
+    if (this.modalActive && !this.hasAttribute('open')) {
+      this.teardownModal();
+    }
+
+    if (!this.modalActive) {
+      this.restorePortal?.();
+      this.restorePortal = null;
+      this.portalMarker  = null;
+      return;
+    }
+
     this.restoreInert = inertOutside(this);
 
     this.syncLabel();
@@ -162,21 +212,57 @@ export class DropletDrawer extends HTMLElementBase {
 
     requestAnimationFrame(() => this.sheet.focus());
 
-    emit(this, 'open');
+    if (announce) {
+      emit(this, 'open');
+    }
+  }
+
+  // Mirrors reattach in dialog/index.ts
+  reattach (): void {
+    const closing   = this.closing;
+    const prevFocus = this.prevFocus;
+
+    this.teardownModal(false);
+    this.afterOpen(false);
+    this.prevFocus = prevFocus;
+
+    if (closing) {
+      this.open = false;
+    }
   }
 
   afterClose (): void {
+    this.exitSeq++;
+
     if (this.closing) {
+      this.closing = false;
+      this.sheet.getAnimations?.().forEach((animation) => animation.cancel());
+    }
+
+    if (!this.modalActive) {
       return;
     }
 
-    this.teardownModal();
+    this.teardownModal(this.isConnected);
     (this.prevFocus as HTMLElement | null)?.focus?.();
 
     emit(this, 'close');
   }
 
-  teardownModal (): void {
+  portal (): void {
+    const parent = this.parentNode;
+    const next   = this.nextSibling;
+
+    this.moving        = true;
+    this.restorePortal = portalToBody(this);
+    this.moving        = false;
+
+    const marker = parent && parent !== document.body ? (next ? next.previousSibling : parent.lastChild) : null;
+
+    this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
+  }
+
+  teardownModal (restore = true): void {
     if (!this.modalActive) {
       return;
     }
@@ -190,8 +276,14 @@ export class DropletDrawer extends HTMLElementBase {
 
     unlockScroll();
 
-    this.restorePortal?.();
+    if (restore) {
+      this.restorePortal?.();
+    } else {
+      this.portalMarker?.remove();
+    }
+
     this.restorePortal = null;
+    this.portalMarker  = null;
   }
 
   get resolvedSide (): 'right' | 'left' | 'bottom' {
@@ -248,24 +340,31 @@ export class DropletDrawer extends HTMLElementBase {
 
   set open (value: boolean) {
     if (value) {
+      if (this.closing) {
+        this.exitSeq++;
+        this.closing = false;
+        this.sheet.getAnimations?.().forEach((animation) => animation.cancel());
+      }
+
       if (!this.hasAttribute('open')) {
         this.setAttribute('open', '');
       }
       return;
     }
 
-    if (!this.hasAttribute('open')) {
+    if (!this.hasAttribute('open') || this.closing) {
       return;
     }
 
     const sheet = this.sheet;
 
-    if (prefersReducedMotion() || !sheet.animate) {
+    if (!this.modalActive || prefersReducedMotion() || !sheet.animate) {
       this.removeAttribute('open');
       return;
     }
 
-    const m = this.frames();
+    const m   = this.frames();
+    const seq = ++this.exitSeq;
 
     this.closing = true;
 
@@ -278,7 +377,7 @@ export class DropletDrawer extends HTMLElementBase {
     );
 
     const done = (): void => {
-      if (!this.closing) {
+      if (seq !== this.exitSeq) {
         return;
       }
 

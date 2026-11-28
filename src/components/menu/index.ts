@@ -66,6 +66,7 @@ export class DropletMenu extends HTMLElementBase {
 
   built = false;
   isOpen = false;
+  openSeq = 0;
   active = 0;
 
   menu!: HTMLElement;
@@ -84,7 +85,7 @@ export class DropletMenu extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (this.built) {
@@ -128,6 +129,10 @@ export class DropletMenu extends HTMLElementBase {
 
       this.menu?.removeAttribute('data-open');
     }
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -180,6 +185,7 @@ export class DropletMenu extends HTMLElementBase {
     }
 
     this.isOpen = true;
+    this.openSeq++;
     this.reflectTrigger();
     this.items = [...this.querySelectorAll<DropletMenuItem>(anyTag('menuItem'))];
 
@@ -232,7 +238,13 @@ export class DropletMenu extends HTMLElementBase {
 
     document.removeEventListener('pointerdown', this.onDocumentPointer, true);
 
-    springOut(this.menu, () => this.menu.removeAttribute('data-open'));
+    const seq = this.openSeq;
+
+    springOut(this.menu, () => {
+      if (seq === this.openSeq) {
+        this.menu.removeAttribute('data-open');
+      }
+    });
 
     if (returnFocus) {
       this.trigger?.focus?.();

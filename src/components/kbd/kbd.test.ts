@@ -30,6 +30,59 @@ test('key="a" mirrors the physical key document-wide', async () => {
   host.remove();
 });
 
+test('changing key on a detached cap leaves the mirror off', async () => {
+  const host = mount('<droplet-kbd key="a">A</droplet-kbd>');
+  const el = host.querySelector('droplet-kbd') as DropletKbd;
+
+  await settle(3);
+  el.remove();
+  el.setAttribute('key', 'b');
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+  expect(el.classList.contains('pressed')).toBe(false);
+
+  host.appendChild(el);
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b' }));
+  expect(el.classList.contains('pressed')).toBe(true);
+
+  host.remove();
+});
+
+test('Enter clicks on keydown and Space on keyup, unless decorative', async () => {
+  const host = mount('<droplet-kbd>K</droplet-kbd>');
+  const el = host.querySelector('droplet-kbd') as DropletKbd;
+  let clicks = 0;
+
+  await settle(3);
+  el.addEventListener('click', () => { clicks += 1; });
+
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(clicks).toBe(1);
+  el.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+  expect(clicks).toBe(1);
+  el.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+  expect(clicks).toBe(2);
+
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+  el.dispatchEvent(new FocusEvent('blur'));
+  el.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true }));
+  expect(clicks).toBe(2);
+
+  const inner = el.appendChild(document.createElement('button'));
+  const innerKey = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+
+  inner.dispatchEvent(innerKey);
+  expect(innerKey.defaultPrevented).toBe(false);
+  expect(clicks).toBe(2);
+
+  el.decorative = true;
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(clicks).toBe(2);
+
+  host.remove();
+});
+
 function mirrored (html: string): { host: HTMLDivElement; el: DropletKbd } {
   const host = mount(html);
   return { host, el: host.querySelector('droplet-kbd') as DropletKbd };

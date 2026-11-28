@@ -6,17 +6,25 @@ const SIZE_ALIASES: Record<string, Size> = {
   lg: 'large',
 };
 
-// A child that declared a size keeps it; inherited copies clear when the host's size goes
+const canonicalName = (size: string | null): string | null => (size && SIZE_ALIASES[size]) || size;
+
+// A child that declared a size keeps it; inherited copies clear when the host's size goes.
+// The marker holds the copied value, so a size the author wrote over it counts as declared.
 export function propagateSize (host: Element, selector: string): void {
   const size = host.getAttribute('size');
 
   for (const child of host.querySelectorAll(selector)) {
-    const inherited = child.hasAttribute('data-droplet-inherited-size');
+    const marker    = child.getAttribute('data-droplet-inherited-size');
+    const inherited = marker !== null && canonicalName(child.getAttribute('size')) === marker;
+
+    if (marker !== null && !inherited) {
+      child.removeAttribute('data-droplet-inherited-size');
+    }
 
     if (size) {
       if (!child.hasAttribute('size') || inherited) {
         child.setAttribute('size', size);
-        child.setAttribute('data-droplet-inherited-size', '');
+        child.setAttribute('data-droplet-inherited-size', canonicalName(size)!);
       }
     } else if (inherited) {
       child.removeAttribute('size');

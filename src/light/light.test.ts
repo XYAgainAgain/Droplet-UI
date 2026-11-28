@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { mount, settle } from '../testing/index.js';
 import '../testing/define-all.js';
 
-import { canvasPointToViewport, getLights, lightsFor, MAX_LIGHTS_PER_SCOPE, normalizeLight, setLights, staticLights, totalLight } from './index.js';
+import { canvasPointToViewport, getLights, LIGHT_CHANGE_EVENT, lightsFor, MAX_LIGHTS_PER_SCOPE, normalizeLight, setLights, staticLights, totalLight } from './index.js';
 
 afterEach(() => {
   setLights(null, { flashSafety: false });
@@ -138,6 +138,34 @@ describe('flash safety', () => {
 
     vi.advanceTimersByTime(5000);
     expect(totalLight(getLights())).toBeCloseTo(5, 5);
+  });
+
+  test('skips an exact repeat, but never a sub-step change, a new id, or a held rise', () => {
+    vi.useFakeTimers();
+
+    const changes = vi.fn();
+    const key     = (x: number, id = 'key'): void => setLights([{ kind: 'point', x, y: 5, id }]);
+
+    document.addEventListener(LIGHT_CHANGE_EVENT, changes);
+    key(10.2);
+    changes.mockClear();
+
+    key(10.2);
+    expect(changes).not.toHaveBeenCalled();
+
+    key(10.4);
+    expect(getLights()[0]!.x).toBe(10.4);
+    key(10.4, 'fill');
+    expect(changes).toHaveBeenCalledTimes(2);
+
+    setLights(null, { flashSafety: false });
+    flash(1);
+    flash(5);
+    flash(totalLight(getLights()));
+    vi.advanceTimersByTime(5000);
+    expect(totalLight(getLights())).toBeCloseTo(1.6, 5);
+
+    document.removeEventListener(LIGHT_CHANGE_EVENT, changes);
   });
 
   test('counts brightness swapped between two regions even when the total holds', () => {

@@ -62,6 +62,23 @@ test('normalBlendPasses clamps to the 0-6 safety bound at the constructor', () =
   expect(normalsOf(bogus)).toEqual(normalsOf(fallback));
 });
 
+test('resize mid-press measures the rest outline, and a 0 px body stays finite', () => {
+  const held = new DropletBody({ width: 100, height: 40 });
+  held.pressAtLocal(10, 0);
+  for (let i = 0; i < 30; i++) held.update(1 / 60);
+  held.resize(120, 50);
+  expect(held.baseArea).toBeCloseTo(new DropletBody({ width: 120, height: 50 }).baseArea, 6);
+
+  const collapsed = new DropletBody({ width: 0, height: 0 });
+  collapsed.pressAtLocal(0, 0);
+  collapsed.update(1 / 60);
+  expect(collapsed.getSurfacePoints().every((p) => Number.isFinite(p.x) && Number.isFinite(p.z))).toBe(true);
+
+  collapsed.state.tiltX = Number.NaN;
+  collapsed.recoverIfUnstable();
+  expect(collapsed.state.tiltX).toBe(0);
+});
+
 test('resize keeps the 0-6 safety bound after config is mutated directly', () => {
   const base = { width: 100, height: 40, radius: 18 };
   const mutated = new DropletBody({ ...base, config: { normalBlendPasses: 2 } });

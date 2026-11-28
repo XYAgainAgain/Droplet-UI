@@ -98,6 +98,47 @@ function syncRootAttributes (root: Element, changed: ReadonlyArray<string | null
   }
 }
 
+const notifiedModes = new WeakMap<Document, string | null>();
+
+function modeOf (doc: Document): string | null {
+  const root = doc.documentElement;
+
+  return root.getAttribute('data-droplet-mode') ?? root.getAttribute('data-jelly-mode');
+}
+
+// The observer's mirrored write and setThemeMode() find the mode unchanged, so one change notifies once
+function notifyIfModeChanged (doc: Document): void {
+  const mode = modeOf(doc);
+
+  if (notifiedModes.get(doc) === mode) {
+    return;
+  }
+
+  notifiedModes.set(doc, mode);
+  notifyThemeChange();
+}
+
+const notifiedMotions = new WeakMap<Document, string | null>();
+
+function motionOf (doc: Document): string | null {
+  const root = doc.documentElement;
+
+  return root.getAttribute('data-droplet-motion') ?? root.getAttribute('data-jelly-motion');
+}
+
+// A canvas that settled under reduce sleeps until this wakes it
+function notifyIfMotionChanged (doc: Document): void {
+  const motion = motionOf(doc);
+
+  if (notifiedMotions.get(doc) === motion) {
+    return;
+  }
+
+  notifiedMotions.set(doc, motion);
+  ensureEventBridge(window);
+  window.dispatchEvent(new CustomEvent('droplet-motion-change'));
+}
+
 const EVENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['droplet-theme-change', 'jelly-theme-change'],
   ['droplet-motion-change', 'jelly-motion-change'],
@@ -150,8 +191,12 @@ function installThemeWatchers (doc: Document): void {
 
   if (typeof view.MutationObserver === 'function') {
     syncRootAttributes(doc.documentElement, null);
+    notifiedModes.set(doc, modeOf(doc));
+    notifiedMotions.set(doc, motionOf(doc));
     new view.MutationObserver((records) => {
       syncRootAttributes(doc.documentElement, records.map((record) => record.attributeName));
+      notifyIfModeChanged(doc);
+      notifyIfMotionChanged(doc);
     }).observe(doc.documentElement, { attributes: true, attributeFilter: ATTRIBUTE_PAIRS.flat() });
 
     const directionObserver = new view.MutationObserver(() => notifyThemeChange());
@@ -195,9 +240,7 @@ export function ensureThemeTokens (doc: Document = globalThis.document): void {
 }
 
 function forcedMode (): string | null {
-  const root = document.documentElement;
-
-  return root.getAttribute('data-droplet-mode') ?? root.getAttribute('data-jelly-mode');
+  return modeOf(document);
 }
 
 // Fires droplet-theme-change
@@ -212,6 +255,7 @@ export function setThemeMode (mode: ThemeMode = 'auto'): void {
     }
   }
 
+  notifiedModes.set(document, modeOf(document));
   notifyThemeChange();
 }
 

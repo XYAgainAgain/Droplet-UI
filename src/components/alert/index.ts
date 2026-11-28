@@ -96,11 +96,12 @@ export class DropletAlert extends DropletElement {
   }
 
   override content (): string {
-    const tone = this.getAttribute('tone') || 'info';
+    const tone = this.getAttribute('tone') ?? '';
+    const icon = Object.hasOwn(TONE_ICONS, tone) ? TONE_ICONS[tone]! : 'info';
 
     return `
       <div class="box" part="box" role="alert">
-        <span class="icon" aria-hidden="true">${dropletIcon(TONE_ICONS[tone] ?? TONE_ICONS.info!)}</span>
+        <span class="icon" aria-hidden="true">${dropletIcon(icon)}</span>
         <div class="body"><slot></slot></div>
         <button class="close" part="close" aria-label="Dismiss">${dropletIcon('dismiss', { size: 14 })}</button>
       </div>`;

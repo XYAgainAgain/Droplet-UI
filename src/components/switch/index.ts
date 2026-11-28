@@ -192,7 +192,7 @@ export class DropletSwitch extends FormControl(DropletElement) {
     this.input.addEventListener('click', (event) => event.preventDefault());
 
     this.shadowRoot!.querySelector('.label')!.addEventListener('click', () => {
-      if (!this.hasAttribute('disabled')) {
+      if (!this.isDisabled) {
         this.setChecked(!this.checked, true);
       }
     });
@@ -207,8 +207,8 @@ export class DropletSwitch extends FormControl(DropletElement) {
     this.track.addEventListener('pointerdown', (event) => this.onDown(event));
     this.track.addEventListener('pointermove', (event) => this.onMove(event));
     this.track.addEventListener('pointerup', (event) => this.onUp(event));
-    this.track.addEventListener('pointercancel', (event) => this.onUp(event));
-    this.track.addEventListener('lostpointercapture', (event) => this.onUp(event));
+    this.track.addEventListener('pointercancel', (event) => this.onCancel(event));
+    this.track.addEventListener('lostpointercapture', (event) => this.onCancel(event));
   }
 
   override onShape (): void {
@@ -229,7 +229,7 @@ export class DropletSwitch extends FormControl(DropletElement) {
   }
 
   onDown (event: PointerEvent): void {
-    if (this.hasAttribute('disabled')) {
+    if (this.isDisabled) {
       return;
     }
 
@@ -289,6 +289,19 @@ export class DropletSwitch extends FormControl(DropletElement) {
     this.setChecked(next, true);
 
     this.dragging = false;
+  }
+
+  onCancel (event: PointerEvent): void {
+    if (this.pointerId !== event.pointerId) {
+      return;
+    }
+
+    this.pointerId   = null;
+    this.dragging    = false;
+    this.thumbTarget = this.targetFor(this.checked);
+
+    this.releaseBody();
+    this.requestFrame();
   }
 
   setChecked (value: boolean, fromUser = false): void {
@@ -378,14 +391,14 @@ export class DropletSwitch extends FormControl(DropletElement) {
       case 'checked':
         this.input.checked = this.checked;
         this.input.setAttribute('aria-checked', String(this.checked));
-        this.internals.setFormValue(this.checked ? this.value : null);
+        this.internals.setFormValue(this.checked ? this.value : null, this.checked ? 'on' : 'off');
         this.updateValidity();
         this.thumbTarget = this.targetFor(this.checked);
         this.requestFrame();
         break;
 
       case 'value':
-        this.internals.setFormValue(this.checked ? this.value : null);
+        this.internals.setFormValue(this.checked ? this.value : null, this.checked ? 'on' : 'off');
         break;
 
       case 'disabled':
@@ -415,7 +428,7 @@ export class DropletSwitch extends FormControl(DropletElement) {
   }
 
   get value (): string {
-    return this.getAttribute('value') || 'on';
+    return this.getAttribute('value') ?? 'on';
   }
 
   set value (value: string) {
@@ -465,7 +478,7 @@ export class DropletSwitch extends FormControl(DropletElement) {
   }
 
   override formRestore (state: RestoreState): void {
-    this.checked = state !== null && state !== '';
+    this.checked = state !== null && state !== '' && state !== 'off';
   }
 
   override syncDisabled (): void {

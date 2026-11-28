@@ -91,6 +91,32 @@ test('a foreign form-associated element is never the default button, whatever it
   host.remove();
 });
 
+test('the default button is the first submit button in tree order, image inputs and other realms included', () => {
+  const submitters = (markup: string, doc: Document = document): string[] => {
+    const form = doc.createElement('form');
+    const seen: string[] = [];
+
+    form.innerHTML = markup;
+    form.prepend(doc.adoptNode(document.createElement('droplet-input')));
+    doc.body.append(form);
+    form.addEventListener('submit', (event) => { event.preventDefault(); seen.push((event as SubmitEvent).submitter?.localName ?? 'none'); });
+    implicitlySubmit(form);
+    form.remove();
+
+    return seen;
+  };
+
+  expect(submitters('<input type="checkbox" name="requestSubmit">')).toEqual(['none']);
+  expect(submitters('<input type="checkbox" name="elements"><input type="submit">')).toEqual(['input']);
+  expect(submitters('<input type="image" alt="i"><button>B</button>')).toEqual(['input']);
+
+  const frame = document.createElement('iframe');
+
+  document.body.append(frame);
+  expect(submitters('<input type="text"><button>B</button>', frame.contentDocument!)).toEqual(['button']);
+  frame.remove();
+});
+
 test('textareas and non-text inputs never block implicit submission', () => {
   const host = mount('<form><droplet-input></droplet-input><droplet-textarea></droplet-textarea><input type="checkbox"><textarea></textarea></form>');
   const form = host.querySelector('form') as HTMLFormElement;

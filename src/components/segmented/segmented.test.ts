@@ -42,6 +42,14 @@ test('clicking a segment selects it and fires change', async () => {
   expect(changed).toBe('week');
   expect(week.getAttribute('aria-checked')).toBe('true');
 
+  week.focus();
+  el.querySelectorAll('droplet-segment')[1]!.textContent = 'Weekly';
+  await settle(2);
+
+  const rebuilt = el.shadowRoot!.querySelectorAll('.segment')[1] as HTMLButtonElement;
+  expect(rebuilt).not.toBe(week);
+  expect(el.shadowRoot!.activeElement).toBe(rebuilt);
+
   host.remove();
 });
 

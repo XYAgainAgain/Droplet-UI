@@ -34,7 +34,7 @@ export class DropletDivider extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (this.built) {
@@ -48,6 +48,10 @@ export class DropletDivider extends HTMLElementBase {
     this.attachShadow({ mode: 'open' });
 
     this.render();
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

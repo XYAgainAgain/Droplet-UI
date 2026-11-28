@@ -1,5 +1,5 @@
-let scrollLocks        = 0;
-let savedScrollPadding = '';
+let scrollLocks = 0;
+let savedStyles: Array<[name: string, value: string, priority: string]> = [];
 
 // Ref-counted so stacked modals share one lock; padding-inline-end fills the scrollbar gap in LTR and RTL
 export function lockScroll (): void {
@@ -8,12 +8,13 @@ export function lockScroll (): void {
   }
 
   const barWidth = window.innerWidth - document.documentElement.clientWidth;
+  const style    = document.body.style;
 
-  savedScrollPadding           = document.body.style.paddingInlineEnd;
-  document.body.style.overflow = 'hidden';
+  savedStyles = ['overflow-x', 'overflow-y', 'padding-inline-end'].map((name): [string, string, string] => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
+  style.overflow = 'hidden';
 
   if (barWidth > 0) {
-    document.body.style.paddingInlineEnd = `${barWidth}px`;
+    style.paddingInlineEnd = `${barWidth}px`;
   }
 }
 
@@ -26,6 +27,8 @@ export function unlockScroll (): void {
     return;
   }
 
-  document.body.style.overflow         = '';
-  document.body.style.paddingInlineEnd = savedScrollPadding;
+  for (const [name, value, priority] of savedStyles) {
+    if (value) document.body.style.setProperty(name, value, priority);
+    else document.body.style.removeProperty(name);
+  }
 }

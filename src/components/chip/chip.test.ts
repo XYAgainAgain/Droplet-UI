@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import { mount, settle } from '../../testing/index.js';
 
@@ -29,6 +30,26 @@ test('selectable chips toggle aria-pressed and fire change', async () => {
   expect(el.selected).toBe(true);
   expect(button.getAttribute('aria-pressed')).toBe('true');
   expect(changes).toBe(1);
+
+  host.remove();
+});
+
+test('selectable chips follow native key timing: Enter on keydown, Space on keyup', async () => {
+  const host = mount('<droplet-chip selectable>Filter</droplet-chip>');
+  const el = host.querySelector('droplet-chip') as DropletChip;
+
+  await settle(3);
+  el.focus();
+
+  await userEvent.keyboard('{Enter>}');
+  expect(el.selected).toBe(true);
+  await userEvent.keyboard('{/Enter}');
+
+  await userEvent.keyboard('{Space>}');
+  expect(el.selected).toBe(true);
+
+  await userEvent.keyboard('{/Space}');
+  expect(el.selected).toBe(false);
 
   host.remove();
 });

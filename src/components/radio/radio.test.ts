@@ -73,3 +73,51 @@ test('submits the selected value in a form', async () => {
 
   host.remove();
 });
+
+test('a group keeps one checked radio and one tab stop as radios are checked and removed', async () => {
+  const host = mount(`
+    <form>
+      <droplet-radio name="plan" value="a" checked>A</droplet-radio>
+      <droplet-radio name="plan" value="b" checked>B</droplet-radio>
+      <droplet-radio name="plan" value="c">C</droplet-radio>
+    </form>`);
+  const form = host.querySelector('form') as HTMLFormElement;
+  const [a, b, c] = [...host.querySelectorAll('droplet-radio')] as [DropletRadio, DropletRadio, DropletRadio];
+  const stops = (): number => [a, b, c].filter((radio) => radio.isConnected && radio.control.tabIndex === 0).length;
+
+  await settle(3);
+  expect(new FormData(form).getAll('plan')).toEqual(['b']);
+
+  a.checked = true;
+  expect(new FormData(form).getAll('plan')).toEqual(['a']);
+
+  a.remove();
+  await settle(1);
+  expect(stops()).toBe(1);
+  expect(b.control.tabIndex).toBe(0);
+
+  b.checked = false;
+  b.remove();
+  await settle(1);
+  expect(c.control.tabIndex).toBe(0);
+  form.prepend(b);
+  await settle(1);
+  expect(stops()).toBe(1);
+
+  b.disabled = true;
+  b.formStateRestoreCallback('on');
+  expect(b.checked).toBe(true);
+  b.formStateRestoreCallback('off');
+  expect(b.checked).toBe(false);
+
+  const box = document.createElement('div');
+
+  box.innerHTML = '<droplet-radio name="late" checked>X</droplet-radio><droplet-radio name="late" checked>Y</droplet-radio>';
+  const [x, y] = [...box.querySelectorAll('droplet-radio')] as [DropletRadio, DropletRadio];
+
+  form.append(box);
+  expect([x.checked, y.checked]).toEqual([false, true]);
+  expect([x.defaultChecked, y.defaultChecked]).toEqual([true, true]);
+
+  host.remove();
+});

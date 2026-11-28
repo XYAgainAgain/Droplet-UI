@@ -12,6 +12,8 @@ import { readToken } from '../../theme/token-read.js';
 
 import cardStyles        from './card.css?inline';
 
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+
 /**
  * A soft-body surface container. With `squish` it presses in like a
  * cushion and behaves as a button.
@@ -126,10 +128,16 @@ export class DropletCard extends DropletElement {
         return;
       }
 
-      try {
-        this.card.setPointerCapture(event.pointerId);
-      } catch {
-        // Pointer already gone
+      // Capture retargets the click, so a press on a slotted control leaves it uncaptured
+      const path  = event.composedPath();
+      const inner = path.slice(0, path.indexOf(this.card)).some((node) => node instanceof Element && node.matches(INTERACTIVE));
+
+      if (!inner) {
+        try {
+          this.card.setPointerCapture(event.pointerId);
+        } catch {
+          // Pointer already gone
+        }
       }
 
       this.pressing = true;
@@ -152,6 +160,7 @@ export class DropletCard extends DropletElement {
 
     this.card.addEventListener('pointerup', endPress);
     this.card.addEventListener('pointercancel', endPress);
+    this.card.addEventListener('pointerleave', endPress);
 
     // Native timing: Enter clicks on keydown, Space on keyup; the target check skips slotted controls
     this.card.addEventListener('keydown', (event) => {

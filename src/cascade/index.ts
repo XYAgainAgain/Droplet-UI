@@ -9,9 +9,13 @@ export const SCOPE_CHANGE_EVENT = 'droplet-scope-change';
 
 const ATTRIBUTES: ReadonlyArray<string> = AXES.map((axis) => `data-droplet-${axis}`);
 const SELECTOR = ATTRIBUTES.map((name) => `[${name}]`).join(',');
+// Attribute changes on detached elements go unobserved, so bridged leftovers are found by style
+const INSERTED_SELECTOR = `${SELECTOR},[style*="--droplet-"]`;
 
 const installed = new WeakSet<Document>();
 const generations = new WeakMap<Document, number>();
+// Per axis, the value the bridge wrote; a property holding any other value is the author's and stays
+const bridged = new WeakMap<Element, Map<Axis, string>>();
 
 const axisOf = (attribute: string): Axis | null => {
   const axis = attribute.slice('data-droplet-'.length) as Axis;
@@ -19,25 +23,42 @@ const axisOf = (attribute: string): Axis | null => {
 };
 
 // Reads the attribute live, not oldValue, so a set-then-remove batch settles on the final state
-function apply (el: Element, axis: Axis): void {
+function apply (el: Element, axis: Axis): boolean {
   const style = (el as Partial<ElementCSSInlineStyle>).style;
-  if (!style) return;
+  if (!style) return false;
+  const property = `--droplet-${axis}`;
   const value = el.getAttribute(`data-droplet-${axis}`);
+  const owned = bridged.get(el);
   // A blank scope is transparent, matching the first-connect fallback in readScopedAxis
   if (value === null || value.trim() === '') {
-    style.removeProperty(`--droplet-${axis}`);
-  } else {
-    style.setProperty(`--droplet-${axis}`, value);
+    const written = owned?.get(axis);
+    if (written === undefined) return false;
+    owned!.delete(axis);
+    if (style.getPropertyValue(property) !== written) return false;
+    style.removeProperty(property);
+    return true;
   }
+  const before = style.getPropertyValue(property);
+  style.setProperty(property, value);
+  const stored = style.getPropertyValue(property);
+  // A rejected value leaves the author's property as it was, which the bridge must not claim
+  if (before !== '' && stored === before && owned?.get(axis) !== before) {
+    owned?.delete(axis);
+    return false;
+  }
+  if (owned) owned.set(axis, stored);
+  else bridged.set(el, new Map([[axis, stored]]));
+  return false;
 }
 
-// Returns whether anything in the subtree (root included) carried a scope attribute
-function applyTree (root: Element): boolean {
+function applyElements (elements: Iterable<Element>): boolean {
   let touched = false;
-  for (const el of [root, ...root.querySelectorAll(SELECTOR)]) {
-    if (!el.matches(SELECTOR)) continue;
-    for (const axis of AXES) apply(el, axis);
-    touched = true;
+  for (const el of elements) {
+    const scoped = el.matches(SELECTOR);
+    if (!scoped && !bridged.has(el)) continue;
+    let removed = false;
+    for (const axis of AXES) removed = apply(el, axis) || removed;
+    if (scoped || removed) touched = true;
   }
   return touched;
 }
@@ -63,16 +84,14 @@ export function installScopeBridge (doc: Document): void {
   installed.add(doc);
   generations.set(doc, 0);
 
-  for (const el of doc.querySelectorAll(SELECTOR)) {
-    for (const axis of AXES) apply(el, axis);
-  }
+  applyElements(doc.querySelectorAll(INSERTED_SELECTOR));
 
   const observer = new MutationObserver((records) => {
     let touched = false;
     for (const record of records) {
       if (record.type === 'childList') {
         for (const node of record.addedNodes) {
-          if (node.nodeType === Node.ELEMENT_NODE && applyTree(node as Element)) touched = true;
+          if (node.nodeType === Node.ELEMENT_NODE && applyElements([node as Element, ...(node as Element).querySelectorAll(INSERTED_SELECTOR)])) touched = true;
         }
         continue;
       }

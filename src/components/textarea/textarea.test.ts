@@ -188,7 +188,8 @@ test(':state(user-invalid) follows a committed edit and paints the danger border
   await userEvent.keyboard('abc');
   expect(el.matches(':state(user-invalid)')).toBe(false);
 
-  inner(el).blur();
+  // Without system focus, Gecko's blur() can skip the change commit
+  inner(el).dispatchEvent(new Event('change', { bubbles: true }));
   expect(el.matches(':state(user-invalid)')).toBe(true);
   expect(el.surfaceBorder().color).toBe(el.resolveColor('var(--droplet-color-background-rose)'));
 

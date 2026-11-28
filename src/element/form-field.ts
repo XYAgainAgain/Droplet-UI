@@ -57,14 +57,16 @@ function writeLength (el: Element, name: string, value: number): void {
   reflectAttribute(el, name, n);
 }
 
-// droplet-button answers by its brand; a foreign element's getters are never read
+// By localName so another realm's controls match; droplet-button answers by its brand, a foreign element's getters are never read
 function isSubmitButton (el: Element): boolean {
-  if (el instanceof HTMLButtonElement) {
-    return el.type === 'submit';
+  if (el.localName === 'button') {
+    return (el as HTMLButtonElement).type === 'submit';
   }
 
-  if (el instanceof HTMLInputElement) {
-    return el.type === 'submit' || el.type === 'image';
+  if (el.localName === 'input') {
+    const type = (el as HTMLInputElement).type;
+
+    return type === 'submit' || type === 'image';
   }
 
   return (el as { [SUBMIT_BUTTON]?: unknown })[SUBMIT_BUTTON] === true;
@@ -75,18 +77,32 @@ function isDisabledControl (el: Element): boolean {
 }
 
 function blocksImplicitSubmission (el: Element): boolean {
-  if (el instanceof HTMLInputElement) {
-    return BLOCKING_TYPES.has(el.type);
+  if (el.localName === 'input') {
+    return BLOCKING_TYPES.has((el as HTMLInputElement).type);
   }
 
   return el instanceof DropletFormField && el.blocksImplicitSubmission();
+}
+
+// Through the prototype, since a control named `elements` shadows the getter; form.elements omits image inputs
+function formControls (form: HTMLFormElement): Element[] {
+  const elements = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements')!.get!;
+  const listed   = Array.from(elements.call(form) as HTMLFormControlsCollection);
+  const root     = form.getRootNode() as ParentNode;
+  const images   = Array.from(root.querySelectorAll('input[type="image" i]')).filter((el) => (el as HTMLInputElement).form === form);
+
+  if (!images.length) {
+    return listed;
+  }
+
+  return listed.concat(images).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
 }
 
 // HTML implicit submission: click the first submit button unless disabled; with none, submit if at most one field blocks
 export function implicitlySubmit (form: HTMLFormElement): void {
   let blocking = 0;
 
-  for (const el of Array.from(form.elements)) {
+  for (const el of formControls(form)) {
     if (isSubmitButton(el)) {
       if (!isDisabledControl(el)) {
         (el as HTMLElement).click();
@@ -100,7 +116,7 @@ export function implicitlySubmit (form: HTMLFormElement): void {
   }
 
   if (blocking <= 1) {
-    form.requestSubmit();
+    HTMLFormElement.prototype.requestSubmit.call(form);
   }
 }
 

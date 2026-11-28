@@ -65,3 +65,28 @@ test('resolvedSide maps start / end to physical sides', () => {
 
   host.remove();
 });
+
+test('an authored open activates, reopening mid-exit wins, and removing open mid-exit releases it', async () => {
+  const host = mount('<droplet-drawer open label="Nav"><nav>Links</nav></droplet-drawer>');
+  const el   = document.body.lastElementChild as DropletDrawer;
+
+  expect(el.modalActive).toBe(true);
+  expect(host.inert).toBe(true);
+
+  el.open = false;
+  expect(el.closing).toBe(true);
+
+  el.open = true;
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(el.open).toBe(true);
+
+  el.open = false;
+  expect(el.closing).toBe(true);
+  el.removeAttribute('open');
+
+  expect(el.modalActive).toBe(false);
+  expect(host.inert).toBe(false);
+  expect(el.parentNode).toBe(host);
+
+  host.remove();
+});

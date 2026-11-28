@@ -87,6 +87,21 @@ describe('color="..." (the #beef69 fixture)', () => {
     host.remove();
   });
 
+  test('an unresolved var() leaves intent in charge; a defined one picks', async () => {
+    const host = mount('<droplet-button color="var(--droplet-test-missing)" intent="danger">M</droplet-button><droplet-button color="var(--droplet-test-brand)" style="--droplet-test-brand: #beef69">B</droplet-button><div style="color: transparent"><droplet-button color="var(--droplet-test-missing)">T</droplet-button><droplet-button color="transparent">C</droplet-button></div>');
+    const [missing, brand, unseen, clear] = host.querySelectorAll('droplet-button');
+
+    await settle(3);
+
+    expect(missing!.hasAttribute('data-droplet-pick')).toBe(false);
+    expect((missing as HTMLElement).style.getPropertyValue('--droplet-pick')).toBe('');
+    expect(brand!.hasAttribute('data-droplet-pick')).toBe(true);
+    expect(unseen!.hasAttribute('data-droplet-pick')).toBe(false);
+    expect(clear!.hasAttribute('data-droplet-pick')).toBe(true);
+
+    host.remove();
+  });
+
   test('judges a translucent color as it shows over the surface, and reads currentColor in place', async () => {
     const host = mount('<droplet-button color="rgba(0, 0, 0, 0.15)">Faint</droplet-button><div style="color: rgb(20, 20, 120)"><droplet-button color="currentColor">Inherited</droplet-button></div>');
     const [faint, inherited] = host.querySelectorAll('droplet-button');

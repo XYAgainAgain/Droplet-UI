@@ -79,6 +79,38 @@ test('a strict TypeScript consumer type-checks against the published declaration
   execFileSync(process.execPath, [join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', APP], { cwd: APP, encoding: 'utf8' });
 });
 
+// Every JellyElement member in Jelly UI 1.1.0's jelly.d.ts, so a rename that drops one fails here
+const JELLY_1_1_MEMBERS = [
+  'body', 'built', 'dpr', 'cssW', 'cssH', 'config', 'canvas', 'ctx', 'resizeObserver', 'attributeObserver', 'focusVisible',
+  'frameDt', 'colorEasing', 'eased', 'probe', 'hostFocusTarget', 'hostFocusHandler', 'pressPointerId', 'keyboardActive',
+  'onThemeChange', 'onMotionChange', 'onWindowResize', 'styles', 'content', 'shape', 'fill', 'onBuilt', 'onShape', 'frame',
+  'connectedCallback', 'disconnectedCallback', 'reducedMotion', 'build', 'observeResize', 'jellyBox', 'applyShape',
+  'reshapeMembrane', 'clearCanvas', 'paintBody', 'defaultFrame', 'surfaceBorder', 'focusRing', 'ringColor', 'easeColor',
+  'rgbaTuple', 'rgbTriple', 'colorString', 'mixColor', 'resolveColor', 'trackFocus', 'useHostFocusTarget',
+  'syncHostFocusTarget', 'requestFrame', 'toLocal', 'pressAt', 'moveAt', 'releaseBody', 'centerPulse', 'centerPop', 'wirePress',
+];
+
+test('a strict TypeScript subclass still reaches every Jelly UI 1.1.0 JellyElement member', () => {
+  writeFileSync(join(APP, 'legacy.ts'), `
+    import { JellyElement } from 'droplet-ui';
+    export class Legacy extends JellyElement {
+      override jellyBox (): ReturnType<JellyElement['jellyBox']> {
+        return { ...super.jellyBox(), offsetX: 0 };
+      }
+
+      touch (): unknown[] {
+        this.probe = undefined;
+        return [JellyElement.PAD, ${JELLY_1_1_MEMBERS.map((name) => `this.${name}`).join(', ')}];
+      }
+    }
+  `);
+  writeFileSync(join(APP, 'tsconfig.legacy.json'), JSON.stringify({
+    compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM', 'DOM.Iterable'], skipLibCheck: false },
+    files: ['legacy.ts'],
+  }));
+  execFileSync(process.execPath, [join(ROOT, 'node_modules', 'typescript', 'bin', 'tsc'), '-p', join(APP, 'tsconfig.legacy.json')], { cwd: APP, encoding: 'utf8' });
+});
+
 test('a non-Vite bundler (esbuild) bundles the package without its Vite-only imports', async () => {
   const esbuild = await import(pathToFileURL(join(ROOT, 'node_modules', 'esbuild', 'lib', 'main.js')).href);
   writeFileSync(join(APP, 'entry.js'), "import 'droplet-ui';\nimport { DropletButton } from 'droplet-ui/button';\nconsole.log(DropletButton.name);\n");

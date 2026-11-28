@@ -17,6 +17,7 @@ test('a label makes the icon meaningful and escapes quotes', () => {
 
   expect(svg).toContain('role="img"');
   expect(svg).toContain('aria-label="Heads &quot;up&quot;"');
+  expect(dropletIcon('warning', { label: 'A & <b>' })).toContain('aria-label="A &amp; &lt;b&gt;"');
   expect(svg).not.toContain('aria-hidden');
 });
 

@@ -6,7 +6,7 @@ import { dropletIcon }         from '../../icons/index.js';
 import { ensureThemeTokens } from '../../theme/index.js';
 
 import { installScopeBridge }               from '../../cascade/index.js';
-import { anyTag, defineStrict, TAGS }               from '../../registry/index.js';
+import { anyTag, defineStrict, LOG_PREFIX, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import type { Quality }                     from '../../resolve/index.js';
 
@@ -278,6 +278,8 @@ export function dropletToast (message: string, options?: ToastOptions): HTMLElem
     toaster = document.createElement(TAGS.toaster) as DropletToaster;
     document.body.appendChild(toaster);
   }
+
+  if (typeof toaster.push !== 'function') throw new Error(`${LOG_PREFIX} ${toaster.localName} is already owned by another constructor`);
 
   return toaster.push(message, options);
 }

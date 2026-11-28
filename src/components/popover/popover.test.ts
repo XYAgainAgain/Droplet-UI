@@ -2,6 +2,8 @@ import { expect, test } from 'vitest';
 
 import { mount, settle } from '../../testing/index.js';
 
+import { placeAnchored, trackAnchor } from '../../anchor/index.js';
+
 import type { DropletPopover } from './index.js';
 import '../../testing/define-all.js';
 
@@ -107,4 +109,80 @@ test('reflects trigger state onto the inner button of a droplet-button trigger',
 
 test('reflects trigger state onto the inner button of a droplet-icon-button trigger', async () => {
   await expectTriggerState('<droplet-icon-button slot="trigger" label="Settings">⚙</droplet-icon-button>');
+});
+
+test('lands on its anchor inside a scaled containing block, and as a float scaled on its own', () => {
+  const cases = [
+    '<div style="position: fixed; top: 40px; left: 60px; transform: scale(0.5); transform-origin: 0 0"><button style="margin: 100px 0 0 200px">A</button><div style="position: fixed; width: 80px; height: 30px"></div></div>',
+    '<div><button style="margin: 100px 0 0 200px">A</button><div style="position: fixed; width: 80px; height: 30px; transform: scale(0.5)"></div></div>',
+  ];
+
+  for (const markup of cases) {
+    const host   = mount(markup);
+    const anchor = host.querySelector('button')!;
+    const float  = host.firstElementChild!.lastElementChild as HTMLElement;
+
+    placeAnchored(anchor, float, 'bottom', 8);
+
+    const a = anchor.getBoundingClientRect();
+    const f = float.getBoundingClientRect();
+
+    expect(Math.abs(f.top - (a.bottom + 8)), markup).toBeLessThan(2);
+    expect(Math.abs(f.left + f.width / 2 - (a.left + a.width / 2)), markup).toBeLessThan(2);
+
+    host.remove();
+  }
+});
+
+test('follows an anchor scrolled inside a shadow root, or slotted into one, and stops after cleanup', async () => {
+  const box = '<div style="height: 120px; overflow: auto"><div style="height: 40px"></div>%</div>';
+
+  for (const slotted of [false, true]) {
+    const host   = mount('<div><button>A</button></div><div style="position: fixed; width: 80px; height: 30px"></div>');
+    const outer  = host.firstElementChild!;
+    const shadow = outer.attachShadow({ mode: 'open' });
+
+    shadow.innerHTML = box.replace('%', slotted ? '<slot></slot><div style="height: 400px"></div>' : '<button>A</button><div style="height: 400px"></div>');
+
+    const scroller = shadow.firstElementChild as HTMLElement;
+    const anchor   = (slotted ? outer : shadow).querySelector('button')!;
+    const float    = host.lastElementChild as HTMLElement;
+    const stop     = trackAnchor(anchor, float, 'bottom', 8);
+    const moved    = (): number => float.getBoundingClientRect().top - anchor.getBoundingClientRect().bottom;
+    const scrolled = (): Promise<unknown> => new Promise(resolve => scroller.addEventListener('scroll', resolve, { once: true }));
+
+    placeAnchored(anchor, float, 'bottom', 8);
+    scroller.scrollTop = 20;
+    await scrolled();
+    expect(Math.abs(moved() - 8), `slotted: ${slotted}`).toBeLessThan(2);
+
+    stop();
+    scroller.scrollTop = 0;
+    await scrolled();
+    expect(Math.abs(moved() - 8), `slotted: ${slotted}`).toBeGreaterThan(10);
+
+    host.remove();
+  }
+});
+
+test('reopening during the exit keeps the panel shown, and focus skips a disabled control', async () => {
+  const host = mount(`
+    <droplet-popover>
+      <button slot="trigger">Open</button>
+      <div slot="content"><button disabled>Off</button><button>On</button></div>
+    </droplet-popover>`);
+  const el    = host.querySelector('droplet-popover') as DropletPopover;
+  const panel = el.shadowRoot!.querySelector('.panel') as HTMLElement;
+
+  el.open();
+  expect(document.activeElement?.textContent).toBe('On');
+
+  el.close();
+  expect(panel.getAnimations().length).toBeGreaterThan(0);
+  el.open();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+
+  expect(panel.hasAttribute('data-open')).toBe(true);
+
+  host.remove();
 });

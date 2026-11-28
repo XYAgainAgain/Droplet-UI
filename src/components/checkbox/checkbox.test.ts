@@ -63,12 +63,13 @@ test('checked mint variant paints the accent fill', async () => {
   host.remove();
 });
 
-test('participates in a form when checked', async () => {
-  const host = mount('<form><droplet-checkbox name="agree" checked value="yes">x</droplet-checkbox></form>');
+test('participates in a form when checked, an empty value included', async () => {
+  const host = mount('<form><droplet-checkbox name="agree" checked value="yes">x</droplet-checkbox><droplet-checkbox name="blank" checked value="">y</droplet-checkbox></form>');
   await settle(3);
 
   const data = new FormData(host.querySelector('form') as HTMLFormElement);
   expect(data.get('agree')).toBe('yes');
+  expect(data.get('blank')).toBe('');
 
   host.remove();
 });

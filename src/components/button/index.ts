@@ -471,7 +471,8 @@ export class DropletButton extends DropletElement {
     return submitter;
   }
 
-  // A form-associated custom element can't be a submitter, so a native stand-in joins for the call
+  // A form-associated custom element can't be a submitter, so a native stand-in joins for the call.
+  // Prototype calls, since a control named `reset` or `append` shadows the form's method.
   driveForm (): void {
     const type = this.type;
     const form = this.internals.form;
@@ -481,16 +482,16 @@ export class DropletButton extends DropletElement {
     }
 
     if (type === 'reset') {
-      form.reset();
+      HTMLFormElement.prototype.reset.call(form);
       return;
     }
 
     const submitter = this.nativeSubmitter();
 
-    form.append(submitter);
+    Element.prototype.append.call(form, submitter);
 
     try {
-      form.requestSubmit(submitter);
+      HTMLFormElement.prototype.requestSubmit.call(form, submitter);
     } finally {
       submitter.remove();
     }

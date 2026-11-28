@@ -281,9 +281,21 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       fraction = 1 - fraction;
     }
 
-    const raw = this.min + fraction * (this.max - this.min);
+    const min  = this.min;
+    const step = this.step;
+    const raw  = fraction * (this.max - min);
 
-    return Math.round(raw / this.step) * this.step;
+    return Number((min + Math.min(Math.round(raw / step), this.lastStep) * step).toFixed(10));
+  }
+
+  // The index of the highest step that fits within max; epsilon absorbs float division error
+  get lastStep (): number {
+    return Math.max(0, Math.floor((this.max - this.min) / this.step + 1e-9));
+  }
+
+  // The highest value on the step grid, which is where a native range stops
+  get topValue (): number {
+    return Number((this.min + this.lastStep * this.step).toFixed(10));
   }
 
   normalizeValues (): void {
@@ -378,8 +390,9 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       knob.tabIndex = disabled ? -1 : 0;
 
       knob.setAttribute('aria-label',     label ? `${label} ${name.toLowerCase()}` : name);
-      knob.setAttribute('aria-valuemin',  String(this.min));
-      knob.setAttribute('aria-valuemax',  String(this.max));
+      // Each thumb stops at the other, per the APG multi-thumb slider
+      knob.setAttribute('aria-valuemin',  String(i === 0 ? this.min : this.val[0]));
+      knob.setAttribute('aria-valuemax',  String(i === 0 ? this.val[1] : this.max));
       knob.setAttribute('aria-valuenow',  String(this.val[i]));
       knob.setAttribute('aria-valuetext', String(this.val[i]));
       knob.setAttribute('aria-disabled',  String(disabled));
@@ -418,8 +431,9 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     window.removeEventListener('pointercancel', this);
   }
 
+  // The same pointer pressing again means its up was lost, so it may take over
   down (event: PointerEvent, forced: ThumbIndex | null): void {
-    if (this.isDisabled) {
+    if (this.isDisabled || (this.drag != null && event.pointerId !== this.pointerId)) {
       return;
     }
 
@@ -432,12 +446,18 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     this.focus({ preventScroll: true });
 
+    // A focus handler may have removed or disabled the host, ending this drag
+    if (!this.isConnected || this.isDisabled || this.drag !== drag || this.pointerId !== event.pointerId) {
+      return;
+    }
+
     if (!this.reducedMotion) {
       this.thumbs?.[drag]?.centerPop(1);
     }
 
-    this.setVal(drag, this.xToVal(local.x), true);
+    // Bound first, so an input handler that disconnects the host can unbind
     this.bindWindow();
+    this.setVal(drag, this.xToVal(local.x), true);
     this.requestFrame();
     triggerHaptic();
   }
@@ -445,7 +465,13 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   move (event: PointerEvent): void {
     const drag = this.drag;
 
-    if (drag == null || this.pointerId !== event.pointerId) {
+    if (drag == null || this.pointerId !== event.pointerId || this.isDisabled) {
+      return;
+    }
+
+    // A mouse moving with no button held lost its pointerup, so the drag ends here
+    if (event.pointerType === 'mouse' && event.buttons === 0) {
+      this.up(event);
       return;
     }
 
@@ -472,7 +498,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   key (event: KeyboardEvent, i: ThumbIndex | null): void {
-    if (i == null) {
+    if (i == null || this.isDisabled) {
       return;
     }
 
@@ -489,11 +515,11 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     let next: number;
 
     if (delta !== 0) {
-      next = this.val[i] + delta;
+      next = Math.min(this.val[i] + delta, this.topValue);
     } else if (event.key === 'Home') {
       next = this.min;
     } else if (event.key === 'End') {
-      next = this.max;
+      next = this.topValue;
     } else {
       return;
     }
@@ -713,6 +739,16 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   override syncDisabled (): void {
+    if (this.isDisabled && this.drag != null) {
+      this.thumbs?.[this.drag]?.release();
+
+      this.drag      = null;
+      this.pointerId = null;
+
+      this.unbindWindow();
+      this.requestFrame();
+    }
+
     this.syncA11y();
   }
 

@@ -123,6 +123,54 @@ describe('cascade bridge', () => {
     host.remove();
   });
 
+  it('touches only the properties it bridged, including across a detached attribute removal', async () => {
+    installScopeBridge(document);
+    const host = mount(`<section style="--droplet-feel: authored" data-droplet-material="glass"></section>`);
+    const scope = host.firstElementChild as HTMLElement;
+    await raf();
+    expect(scope.style.getPropertyValue('--droplet-feel').trim()).toBe('authored');
+    expect(scope.style.getPropertyValue('--droplet-material')).toBe('glass');
+    scope.remove();
+    await raf();
+    scope.removeAttribute('data-droplet-material');
+    host.append(scope);
+    await raf();
+    expect(scope.style.getPropertyValue('--droplet-material')).toBe('');
+    expect(scope.style.getPropertyValue('--droplet-feel').trim()).toBe('authored');
+
+    scope.setAttribute('data-droplet-material', 'glass');
+    await raf();
+    scope.remove();
+    await raf();
+    scope.removeAttribute('data-droplet-material');
+    scope.removeAttribute('style');
+    scope.style.setProperty('--droplet-material', 'metal');
+    host.append(scope);
+    await raf();
+    expect(scope.style.getPropertyValue('--droplet-material').trim()).toBe('metal');
+
+    const fresh = document.createElement('div');
+    fresh.style.setProperty('--droplet-material', 'metal');
+    host.append(fresh);
+    await raf();
+    fresh.setAttribute('data-droplet-material', 'glass; invalid');
+    await raf();
+    expect(fresh.style.getPropertyValue('--droplet-material').trim()).toBe('metal');
+    fresh.removeAttribute('data-droplet-material');
+    await raf();
+    expect(fresh.style.getPropertyValue('--droplet-material').trim()).toBe('metal');
+
+    fresh.setAttribute('data-droplet-material', 'glass');
+    await raf();
+    fresh.style.setProperty('--droplet-material', 'metal');
+    fresh.setAttribute('data-droplet-material', 'glass; invalid');
+    await raf();
+    fresh.removeAttribute('data-droplet-material');
+    await raf();
+    expect(fresh.style.getPropertyValue('--droplet-material').trim()).toBe('metal');
+    host.remove();
+  });
+
   it('treats a blank scope attribute as transparent on both paths', async () => {
     installScopeBridge(document);
     const host = mount(`<section data-droplet-feel="goo"><div data-droplet-feel="  "><span id="t"></span></div></section>`);

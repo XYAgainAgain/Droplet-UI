@@ -164,6 +164,10 @@ export class DropletSegmented extends FormControl(DropletElement) {
       return;
     }
 
+    // innerHTML drops the focused button, so focus follows its segment to the new one
+    const focused = (this.shadowRoot!.activeElement as HTMLElement | null)?.closest<HTMLElement>('.segment');
+    const refocus = focused ? this.segments[Number(focused.dataset.index)] : undefined;
+
     this.segments = [...this.querySelectorAll<DropletSegment>(anyTag('segment'))];
 
     for (const seg of this.segments) {
@@ -204,6 +208,12 @@ export class DropletSegmented extends FormControl(DropletElement) {
     this.onShape();
 
     this.refreshAria();
+
+    if (refocus && !groupDisabled) {
+      const index = this.segments.indexOf(refocus);
+
+      this.focusSeg(index >= 0 && !refocus.disabled ? index : stop);
+    }
   }
 
   syncLabel (): void {

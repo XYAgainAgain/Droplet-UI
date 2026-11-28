@@ -39,6 +39,7 @@ export class DropletPopover extends HTMLElementBase {
 
   built = false;
   isOpen = false;
+  openSeq = 0;
 
   panel!: HTMLElement;
 
@@ -63,7 +64,7 @@ export class DropletPopover extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (this.built) {
@@ -105,6 +106,10 @@ export class DropletPopover extends HTMLElementBase {
 
       this.panel?.removeAttribute('data-open');
     }
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -164,6 +169,7 @@ export class DropletPopover extends HTMLElementBase {
     }
 
     this.isOpen = true;
+    this.openSeq++;
     this.reflectTrigger();
 
     this.panel.setAttribute('data-open', '');
@@ -174,11 +180,20 @@ export class DropletPopover extends HTMLElementBase {
     document.addEventListener('pointerdown', this.onDocumentPointer, true);
     document.addEventListener('keydown', this.onDocumentKey);
 
-    const focusable = this.querySelector<HTMLElement>(
+    const candidates = this.querySelectorAll<HTMLElement>(
       '[slot="content"] a, [slot="content"] button, [slot="content"] input, [slot="content"] [tabindex]',
     );
 
-    (focusable || this.panel).focus({ preventScroll: true });
+    // focus() on a disabled or hidden control is a silent no-op
+    const landed = [...candidates].some((candidate) => {
+      candidate.focus({ preventScroll: true });
+
+      return (candidate.getRootNode() as Document | ShadowRoot).activeElement === candidate;
+    });
+
+    if (!landed) {
+      this.panel.focus({ preventScroll: true });
+    }
 
     emit(this, 'open');
   }
@@ -211,7 +226,13 @@ export class DropletPopover extends HTMLElementBase {
     document.removeEventListener('pointerdown', this.onDocumentPointer, true);
     document.removeEventListener('keydown', this.onDocumentKey);
 
-    springOut(this.panel, () => this.panel.removeAttribute('data-open'));
+    const seq = this.openSeq;
+
+    springOut(this.panel, () => {
+      if (seq === this.openSeq) {
+        this.panel.removeAttribute('data-open');
+      }
+    });
 
     if (returnFocus) {
       this.trigger?.focus?.();

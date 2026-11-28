@@ -63,6 +63,10 @@ import { lightsFor }             from '../light/index.js';
 import { subscribeLights }       from '../light/index.js';
 import type { Light }            from '../light/index.js';
 import type { ResolvedRegion }   from '../light/index.js';
+import { lightSignature }        from '../light/signature.js';
+import { forgetRelight }         from '../light/relight.js';
+import { relight }               from '../light/relight.js';
+import { watchRelight }          from '../light/relight.js';
 
 import { causticsOf }            from '../material/index.js';
 import { incidences }            from '../material/index.js';
@@ -182,6 +186,17 @@ const shadeCaches = new WeakMap<object, ShadeEntry>();
 // How far a body may stretch from its cached size before the shading is redrawn
 const SHADE_STRETCH = 0.15;
 
+// Out-of-gamut color(srgb) channels serialize negative or above 1, and Chromium writes tiny ones as 3.9e-8
+const COLOR_NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
+
+const unit = (channel: number): number => Math.max(0, Math.min(1, channel));
+
+const COLOR_PROBES = 12;
+
+// Exactly colorString's two outputs
+const CANVAS_RGB  = /^rgb\((\d+), (\d+), (\d+)\)$/;
+const CANVAS_RGBA = /^rgba\((\d+), (\d+), (\d+), (\d*\.?\d+)\)$/;
+
 function alphaOf (color: string): number {
   const slash = color.split('/')[1];
 
@@ -191,13 +206,13 @@ function alphaOf (color: string): number {
     return slash.includes('%') ? value / 100 : value;
   }
 
-  return color.startsWith('rgba(') ? Number(color.match(/[\d.]+/g)?.[3] ?? 1) : 1;
+  return color.startsWith('rgba(') ? Number(color.match(COLOR_NUMBER)?.[3] ?? 1) : 1;
 }
 
 function rgbOf (color: string): RGB {
-  const [r = 0, g = 0, b = 0] = (color.match(/[\d.]+/g) ?? []).map(Number);
+  const [r = 0, g = 0, b = 0] = (color.match(COLOR_NUMBER) ?? []).map(Number);
 
-  return color.startsWith('color(') ? [r, g, b] : [r / 255, g / 255, b / 255];
+  return color.startsWith('color(') ? [unit(r), unit(g), unit(b)] : [r / 255, g / 255, b / 255];
 }
 
 // Self-overdraw keeps the color and roughly doubles a small alpha, so eleven rounds take 1/255 to opaque
@@ -210,21 +225,6 @@ function thicken (target: CanvasRenderingContext2D, area: Area): void {
   for (let i = 0; i < 11; i++) target.drawImage(target.canvas, area.x, area.y, area.w, area.h, area.x, area.y, area.w, area.h);
 
   target.restore();
-}
-
-// Coarse mode rounds to what a repaint could show: 1 px, 1°, 1% intensity, one color step
-function lightSignature (lights: readonly Light[] | null, coarse = false): string {
-  if (!lights) {
-    return '';
-  }
-
-  const r = (value: number, step: number): number => (coarse ? Math.round(value / step) : value);
-
-  return lights.map((light) => [
-    light.kind, r(light.x, 1), r(light.y, 1), r(light.height, 1), r(light.angle, 1), r(light.elevation, 1),
-    r(light.intensity, 0.01), r(light.softness, 0.01), r(light.caustics, 0.01), light.rgb.map((c) => r(c, 1 / 255)).join(','),
-    light.region ? [light.region.top, light.region.right, light.region.bottom, light.region.left, light.region.feather].map((v) => r(v, 1)).join(',') : '',
-  ].join(':')).join('|');
 }
 
 function regionKey (region: ResolvedRegion): string {
@@ -628,6 +628,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   colorEasing = false;
   lightMoving = false;
   eased: Record<string, RGBA | undefined> = {};
+  colorProbes?: Map<string, { span: HTMLSpanElement; style: CSSStyleDeclaration }>;
   probe?: HTMLSpanElement;
   hostFocusTarget?: HTMLElement | null;
   hostFocusHandler?: (event: FocusEvent) => void;
@@ -758,6 +759,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.lightUnsubscribe ??= subscribeLights(this);
 
+    if (this.litLights()) {
+      watchRelight(this);
+    }
+
     this.requestFrame();
   }
 
@@ -790,6 +795,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.lightUnsubscribe?.();
     this.lightUnsubscribe = null;
+    forgetRelight(this);
 
     if (this.resizeObserver) {
       this.resizeObserver.disconnect();
@@ -876,12 +882,17 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     };
   }
 
+  // Jelly UI 1.1.0's name; library code calls this, so a subclass overriding either name takes effect
+  jellyBox (): ReturnType<DropletElement['dropletBox']> {
+    return this.dropletBox();
+  }
+
   applyShape (): void {
     if (!this.built || !this.canPaint) {
       return;
     }
 
-    const box = this.dropletBox();
+    const box = this.jellyBox();
 
     if (box.width < 1 || box.height < 1) {
       return;
@@ -961,7 +972,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return;
     }
 
-    const box = this.dropletBox();
+    const box = this.jellyBox();
 
     if (box.width < 1 || box.height < 1) {
       return;
@@ -1154,7 +1165,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     this.litSignature = signature;
-    this.requestFrame();
+    relight(this);
   }
 
   // null paints as unlit; a material's default rig stands in on a page with no lights
@@ -1683,7 +1694,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // Keeping alpha stops short hex colors such as #fff0 from turning opaque through canvas animation
   rgbaTuple (expr: string): RGBA {
     const resolved = this.resolveColor(String(expr));
-    const match    = resolved.match(/[\d.]+/g);
+    const match    = resolved.match(COLOR_NUMBER);
 
     if (!match) {
       return [0, 0, 0, 1];
@@ -1692,7 +1703,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const triple = match.slice(0, 3).map(Number);
     const alpha  = Math.max(0, Math.min(1, Number(match[3] ?? 1)));
     const rgb    = resolved.startsWith('color(')
-      ? triple.map((channel) => Math.round(channel * 255))
+      ? triple.map((channel) => Math.round(unit(channel) * 255))
       : triple;
 
     return [rgb[0] ?? 0, rgb[1] ?? 0, rgb[2] ?? 0, alpha];
@@ -1725,19 +1736,58 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return this.colorString(mixed);
   }
 
-  // Computed style keeps oklch() as oklch(), which rgbaTuple would misread, so color-mix forces sRGB
+  // Computed style keeps oklch() as oklch(), which rgbaTuple would misread, so color-mix forces sRGB.
+  // A probe per expression keeps its color fixed, so a read never dirties style and stays live with no cache.
   resolveColor (expr: string): string {
-    if (!this.probe) {
-      this.probe = document.createElement('span');
-      this.probe.setAttribute('aria-hidden', 'true');
-      this.probe.style.cssText =
-        'position:absolute;width:0;height:0;visibility:hidden;pointer-events:none';
-      this.shadowRoot!.appendChild(this.probe);
+    // colorString's output needs no probe, so a tween's per-frame strings can't flush the token probes
+    const literal = CANVAS_RGB.exec(expr) ?? CANVAS_RGBA.exec(expr);
+
+    if (literal && literal.slice(1, 4).every((channel) => Number(channel) <= 255) && Number(literal[4] ?? 1) <= 1) {
+      return expr;
     }
 
-    this.probe.style.color = `color-mix(in srgb, ${expr} 100%, transparent)`;
+    const probes = (this.colorProbes ??= new Map());
 
-    return getComputedStyle(this.probe).color;
+    let probe = probes.get(expr);
+
+    if (probe) {
+      probes.delete(expr);
+    }
+
+    // A shadow innerHTML rewrite drops the span; a disconnected host keeps it
+    if (probe?.span.parentNode !== this.shadowRoot) {
+      probe?.span.remove();
+      probe = undefined;
+
+      // color= values and theme token values make the set open-ended, so a full map recolors its least recently used probe
+      const oldest = probes.size >= COLOR_PROBES ? probes.entries().next().value : undefined;
+
+      if (oldest) {
+        probes.delete(oldest[0]);
+
+        if (oldest[1].span.parentNode === this.shadowRoot) probe = oldest[1];
+        else oldest[1].span.remove();
+      }
+
+      if (!probe) {
+        const span = document.createElement('span');
+
+        span.setAttribute('aria-hidden', 'true');
+        span.style.cssText = 'position:absolute;width:0;height:0;visibility:hidden;pointer-events:none';
+        this.shadowRoot!.appendChild(span);
+
+        probe = { span, style: getComputedStyle(span) };
+      }
+
+      probe.span.style.color = `color-mix(in srgb, ${expr} 100%, transparent)`;
+    }
+
+    probes.set(expr, probe);
+
+    // Jelly UI 1.1.0 declared probe, so the span last read stays reachable there
+    this.probe = probe.span;
+
+    return probe.style.color;
   }
 
   // :focus-visible on an inner control drives the ring
@@ -1799,7 +1849,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   toLocal (clientX: number, clientY: number, body: DropletBody | null = this.body): { x: number; y: number } {
-    const box = this.dropletBox();
+    const box = this.jellyBox();
 
     // Divides out ancestor scale like dropletBox, so a press in a dialog mid-pop lands under the finger
     const hostRect = this.getBoundingClientRect();

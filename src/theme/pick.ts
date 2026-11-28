@@ -7,18 +7,25 @@ const saved = new WeakMap<HTMLElement, { pick: [string, string]; on: [string, st
 
 type RGBA = [number, number, number, number];
 
-// color-mix in srgb yields sRGB from any color syntax, resolved in the host's context
-function resolve (el: HTMLElement, expression: string): RGBA | null {
+// color-mix in srgb yields sRGB from any color syntax, resolved in the host's context.
+// Half red keeps a valid background at alpha ≥ 0.5; an unresolved var() leaves it transparent.
+export function resolve (el: HTMLElement, expression: string): RGBA | null {
   const root  = el.shadowRoot ?? el;
   const probe = el.ownerDocument.createElement('span');
 
-  probe.style.cssText = `position:absolute;width:0;height:0;visibility:hidden;color:color-mix(in srgb, ${expression} 100%, transparent)`;
+  probe.style.cssText = `position:absolute;width:0;height:0;visibility:hidden;color:color-mix(in srgb, ${expression} 100%, transparent);background-color:color-mix(in srgb, ${expression} 50%, rgb(255, 0, 0))`;
   root.appendChild(probe);
 
-  const computed = getComputedStyle(probe).color;
+  const style = getComputedStyle(probe);
+  const fill  = parseColor(style.color);
+  const check = parseColor(style.backgroundColor);
 
   probe.remove();
 
+  return check && check[3] > 0 ? fill : null;
+}
+
+function parseColor (computed: string): RGBA | null {
   const parts = computed.match(/[\d.]+/g)?.map(Number);
 
   if (!parts || parts.length < 3) {
@@ -39,6 +46,12 @@ export function onColorFor (rgb: readonly [number, number, number]): string {
 
   // oklch(0.2 0 0) has a relative luminance of 0.2³
   return 1.05 / (lum + 0.05) >= (lum + 0.05) / (0.008 + 0.05) ? '#ffffff' : 'oklch(0.2 0 0)';
+}
+
+export function onColorOver (fill: RGBA, backdrop: RGBA): string {
+  const alpha = fill[3];
+
+  return onColorFor([0, 1, 2].map((i) => fill[i]! * alpha + backdrop[i]! * (1 - alpha)) as [number, number, number]);
 }
 
 function restore (el: HTMLElement): void {
@@ -96,11 +109,9 @@ export function syncColorPick (el: HTMLElement): void {
   }
 
   const surface = resolve(el, 'var(--jelly-color-background-surface, var(--droplet-color-background-surface, #fff))') ?? [1, 1, 1, 1];
-  const alpha   = fill[3];
-  const seen    = [0, 1, 2].map((i) => fill[i]! * alpha + surface[i]! * (1 - alpha)) as [number, number, number];
 
   // Unchanged values aren't rewritten, so a style observer that calls back here settles
-  const on = onColorFor(seen);
+  const on = onColorOver(fill, surface);
 
   if (el.style.getPropertyValue('--droplet-pick') !== value) el.style.setProperty('--droplet-pick', value);
   if (el.style.getPropertyValue('--droplet-pick-on') !== on) el.style.setProperty('--droplet-pick-on', on);

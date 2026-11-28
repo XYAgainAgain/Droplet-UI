@@ -1,5 +1,7 @@
 // Fluent UI System Icons (Microsoft, MIT): https://github.com/microsoft/fluentui-system-icons
 
+import { escapeHTML } from '../utilities/dom.js';
+
 import info            from './info.svg?raw';
 import checkmarkCircle from './checkmark-circle.svg?raw';
 import warning         from './warning.svg?raw';
@@ -52,7 +54,7 @@ export function dropletIcon (name: IconName, { size = 20, label = null }: IconOp
   }
 
   const aria = label
-    ? `role="img" aria-label="${label.replace(/"/g, '&quot;')}"`
+    ? `role="img" aria-label="${escapeHTML(label)}"`
     : 'aria-hidden="true"';
 
   return svg.replace('<svg ', `<svg width="${size}" height="${size}" ${aria} `);

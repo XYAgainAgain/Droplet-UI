@@ -35,11 +35,17 @@ export class DropletLabel extends HTMLElementBase {
     return ['for', 'required', 'size'];
   }
 
+  // Editing slotted text in place fires no slotchange
+  textObserver = new MutationObserver(() => this.sync());
+
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
+    this.textObserver.observe(this, { characterData: true, childList: true, subtree: true });
+
     if (this.built) {
+      this.sync();
       return;
     }
 
@@ -64,6 +70,19 @@ export class DropletLabel extends HTMLElementBase {
     this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => this.sync());
 
     this.sync();
+
+    // A target parsed after the label exists by DOMContentLoaded
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', () => { if (this.isConnected) this.sync(); }, { once: true });
+    }
+  }
+
+  disconnectedCallback (): void {
+    this.textObserver.disconnect();
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -89,25 +108,47 @@ export class DropletLabel extends HTMLElementBase {
   }
 
   focusTarget (): void {
+    this.sync();
     this.target?.focus?.();
   }
+
+  // Where this label wrote, so it never updates or clears an author's attribute
+  namedTarget: HTMLElement | null = null;
+  namedText = '';
+  requiredTarget: HTMLElement | null = null;
 
   // The `label` attribute crosses shadow roots where aria-labelledby idrefs can't
   sync (): void {
     const target = this.target;
+    const text   = (this.textContent ?? '').trim();
+    const named  = this.namedTarget;
+    const ours   = named !== null && named.getAttribute('label') === this.namedText;
 
-    if (!target) {
-      return;
+    if (named && ours && (named !== target || !text)) {
+      named.removeAttribute('label');
     }
 
-    const text = (this.textContent ?? '').trim();
+    this.namedTarget = null;
 
-    if (text && isLibraryTag(target.localName) && !target.hasAttribute('label')) {
-      target.setAttribute('label', text);
+    if (target && text && isLibraryTag(target.localName) && ((ours && named === target) || !target.hasAttribute('label'))) {
+      if (target.getAttribute('label') !== text) target.setAttribute('label', text);
+
+      this.namedTarget = target;
+      this.namedText   = text;
     }
 
-    if (this.hasAttribute('required')) {
-      target.ariaRequired = 'true';
+    const required = this.hasAttribute('required');
+    const marked   = this.requiredTarget;
+
+    if (marked && (marked !== target || !required)) {
+      if (marked.getAttribute('aria-required') === 'true') marked.removeAttribute('aria-required');
+
+      this.requiredTarget = null;
+    }
+
+    if (target && required && !target.hasAttribute('aria-required')) {
+      target.setAttribute('aria-required', 'true');
+      this.requiredTarget = target;
     }
   }
 

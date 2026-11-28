@@ -45,6 +45,12 @@ test('opening the panel sets aria-expanded and clicking a row selects it', async
   expect(changed).toBe(true);
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
+  changed = false;
+  trigger.click();
+  (el.shadowRoot!.querySelectorAll('.row')[1] as HTMLElement).click();
+  expect(changed).toBe(false);
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
   host.remove();
 });
 
@@ -55,11 +61,25 @@ test('submits the selected value in a form', async () => {
         <droplet-option value="free">Free</droplet-option>
         <droplet-option value="pro">Pro</droplet-option>
       </droplet-select>
+      <droplet-select name="tier" value="gold">
+        <droplet-option value="gold" disabled>Gold</droplet-option>
+      </droplet-select>
+      <droplet-select name="size" required>
+        <droplet-option value="" selected>Pick one</droplet-option>
+        <droplet-option value="m">Medium</droplet-option>
+      </droplet-select>
     </form>`);
   await settle(6);
 
   const data = new FormData(host.querySelector('form') as HTMLFormElement);
   expect(data.get('plan')).toBe('pro');
+  expect(data.has('tier')).toBe(false);
+
+  const size = host.querySelector('droplet-select[name="size"]') as DropletSelect;
+  expect(size.internals.validity.valueMissing).toBe(true);
+
+  size.value = 'm';
+  expect(size.internals.validity.valueMissing).toBe(false);
 
   host.remove();
 });
@@ -199,6 +219,58 @@ test('an option built in script takes its value through the property', async () 
 
   select.value = 'stored';
   expect(select.value).toBe('stored');
+
+  host.remove();
+});
+
+test('keeps a value set before connecting and applies it once the options are read', async () => {
+  const el = document.createElement('droplet-select') as DropletSelect;
+  el.innerHTML = OPTIONS;
+
+  expect(() => { el.value = ''; }).not.toThrow();
+  el.value = 'b';
+
+  const host = mount('');
+  host.append(el);
+  await settle(6);
+
+  expect(el.value).toBe('b');
+
+  const late = document.createElement('droplet-select') as DropletSelect;
+  late.value = 'b';
+  host.append(late);
+  await settle(2);
+  late.innerHTML = '<droplet-option value="">None</droplet-option>' + OPTIONS;
+  await settle(2);
+  expect(late.value).toBe('b');
+
+  late.value = '';
+  expect(late.selectedIndex).toBe(0);
+
+  const form = document.createElement('form');
+  form.innerHTML = '<droplet-select name="pick"><droplet-option value="">None</droplet-option></droplet-select>';
+  host.append(form);
+  await settle(2);
+  (form.firstElementChild as DropletSelect).value = '';
+  expect(new FormData(form).get('pick')).toBe('');
+
+  host.remove();
+});
+
+test('brings every row of a long list to full opacity once open', async () => {
+  const options = Array.from({ length: 32 }, (_, i) => `<droplet-option value="${i}">Row ${i}</droplet-option>`).join('');
+  const host = mount(`<droplet-select>${options}</droplet-select>`);
+  const el = host.querySelector('droplet-select') as DropletSelect;
+  await settle(6);
+
+  el.openPanel();
+  el.openT = 1;
+  el.openTargetVelocity = 0;
+  el.frame(0);
+
+  const rows = [...el.shadowRoot!.querySelectorAll<HTMLElement>('.row')];
+  expect(rows.length).toBe(32);
+  expect(rows.every((row) => row.style.opacity === '1')).toBe(true);
 
   host.remove();
 });

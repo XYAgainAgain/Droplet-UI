@@ -170,14 +170,14 @@ export class DropletRadio extends FormControl(DropletElement) {
     return DropletRadio.peers(root, name, this.internals?.form ?? null);
   }
 
-  // Tree, name, and form owner, as natively: two forms never share a group
+  // Tree, name, and form owner, as natively: two forms never share a group. Unupgraded matches are skipped.
   static peers (root: Document | ShadowRoot | Node, name: string, form: HTMLFormElement | null): DropletRadio[] {
     if (!('querySelectorAll' in root)) {
       return [];
     }
 
     return [...(root as ParentNode).querySelectorAll<DropletRadio>(`:is(${anyTag('radio')})[name="${CSS.escape(name)}"]`)]
-      .filter((radio) => (radio.internals?.form ?? null) === form);
+      .filter((radio) => radio instanceof DropletRadio && (radio.internals?.form ?? null) === form);
   }
 
   // Validity is group-wide, so every peer refreshes
@@ -200,7 +200,24 @@ export class DropletRadio extends FormControl(DropletElement) {
     const last = this.lastGroup;
 
     if (last) {
-      this.refreshGroup(DropletRadio.peers(last.root, last.name, last.form));
+      const peers = DropletRadio.peers(last.root, last.name, last.form).filter((radio) => radio !== this);
+
+      this.refreshGroup(peers);
+      peers[0]?.ensureTabbable();
+    }
+  }
+
+  // Peers still connecting or upgrading settle the group themselves
+  joined = false;
+
+  // Checked on joining or rechecking, it unchecks the rest, as natively
+  claimGroup (): void {
+    if (!this.checked || !this.joined) {
+      return;
+    }
+
+    for (const radio of this.group()) {
+      if (radio !== this && radio.joined) radio.checked = false;
     }
   }
 
@@ -281,7 +298,7 @@ export class DropletRadio extends FormControl(DropletElement) {
     this.control.tabIndex = disabled ? -1 : checked ? 0 : -1;
     this.removeAttribute('tabindex');
 
-    this.internals.setFormValue(checked ? this.value : null);
+    this.internals.setFormValue(checked ? this.value : null, checked ? 'on' : 'off');
   }
 
   attributeChangedCallback (name: string): void {
@@ -289,7 +306,9 @@ export class DropletRadio extends FormControl(DropletElement) {
     if (name === 'required' || name === 'name' || name === 'form') {
       this.refreshLastGroup();
       this.rememberGroup();
+      this.claimGroup();
       this.refreshGroup();
+      queueMicrotask(() => this.ensureTabbable());
       return;
     }
 
@@ -305,6 +324,7 @@ export class DropletRadio extends FormControl(DropletElement) {
   sync (name: string): void {
     switch (name) {
       case 'checked':
+        this.claimGroup();
         this.reflect();
         this.refreshGroup();
         this.requestFrame();
@@ -346,7 +366,7 @@ export class DropletRadio extends FormControl(DropletElement) {
   }
 
   get value (): string {
-    return this.getAttribute('value') || 'on';
+    return this.getAttribute('value') ?? 'on';
   }
 
   set value (value: string) {
@@ -374,11 +394,23 @@ export class DropletRadio extends FormControl(DropletElement) {
     super.connectedCallback();
 
     this.rememberGroup();
+    this.joined = true;
+
+    // Connection runs in tree order, so a checked peer still to connect comes later and wins
+    if (this.checked && this.group().some((radio) => radio !== this && !radio.joined && radio.hasAttribute('checked'))) {
+      this.checked = false;
+    } else {
+      this.claimGroup();
+    }
+
     this.refreshGroup();
+    queueMicrotask(() => this.ensureTabbable());
   }
 
   override disconnectedCallback (): void {
     super.disconnectedCallback();
+
+    this.joined = false;
 
     this.refreshLastGroup();
   }
@@ -386,7 +418,9 @@ export class DropletRadio extends FormControl(DropletElement) {
   formAssociatedCallback (): void {
     this.refreshLastGroup();
     this.rememberGroup();
+    this.claimGroup();
     this.refreshGroup();
+    queueMicrotask(() => this.ensureTabbable());
   }
 
   override formAnchor (): HTMLElement | null {
@@ -418,7 +452,7 @@ export class DropletRadio extends FormControl(DropletElement) {
 
   override formRestore (state: RestoreState): void {
     if (state !== null && state !== '') {
-      this.select(false);
+      this.checked = state !== 'off';
     }
   }
 

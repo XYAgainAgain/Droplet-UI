@@ -6,11 +6,15 @@ export interface DropletComponent {
   frameDt?: number;
   colorEasing?: boolean;
   lightMoving?: boolean;
+  // ms the last frame() that returned took
+  frameCost?: number;
 }
 
 class DropletEngine {
 
   private active = new Set<DropletComponent>();
+  // A Set revisits an entry deleted and re-added mid-iteration, so a self-waking frame could spin forever
+  private visited = new Set<DropletComponent>();
   private running = false;
   private lastTime = 0;
 
@@ -39,6 +43,9 @@ class DropletEngine {
     this.lastTime = now;
 
     for (const component of this.active) {
+      if (this.visited.has(component)) continue;
+      this.visited.add(component);
+
       let keep = false;
 
       // paintBody reads frameDt and re-raises colorEasing while a fill crossfades, lightMoving while caustics play
@@ -46,8 +53,11 @@ class DropletEngine {
       component.colorEasing = false;
       component.lightMoving = false;
 
+      const start = performance.now();
+
       try {
         keep = component.frame(dt);
+        component.frameCost = performance.now() - start;
       } catch (error) {
         console.error(`${LOG_PREFIX} frame error`, error);
       }
@@ -56,6 +66,8 @@ class DropletEngine {
         this.active.delete(component);
       }
     }
+
+    this.visited.clear();
 
     if (this.active.size > 0) {
       requestAnimationFrame(this.loop);

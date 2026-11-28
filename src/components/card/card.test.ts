@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { userEvent } from 'vitest/browser';
 
 import { mount, settle } from '../../testing/index.js';
 
@@ -100,6 +101,18 @@ test('keys from focusable slotted content do not activate the card', async () =>
   key(inner, 'keydown', { key: ' ' });
   key(inner, 'keyup', { key: ' ' });
   expect(clicks()).toBe(0);
+
+  host.remove();
+});
+
+test('a pointer click reaches a slotted button', async () => {
+  const { host } = await squishCard('<droplet-card squish><button type="button">Inner</button></droplet-card>');
+  const inner = host.querySelector('button')!;
+  let innerClicks = 0;
+
+  inner.addEventListener('click', () => { innerClicks += 1; });
+  await userEvent.click(inner);
+  expect(innerClicks).toBe(1);
 
   host.remove();
 });

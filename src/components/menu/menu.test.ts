@@ -53,3 +53,18 @@ test('picking a row fires select with the item value and closes', () => {
 
   host.remove();
 });
+
+test('reopening during the exit keeps the menu shown', async () => {
+  const { host, el } = makeMenu();
+  const menu = el.shadowRoot!.querySelector('.menu') as HTMLElement;
+
+  el.open();
+  el.close();
+  expect(menu.getAnimations().length).toBeGreaterThan(0);
+  el.open();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+
+  expect(menu.hasAttribute('data-open')).toBe(true);
+
+  host.remove();
+});

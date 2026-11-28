@@ -45,7 +45,7 @@ export class DropletRadioGroup extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (!this.built) {
@@ -72,6 +72,10 @@ export class DropletRadioGroup extends HTMLElementBase {
     this.slotEl = this.shadowRoot!.querySelector('slot')!;
 
     this.slotEl.addEventListener('slotchange', () => propagateSize(this, anyTag('radio')));
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

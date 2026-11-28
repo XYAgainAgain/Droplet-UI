@@ -181,19 +181,11 @@ export class DropletChip extends DropletElement {
       this.trackFocus(this.main);
 
       this.main.addEventListener('click', () => this.toggleSelected());
+      // The native button times Enter and Space; only a held Enter's repeats are dropped
       this.main.addEventListener('keydown', (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') {
-          return;
+        if (event.key === 'Enter' && event.repeat) {
+          event.preventDefault();
         }
-
-        // Keyboard takes the pointer's click path, so click listeners see both alike
-        event.preventDefault();
-
-        if (event.repeat || this.hasAttribute('disabled')) {
-          return;
-        }
-
-        this.main.click();
       });
     }
 

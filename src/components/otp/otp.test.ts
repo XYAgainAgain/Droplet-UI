@@ -43,3 +43,24 @@ test('fires complete with the joined value when every box is filled', () => {
 
   host.remove();
 });
+
+test('a value assigned before connect is kept, and non-digits are dropped as typing drops them', () => {
+  const el = document.createElement('droplet-otp') as DropletOtp;
+
+  el.setAttribute('length', '4');
+  el.setAttribute('name', 'code');
+  el.value = '1a2b34';
+
+  const form = document.createElement('form');
+
+  form.append(el);
+  document.body.append(form);
+
+  expect(el.value).toBe('1234');
+  expect(new FormData(form).get('code')).toBe('1234');
+
+  el.value = 'abcd';
+  expect(el.value).toBe('');
+
+  form.remove();
+});

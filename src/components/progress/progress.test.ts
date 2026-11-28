@@ -25,6 +25,15 @@ test('setting the value property updates aria-valuenow', async () => {
   el.value = 80;
   expect(el.getAttribute('aria-valuenow')).toBe('80');
 
+  el.value = 150;
+  expect(el.getAttribute('aria-valuenow')).toBe('100');
+
+  el.setAttribute('label', 'Upload');
+  expect(el.getAttribute('aria-label')).toBe('Upload');
+
+  el.removeAttribute('label');
+  expect(el.hasAttribute('aria-label')).toBe(false);
+
   host.remove();
 });
 

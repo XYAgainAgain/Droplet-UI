@@ -74,6 +74,9 @@ export class DropletProgress extends DropletElement {
   wall = false;
   rip = 0;
 
+  // The aria-label the label attribute wrote, so an authored one survives its removal
+  appliedLabel: string | null = null;
+
   static get observedAttributes (): string[] {
     return ['value', 'max', 'indeterminate', 'size', 'label', ...DropletElement.AXIS_ATTRIBUTES];
   }
@@ -127,7 +130,7 @@ export class DropletProgress extends DropletElement {
     } else {
       this.setAttribute('aria-valuemin', '0');
       this.setAttribute('aria-valuemax', String(max));
-      this.setAttribute('aria-valuenow', String(value));
+      this.setAttribute('aria-valuenow', String(clamp(value, 0, max)));
       this.removeAttribute('aria-valuetext');
     }
 
@@ -135,7 +138,11 @@ export class DropletProgress extends DropletElement {
 
     if (label) {
       this.setAttribute('aria-label', label);
+    } else if (this.appliedLabel !== null && this.getAttribute('aria-label') === this.appliedLabel) {
+      this.removeAttribute('aria-label');
     }
+
+    this.appliedLabel = label || null;
 
     this.requestFrame();
   }

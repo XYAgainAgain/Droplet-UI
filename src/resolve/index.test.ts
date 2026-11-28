@@ -116,6 +116,8 @@ describe('resolveConfig', () => {
     expect(parseQuality('lo')).toBe('low');
     expect(parseQuality('hi')).toBe('high');
     expect(parseQuality('potato')).toBe('medium');
+    expect(parseQuality('__proto__')).toBe('medium');
+    expect(parseQuality('constructor')).toBe('medium');
   });
 
   it('applies a document override of gel to unknown and absent feel names alike', () => {

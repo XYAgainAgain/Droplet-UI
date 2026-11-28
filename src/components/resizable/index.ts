@@ -32,9 +32,11 @@ export class DropletResizable extends HTMLElementBase {
 
   built = false;
   grow: number[] = [];
+  panes: HTMLElement[] = [];
   colGrow: [number, number] = [1, 1];
   rowGrow: [number, number] = [1, 1];
   endDrag: (() => void) | null = null;
+  dragMoved = false;
 
   container!: HTMLElement;
 
@@ -43,7 +45,7 @@ export class DropletResizable extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
 
     if (this.built) {
       return;
@@ -54,10 +56,21 @@ export class DropletResizable extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.render();
+
+    // Never disconnected, so panes added while detached get slots too
+    new MutationObserver((records) => {
+      if (records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) => node.nodeType === Node.ELEMENT_NODE))) {
+        this.render();
+      }
+    }).observe(this, { childList: true });
   }
 
   disconnectedCallback (): void {
     this.endDrag?.();
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (): void {
@@ -90,13 +103,22 @@ export class DropletResizable extends HTMLElementBase {
   }
 
   render (): void {
-    const panels = [...this.children] as HTMLElement[];
+    const flushDrag = this.endDrag !== null && this.dragMoved;
 
-    this.grow = panels.map(() => 1);
+    this.endDrag?.();
+
+    const focused = this.shadowRoot!.activeElement as HTMLElement | null;
+    const focusI  = focused?.dataset.i === undefined ? -1 : Number(focused.dataset.i);
+    const focusAt = this.panes[focusI];
+    const panels  = [...this.children] as HTMLElement[];
+    const weights = new Map(this.panes.map((pane, i) => [pane, this.grow[i] ?? 1]));
+
+    this.panes = panels;
+    this.grow  = panels.map((panel) => weights.get(panel) ?? 1);
 
     panels.forEach((panel, i) => {
       panel.slot            = `p${i}`;
-      panel.style.flex      = '1 1 0';
+      panel.style.flex      = `${this.grow[i]} 1 0`;
       panel.style.overflow  = 'auto';
       panel.style.minWidth  = '0';
       panel.style.minHeight = '0';
@@ -139,6 +161,19 @@ export class DropletResizable extends HTMLElementBase {
 
     this.syncDirection();
     this.syncSeparatorValues();
+
+    // Rebuilding drops the focused divider
+    if (focused?.dataset.axis) {
+      this.shadowRoot!.querySelector<HTMLElement>(`.divider[data-axis="${focused.dataset.axis}"]`)?.focus();
+    } else if (focusI >= 0) {
+      const kept = focusAt ? panels.indexOf(focusAt) : -1;
+
+      this.shadowRoot!.querySelector<HTMLElement>(`.divider[data-i="${kept >= 0 && kept < panels.length - 1 ? kept : focusI}"]`)?.focus();
+    }
+
+    if (flushDrag) {
+      emit(this, 'change', { sizes: this.sizes });
+    }
   }
 
   syncDirection (): void {
@@ -187,9 +222,6 @@ export class DropletResizable extends HTMLElementBase {
 
     const i = Number(div.dataset.i);
 
-    div.setPointerCapture(event.pointerId);
-    div.classList.add('drag');
-
     const rect  = this.container.getBoundingClientRect();
     const total = this.vertical ? rect.height : rect.width;
     const start = this.vertical ? event.clientY : event.clientX;
@@ -200,13 +232,13 @@ export class DropletResizable extends HTMLElementBase {
     const g0  = this.grow[i];
     const g1  = this.grow[i + 1];
 
-    if (g0 === undefined || g1 === undefined) {
+    if (this.endDrag || total <= 0 || g0 === undefined || g1 === undefined) {
       return;
     }
 
     const sum = g0 + g1;
 
-    const move = (ev: PointerEvent): void => {
+    this.trackDrag(event, div, (ev) => {
       const pos = this.vertical ? ev.clientY : ev.clientX;
       const dPx = (pos - start) * mirror;
       const dG  = (dPx / total) * this.grow.reduce((a, b) => a + b, 0);
@@ -220,26 +252,7 @@ export class DropletResizable extends HTMLElementBase {
       this.grow[i + 1] = (n1 / s) * sum;
 
       this.apply();
-    };
-
-    const up = (ev: PointerEvent): void => {
-      div.classList.remove('drag');
-      div.releasePointerCapture(ev.pointerId);
-      this.endDrag?.();
-
-      emit(this, 'change', { sizes: this.sizes });
-    };
-
-    this.endDrag = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      this.endDrag = null;
-    };
-
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    });
   }
 
   onDividerDownBoth (event: PointerEvent, div: HTMLElement): void {
@@ -249,20 +262,21 @@ export class DropletResizable extends HTMLElementBase {
       return;
     }
 
-    div.setPointerCapture(event.pointerId);
-    div.classList.add('drag');
-
     const rect   = this.container.getBoundingClientRect();
     const total  = axis === 'x' ? rect.width : rect.height;
     const start  = axis === 'x' ? event.clientX : event.clientY;
     const mirror = axis === 'x' && isRTL(this) ? -1 : 1;
     const grow   = axis === 'x' ? this.colGrow : this.rowGrow;
 
+    if (this.endDrag || total <= 0) {
+      return;
+    }
+
     const g0  = grow[0];
     const g1  = grow[1];
     const sum = g0 + g1;
 
-    const move = (ev: PointerEvent): void => {
+    this.trackDrag(event, div, (ev) => {
       const pos = axis === 'x' ? ev.clientX : ev.clientY;
       const dG  = (((pos - start) * mirror) / total) * sum;
 
@@ -275,26 +289,58 @@ export class DropletResizable extends HTMLElementBase {
       grow[1] = (n1 / s) * sum;
 
       this.applyBoth();
+    });
+  }
+
+  // One drag at a time: other pointers are ignored until it lifts, cancels, or loses capture
+  trackDrag (event: PointerEvent, div: HTMLElement, move: (ev: PointerEvent) => void): void {
+    const id = event.pointerId;
+
+    this.dragMoved = false;
+
+    const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId === id) {
+        this.dragMoved = true;
+        move(ev);
+      }
     };
 
-    const up = (ev: PointerEvent): void => {
-      div.classList.remove('drag');
-      div.releasePointerCapture(ev.pointerId);
+    const finish = (ev: PointerEvent): void => {
+      if (ev.pointerId !== id) {
+        return;
+      }
+
       this.endDrag?.();
 
       emit(this, 'change', { sizes: this.sizes });
     };
 
     this.endDrag = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', finish);
+      window.removeEventListener('pointercancel', finish);
+      div.removeEventListener('lostpointercapture', finish);
+      div.classList.remove('drag');
+
+      if (div.hasPointerCapture(id)) {
+        div.releasePointerCapture(id);
+      }
+
       this.endDrag = null;
     };
 
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    try {
+      div.setPointerCapture(id);
+    } catch {
+      // Pointer already gone
+    }
+
+    div.classList.add('drag');
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', finish);
+    window.addEventListener('pointercancel', finish);
+    div.addEventListener('lostpointercapture', finish);
   }
 
   // Home/End pass ±1; nudge floors each side at 0.08
@@ -355,8 +401,13 @@ export class DropletResizable extends HTMLElementBase {
       return;
     }
 
-    this.grow[i]     = Math.max(0.08, before + d);
-    this.grow[i + 1] = Math.max(0.08, after - d);
+    const sum = before + after;
+    const n0  = Math.max(0.08, before + d);
+    const n1  = Math.max(0.08, after - d);
+    const s   = n0 + n1;
+
+    this.grow[i]     = (n0 / s) * sum;
+    this.grow[i + 1] = (n1 / s) * sum;
 
     this.apply();
     emit(this, 'change', { sizes: this.sizes });

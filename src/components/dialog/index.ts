@@ -9,7 +9,7 @@ import { prefersReducedMotion } from '../../utilities/index.js';
 
 import { ensureThemeTokens }    from '../../theme/index.js';
 import { HTMLElementBase }      from '../../element/base.js';
-import { defineStrict, TAGS }   from '../../registry/index.js';
+import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import dialogStyles             from './dialog.css?inline';
@@ -43,17 +43,20 @@ export class DropletDialog extends HTMLElementBase {
   built = false;
   closing = false;
   modalActive = false;
+  exitSeq = 0;
+  moving = false;
 
   dialog!: HTMLElement;
   wrap!: HTMLElement;
 
   prevFocus: Element | null = null;
   restorePortal: (() => void) | null = null;
+  portalMarker: Comment | null = null;
   restoreInert: (() => void) | null = null;
 
   onDocumentKey = (event: KeyboardEvent): void => {
     // An inner overlay that handled Escape marks it defaultPrevented
-    if (event.key === 'Escape' && !event.defaultPrevented) {
+    if (event.key === 'Escape' && !event.defaultPrevented && !this.yieldsEscape()) {
       this.open = false;
     }
   };
@@ -63,9 +66,14 @@ export class DropletDialog extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
 
     if (this.built) {
+      if (this.modalActive && !this.moving) {
+        this.reattach();
+      } else {
+        this.syncOpen();
+      }
       return;
     }
 
@@ -98,32 +106,57 @@ export class DropletDialog extends HTMLElementBase {
     this.shadowRoot!.querySelector('.close')!.addEventListener('click', () => {
       this.open = false;
     });
+
+    this.syncOpen();
   }
 
   disconnectedCallback (): void {
     // Portaling disconnects and reconnects synchronously; only a real removal tears down
     queueMicrotask(() => {
-      if (!this.isConnected && this.modalActive) {
-        this.teardownModal();
+      if (this.isConnected || !this.modalActive) {
+        return;
+      }
+
+      if (this.closing) {
+        this.removeAttribute('open');
+      } else {
+        this.teardownModal(false);
       }
     });
   }
 
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
+  }
+
   attributeChangedCallback (name: string, was: string | null, now: string | null): void {
-    if (was === now || !this.dialog) {
+    if (!this.dialog) {
       return;
     }
 
     if (name === 'label') {
-      this.syncLabel();
+      if (was !== now) {
+        this.syncLabel();
+      }
       return;
     }
 
-    if (this.hasAttribute('open')) {
-      this.afterOpen();
-    } else {
-      this.afterClose();
+    if ((was === null) !== (now === null)) {
+      this.syncOpen();
     }
+  }
+
+  syncOpen (): void {
+    if (!this.hasAttribute('open')) {
+      this.afterClose();
+    } else if (this.isConnected) {
+      this.afterOpen();
+    }
+  }
+
+  // Document listeners run in registration order, so an open inner popover can't mark the key first
+  yieldsEscape (): boolean {
+    return [...this.querySelectorAll<HTMLElement & { isOpen?: boolean }>(anyTag('popover'))].some((popover) => popover.isOpen);
   }
 
   // Mirrors the heading into aria-label because IDREFs can't cross the shadow boundary
@@ -138,21 +171,40 @@ export class DropletDialog extends HTMLElementBase {
     }
   }
 
-  afterOpen (): void {
-    this.closing = false;
+  afterOpen (announce = true): void {
+    if (this.modalActive) {
+      return;
+    }
+
+    // Set first: the portal's synchronous reconnect runs syncOpen again
+    this.modalActive = true;
+    this.closing     = false;
+    this.exitSeq++;
 
     this.dialog.getAnimations?.().forEach((animation) => animation.cancel());
     this.dialog.style.opacity   = '';
     this.dialog.style.transform = '';
 
     // Captured before portaling, which can collapse activeElement to <body>
-    this.prevFocus     = document.activeElement;
-    this.restorePortal = portalToBody(this);
-    this.modalActive   = true;
+    this.prevFocus = document.activeElement;
 
+    // Taken before the move: slotted connect handlers can close the modal during it
     document.addEventListener('keydown', this.onDocumentKey);
-
     lockScroll();
+
+    this.portal();
+
+    if (this.modalActive && !this.hasAttribute('open')) {
+      this.teardownModal();
+    }
+
+    if (!this.modalActive) {
+      this.restorePortal?.();
+      this.restorePortal = null;
+      this.portalMarker  = null;
+      return;
+    }
+
     this.restoreInert = inertOutside(this);
 
     this.syncLabel();
@@ -171,21 +223,58 @@ export class DropletDialog extends HTMLElementBase {
 
     this.dialog.focus();
 
-    emit(this, 'open');
+    if (announce) {
+      emit(this, 'open');
+    }
+  }
+
+  // Reparented while open: the old session's marker, inert set, and lock belong to the old place
+  reattach (): void {
+    const closing   = this.closing;
+    const prevFocus = this.prevFocus;
+
+    this.teardownModal(false);
+    this.afterOpen(false);
+    this.prevFocus = prevFocus;
+
+    if (closing) {
+      this.open = false;
+    }
   }
 
   afterClose (): void {
+    this.exitSeq++;
+
     if (this.closing) {
+      this.closing = false;
+      this.dialog.getAnimations?.().forEach((animation) => animation.cancel());
+    }
+
+    if (!this.modalActive) {
       return;
     }
 
-    this.teardownModal();
+    this.teardownModal(this.isConnected);
     (this.prevFocus as HTMLElement | null)?.focus?.();
 
     emit(this, 'close');
   }
 
-  teardownModal (): void {
+  // portalToBody's undo always reinserts, so a removed modal discards the marker instead
+  portal (): void {
+    const parent = this.parentNode;
+    const next   = this.nextSibling;
+
+    this.moving        = true;
+    this.restorePortal = portalToBody(this);
+    this.moving        = false;
+
+    const marker = parent && parent !== document.body ? (next ? next.previousSibling : parent.lastChild) : null;
+
+    this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
+  }
+
+  teardownModal (restore = true): void {
     if (!this.modalActive) {
       return;
     }
@@ -199,8 +288,14 @@ export class DropletDialog extends HTMLElementBase {
 
     unlockScroll();
 
-    this.restorePortal?.();
+    if (restore) {
+      this.restorePortal?.();
+    } else {
+      this.portalMarker?.remove();
+    }
+
     this.restorePortal = null;
+    this.portalMarker  = null;
   }
 
   showModal (): void {
@@ -217,20 +312,33 @@ export class DropletDialog extends HTMLElementBase {
 
   set open (value: boolean) {
     if (value) {
+      if (this.closing) {
+        this.exitSeq++;
+        this.closing = false;
+        this.dialog.getAnimations?.().forEach((animation) => animation.cancel());
+      }
+
       if (!this.hasAttribute('open')) {
         this.setAttribute('open', '');
       }
       return;
     }
 
-    if (!this.hasAttribute('open')) {
+    if (!this.hasAttribute('open') || this.closing) {
       return;
     }
+
+    if (!this.modalActive) {
+      this.removeAttribute('open');
+      return;
+    }
+
+    const seq = ++this.exitSeq;
 
     this.closing = true;
 
     springOut(this.dialog, () => {
-      if (!this.closing) {
+      if (seq !== this.exitSeq) {
         return;
       }
 

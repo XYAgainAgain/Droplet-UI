@@ -31,26 +31,27 @@ export class DropletBreadcrumbs extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
-    if (this.built) {
-      return;
+    if (!this.built) {
+      this.built = true;
+      this.attachShadow({ mode: 'open', delegatesFocus: true });
     }
-
-    this.built = true;
-
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.render();
 
-    this.mutationObserver = new MutationObserver(() => this.render());
+    this.mutationObserver ??= new MutationObserver(() => this.render());
     this.mutationObserver.observe(this, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['href'] });
   }
 
   disconnectedCallback (): void {
     this.mutationObserver?.disconnect();
     this.mutationObserver = null;
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

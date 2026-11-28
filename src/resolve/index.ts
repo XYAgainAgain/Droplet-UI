@@ -48,7 +48,8 @@ const QUALITY_ALIASES: Readonly<Record<string, Quality>> = Object.freeze({
 
 export function parseQuality (value: string | null | undefined): Quality {
   if (typeof value !== 'string') return 'medium';
-  return QUALITY_ALIASES[value.trim().toLowerCase()] ?? 'medium';
+  const key = value.trim().toLowerCase();
+  return Object.hasOwn(QUALITY_ALIASES, key) ? QUALITY_ALIASES[key]! : 'medium';
 }
 
 // Bounds bind every layer above the baseline; a clamped value keeps its layer's provenance

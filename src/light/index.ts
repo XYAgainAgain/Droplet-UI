@@ -1,4 +1,5 @@
 import { readScopedAxis } from '../cascade/index.js';
+import { sameLights } from './signature.js';
 
 export type LightKind = 'point' | 'directional' | 'ambient';
 
@@ -550,6 +551,11 @@ export function setLights (lights: readonly DropletLight[] | null, options: Ligh
   }
 
   state.flashSafety = safe;
+
+  // A repeat of what's applied changes nothing; a pending rise must land through commit
+  if (state.pending === null && sameLights(state.applied, normalized)) {
+    return;
+  }
 
   commit(state, normalized, target);
 }

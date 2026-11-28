@@ -65,6 +65,34 @@ describe('defineElements', () => {
     warn.mockRestore();
   });
 
+  it('skips a later tag that an earlier upgrade claimed and finishes the batch', () => {
+    const first = uniq();
+    const claimed = uniq();
+    const last = uniq();
+    class Foreign extends HTMLElement {}
+    class A extends HTMLElement {
+      constructor () {
+        super();
+        if (!customElements.get(claimed)) customElements.define(claimed, Foreign);
+      }
+    }
+    class B extends HTMLElement {}
+    class C extends HTMLElement {}
+    const host = document.createElement('div');
+    host.innerHTML = `<${first}></${first}>`;
+    document.body.append(host);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const result = defineElements([[first, A], [claimed, B], [last, C]]);
+      expect(result.defined).toEqual([first, last]);
+      expect(result.collisions.map((c) => c.tag)).toEqual([claimed]);
+      expect(customElements.get(last)).toBe(C);
+    } finally {
+      warn.mockRestore();
+      host.remove();
+    }
+  });
+
   it('throws in strict mode and defines nothing else in the batch', () => {
     class A extends HTMLElement {}
     class B extends HTMLElement {}

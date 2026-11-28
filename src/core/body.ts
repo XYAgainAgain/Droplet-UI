@@ -356,7 +356,8 @@ export class DropletBody {
     this.config.normalBlendPasses = clampBlendPasses(this.config.normalBlendPasses);
 
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
-    this.baseArea = polygonArea(this.getSurfacePoints());
+    // The rest outline: getSurfacePoints() mid-press would bake the held bulge into the pressure target
+    this.baseArea = polygonArea(this.membrane);
   }
 
   sdf (x: number, y: number): number {
@@ -432,8 +433,8 @@ export class DropletBody {
 
     const pointerRadius = clamp(
       Math.hypot(
-        this.state.pointerLocalX / (this.width / 2),
-        this.state.pointerLocalY / (this.height / 2),
+        this.state.pointerLocalX / (this.width / 2 || 1),
+        this.state.pointerLocalY / (this.height / 2 || 1),
       ),
       0,
       1,
@@ -503,13 +504,13 @@ export class DropletBody {
       // Antisymmetric in x, so the area stays roughly constant
       const leanBias = this.leanAmount === 0
         ? 0
-        : this.lean * clamp(p.x / (this.width / 2), -1, 1) * this.leanAmount;
+        : this.lean * clamp(p.x / (this.width / 2 || 1), -1, 1) * this.leanAmount;
 
       const x = p.x + p.nx * (smoothedD + offset + leanBias) + tx * tangentSlide;
       const y = p.y + p.ny * (smoothedD + offset + leanBias) + ty * tangentSlide;
 
-      const xNorm = clamp(x / (this.width / 2), -1, 1);
-      const yNorm = clamp(y / (this.height / 2), -1, 1);
+      const xNorm = clamp(x / (this.width / 2 || 1), -1, 1);
+      const yNorm = clamp(y / (this.height / 2 || 1), -1, 1);
 
       const planeDepth = -(xNorm * this.state.tiltY + yNorm * this.state.tiltX) * this.config.axisDepth;
 
@@ -663,7 +664,7 @@ export class DropletBody {
 
     const points    = this.getSurfacePoints();
     const area      = polygonArea(points);
-    const areaError = clamp((this.baseArea - area) / this.baseArea, -0.08, 0.08);
+    const areaError = this.baseArea > 0 ? clamp((this.baseArea - area) / this.baseArea, -0.08, 0.08) : 0;
 
     const membraneAccel: number[] = new Array(length);
     const depthAccel: number[]    = new Array(length);
@@ -738,7 +739,8 @@ export class DropletBody {
   recoverIfUnstable (): void {
     const s = this.state;
 
-    let healthy = Number.isFinite(s.press) && Number.isFinite(s.clickDepth) && Number.isFinite(s.rotateZ);
+    let healthy = Number.isFinite(s.press) && Number.isFinite(s.clickDepth) && Number.isFinite(s.rotateZ) &&
+      Number.isFinite(s.insidePress) && Number.isFinite(s.insideCurveHold) && Number.isFinite(s.tiltX) && Number.isFinite(s.tiltY);
 
     if (healthy) {
       for (const p of this.membrane) {

@@ -35,7 +35,7 @@ export class DropletTabPanel extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     this.setAttribute('role', 'tabpanel');
 
     const label = this.getAttribute('label');
@@ -47,6 +47,10 @@ export class DropletTabPanel extends HTMLElementBase {
     if (!this.hasAttribute('active')) {
       this.hidden = true;
     }
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   get label (): string {
@@ -79,25 +83,25 @@ export class DropletTabs extends HTMLElementBase {
 
   segmented: TabBar | null = null;
   current: string | null = null;
+  renderedBar = '';
+  renderedPanels: DropletTabPanel[] = [];
+  authoredValue: string | null = null;
+  authoredActive = new WeakMap<DropletTabPanel, boolean>();
+  chosen = false;
 
   static get observedAttributes (): string[] {
     return ['size', 'value'];
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
 
     if (this.built) {
       return;
     }
 
-    this.built = true;
-
-    const panels = [...this.querySelectorAll<DropletTabPanel>(anyTag('tabPanel'))];
-
-    const activeIndex = Math.max(0, panels.findIndex((panel) => panel.hasAttribute('active')));
-    const activePanel = panels[activeIndex];
-    const activeValue = this.getAttribute('value') ?? (activePanel ? this.panelValue(activePanel, activeIndex) : '0');
+    this.built         = true;
+    this.authoredValue = this.getAttribute('value');
 
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
@@ -105,11 +109,7 @@ export class DropletTabs extends HTMLElementBase {
       <style>${tabsStyles}</style>
 
       <div class="bar">
-        <${TAGS.segmented} part="tabs" roles="tablist" value="${escapeHTML(activeValue)}">
-          ${panels.map((panel, i) =>
-            `<${TAGS.segment} value="${escapeHTML(this.panelValue(panel, i))}">${escapeHTML(this.panelLabel(panel, i))}</${TAGS.segment}>`,
-          ).join('')}
-        </${TAGS.segmented}>
+        <${TAGS.segmented} part="tabs" roles="tablist"></${TAGS.segmented}>
       </div>
 
       <div class="panels"><slot></slot></div>
@@ -123,10 +123,76 @@ export class DropletTabs extends HTMLElementBase {
     // Stops the segmented's composed change so hosts see only the tabs' change
     this.segmented!.addEventListener('change', (event) => {
       event.stopPropagation();
+      this.chosen = true;
       this.activate(this.segmented!.value, true);
     });
 
-    this.activate(activeValue, false);
+    // Panels parsed after this element connects arrive here
+    this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => this.renderBar());
+
+    this.renderBar();
+  }
+
+  // Nested tab sets keep their panels
+  ownedPanels (): DropletTabPanel[] {
+    return [...this.querySelectorAll<DropletTabPanel>(anyTag('tabPanel'))]
+      .filter((panel) => panel.closest(anyTag('tabs')) === this);
+  }
+
+  renderBar (): void {
+    const panels = this.ownedPanels();
+
+    if (!this.segmented) {
+      return;
+    }
+
+    const bar = panels.map((panel, i) =>
+      `<${TAGS.segment} value="${escapeHTML(this.panelValue(panel, i))}">${escapeHTML(this.panelLabel(panel, i))}</${TAGS.segment}>`,
+    ).join('');
+
+    const samePanels = panels.length === this.renderedPanels.length && panels.every((panel, i) => panel === this.renderedPanels[i]);
+
+    if (bar === this.renderedBar && samePanels) {
+      return;
+    }
+
+    this.renderedPanels = panels;
+
+    if (bar !== this.renderedBar) {
+      this.renderedBar         = bar;
+      this.segmented.innerHTML = bar;
+    }
+
+    if (!panels.length) {
+      this.current = null;
+      this.segmented.removeAttribute('value');
+      this.removeAttribute('value');
+      return;
+    }
+
+    for (const panel of panels) {
+      if (!this.authoredActive.has(panel)) {
+        this.authoredActive.set(panel, panel.hasAttribute('active'));
+      }
+    }
+
+    // Until a tab is picked, panels arriving later can still carry the authored selection
+    const values  = panels.map((panel, i) => this.panelValue(panel, i));
+    const marked  = values[panels.findIndex((panel) => this.authoredActive.get(panel))];
+    const ordered = this.chosen ? [this.current, marked] : [this.authoredValue, marked, this.current];
+    const value   = ordered.find((v) => v != null && values.includes(v)) ?? values[0]!;
+
+    if (!this.chosen) {
+      this.current = null;
+    }
+
+    this.segmented.setAttribute('value', value);
+
+    this.activate(value, false);
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -146,6 +212,7 @@ export class DropletTabs extends HTMLElementBase {
       return;
     }
 
+    this.chosen = true;
     this.segmented.setAttribute('value', value);
     this.activate(value, true);
   }
@@ -182,7 +249,7 @@ export class DropletTabs extends HTMLElementBase {
   }
 
   activate (value: string, animate: boolean): void {
-    const panels = [...this.querySelectorAll<DropletTabPanel>(anyTag('tabPanel'))];
+    const panels = this.ownedPanels();
 
     panels.forEach((panel, i) => {
       const on = this.panelValue(panel, i) === String(value);
@@ -223,6 +290,8 @@ export class DropletTabs extends HTMLElementBase {
   }
 
   set value (value: string) {
+    // Before connect, the stamped value attribute is read as the authored one
+    this.chosen = this.chosen || this.segmented !== null;
     this.segmented?.setAttribute('value', value);
     this.activate(value, true);
   }

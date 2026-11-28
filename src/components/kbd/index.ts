@@ -114,6 +114,8 @@ function shortcutsOff (el: Element): boolean {
  * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
  *
+ * @fires click - When a non-decorative keycap is activated by keyboard: Enter on keydown, Space on keyup.
+ *
  * @csspart cap - The keycap surface.
  */
 export class DropletKbd extends DropletElement implements EventListenerObject {
@@ -129,6 +131,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
   pointerPressed = false;
   mirrorPressed = false;
+  spaceArmed = false;
 
   static get observedAttributes (): string[] {
     return ['key', 'decorative', ...DropletElement.AXIS_ATTRIBUTES];
@@ -218,7 +221,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
     const value = this.getAttribute('key');
 
-    if (!value) {
+    if (!value || !this.isConnected) {
       return;
     }
 
@@ -285,32 +288,53 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
       case 'keydown': {
         const keyEvent = event as KeyboardEvent;
-        if (keyEvent.key !== 'Enter' && keyEvent.key !== ' ') {
+        // Keys from a slotted control are left to that control
+        if ((keyEvent.key !== 'Enter' && keyEvent.key !== ' ') || keyEvent.target !== this || keyEvent.defaultPrevented) {
           return;
         }
+
+        keyEvent.preventDefault();
 
         if (this.keyboardActive || keyEvent.repeat) {
           return;
         }
-        keyEvent.preventDefault();
         this.keyboardActive = true;
         this.press();
+
+        if (!this.decorative) {
+          if (keyEvent.key === 'Enter') {
+            this.click();
+          } else {
+            this.spaceArmed = true;
+          }
+        }
         break;
       }
 
       case 'keyup': {
         const keyEvent = event as KeyboardEvent;
-        if (keyEvent.key !== 'Enter' && keyEvent.key !== ' ') {
+        if ((keyEvent.key !== 'Enter' && keyEvent.key !== ' ') || keyEvent.target !== this) {
           return;
         }
+        const canceled = keyEvent.defaultPrevented;
+
         keyEvent.preventDefault();
         this.keyboardActive = false;
         this.release();
+
+        if (keyEvent.key === ' ' && this.spaceArmed) {
+          this.spaceArmed = false;
+
+          if (!canceled) {
+            this.click();
+          }
+        }
         break;
       }
 
       case 'blur':
         this.keyboardActive = false;
+        this.spaceArmed = false;
         this.release();
         break;
     }
@@ -347,6 +371,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
   override disconnectedCallback (): void {
     this.pointerPressed = false;
     this.keyboardActive = false;
+    this.spaceArmed = false;
     this.disarmKeyMirror();
     this.release();
 

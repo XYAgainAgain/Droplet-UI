@@ -40,6 +40,72 @@ test('an unconverted subclass connects without the scope bridge or a resolve', a
   host.remove();
 });
 
+test('out-of-gamut and tiny computed channels parse signed and clip to sRGB', async () => {
+  const host = mount('<jelly-plain-unconverted style="display:block;width:80px;height:40px"></jelly-plain-unconverted>');
+  await settle();
+
+  const el = host.firstElementChild as PlainJelly;
+
+  expect(el.rgbaTuple('color(display-p3 1 0 0)')).toEqual([255, 0, 0, 1]);
+  expect(el.rgbaTuple('color(display-p3 0 1 0 / 0.5)')).toEqual([0, 255, 0, 0.5]);
+  expect(el.rgbaTuple('rgb(0.00001 0 0)')).toEqual([0, 0, 0, 1]);
+
+  host.remove();
+});
+
+test('a resolved color follows a token change at once, and the probes stay bounded', async () => {
+  const host = mount('<div style="--droplet-fill: rgb(10, 20, 30)"><jelly-plain-unconverted style="display:block;width:80px;height:40px"></jelly-plain-unconverted></div>');
+  await settle();
+
+  const scope = host.firstElementChild as HTMLElement;
+  const el    = scope.firstElementChild as PlainJelly;
+  const spans = (): number => el.shadowRoot!.querySelectorAll('span').length;
+
+  expect(el.rgbaTuple('var(--droplet-fill)')).toEqual([10, 20, 30, 1]);
+
+  scope.style.setProperty('--droplet-fill', 'rgb(200, 100, 50)');
+  expect(el.rgbaTuple('var(--droplet-fill)')).toEqual([200, 100, 50, 1]);
+
+  const before = spans();
+
+  for (let i = 0; i < 40; i++) el.rgbaTuple(`rgb(${i} 0 0)`);
+
+  expect(spans() - before).toBeLessThanOrEqual(12);
+  expect(el.rgbaTuple('rgb(39 0 0)')).toEqual([39, 0, 0, 1]);
+  expect(el.probe?.parentNode).toBe(el.shadowRoot);
+
+  const full = spans();
+
+  for (let i = 0; i < 40; i++) expect(el.rgbaTuple(el.colorString([i, 9, 9, i / 40]))).toEqual([i, 9, 9, i / 40]);
+
+  expect(spans()).toBe(full);
+
+  host.remove();
+});
+
+class ShiftedJelly extends DropletElement {
+  override jellyBox (): ReturnType<DropletElement['jellyBox']> {
+    const box = super.jellyBox();
+
+    return { ...box, screenX: box.screenX + 10 };
+  }
+}
+
+customElements.define('jelly-shifted-box', ShiftedJelly);
+
+test('a Jelly UI subclass overriding jellyBox moves where a pointer lands', async () => {
+  const host = mount('<jelly-plain-unconverted style="display:block;width:80px;height:40px"></jelly-plain-unconverted><jelly-shifted-box style="display:block;width:80px;height:40px"></jelly-shifted-box>');
+  await settle();
+
+  const [plain, shifted] = [...host.children] as DropletElement[];
+  const at = (el: DropletElement): number => el.toLocal(el.dropletBox().screenX, el.dropletBox().screenY).x;
+
+  expect(at(plain!)).toBeCloseTo(0, 5);
+  expect(at(shifted!)).toBeCloseTo(-10, 5);
+
+  host.remove();
+});
+
 test('an unconverted connect never attaches ElementInternals', async () => {
   const spy = vi.spyOn(HTMLElement.prototype, 'attachInternals');
 

@@ -197,6 +197,8 @@ export function watchBackdrop (source: HTMLCanvasElement, options: WatchBackdrop
 
     const page = pageLights();
 
+    if (stopped) return;
+
     if (page.length + backdrop.length > MAX_LIGHTS_PER_SCOPE) {
       throw new RangeError(`${page.length} page lights plus a ${backdrop.length}-cell backdrop exceed ${MAX_LIGHTS_PER_SCOPE} lights`);
     }

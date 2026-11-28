@@ -64,6 +64,24 @@ test('the value property reads and writes the inner input', async () => {
   host.remove();
 });
 
+test('takes the native default for an unparsable bound and keeps max="0"', async () => {
+  const host = mount('<droplet-slider min="-100" max="0" value="-50" step="0"></droplet-slider><droplet-slider max="0x20" min="nope"></droplet-slider>');
+  const [negative, invalid] = [...host.children] as DropletSlider[];
+
+  await settle(3);
+  expect(negative!.bounds).toEqual([-100, 0]);
+  expect(negative!.fraction()).toBe(0.5);
+
+  negative!.setFromStep(1);
+  expect(negative!.value).toBe('-49');
+
+  expect(invalid!.bounds).toEqual([0, 100]);
+  expect(invalid!.fraction()).toBe(0.5);
+  expect(Number.isFinite(invalid!.valueToX())).toBe(true);
+
+  host.remove();
+});
+
 test('participates in a form', async () => {
   const host = mount('<form><droplet-slider name="vol" value="30"></droplet-slider></form>');
   await settle(3);
@@ -773,12 +791,12 @@ describe('droplet-slider origin', () => {
 describe('droplet-slider width', () => {
 
   test('keeps each size\'s default width', async () => {
-    const host = mount('<droplet-slider></droplet-slider><droplet-slider size="small"></droplet-slider><droplet-slider size="large"></droplet-slider>');
+    const host = mount('<droplet-slider></droplet-slider><droplet-slider size="small"></droplet-slider><droplet-slider size="large"></droplet-slider><droplet-slider size="small" style="--jelly-slider-width: 260px"></droplet-slider>');
     await settle(3);
 
     const widths = [...host.children].map((el) => el.getBoundingClientRect().width);
 
-    expect(widths).toEqual([240, 200, 300]);
+    expect(widths).toEqual([240, 200, 300, 260]);
 
     host.remove();
   });

@@ -12,8 +12,14 @@ test('builds a tablist from panels and shows the active one', async () => {
       <droplet-tab-panel label="Activity">B</droplet-tab-panel>
     </droplet-tabs>`);
   const el = host.querySelector('droplet-tabs') as DropletTabs;
+
+  let changes = 0;
+  el.addEventListener('change', () => { changes++; });
+  expect(el.value).toBe('0');
+  expect(el.getAttribute('value')).toBe('0');
   await settle(6);
 
+  expect(changes).toBe(0);
   expect(el.shadowRoot!.querySelector('droplet-segmented')).toBeTruthy();
   const [overview, activity] = [...host.querySelectorAll<HTMLElement>('droplet-tab-panel')] as [HTMLElement, HTMLElement];
   expect(overview.hidden).toBe(false);
@@ -65,6 +71,63 @@ test('setting the value activates the matching panel and fires change', async ()
   expect(two.hidden).toBe(false);
   expect(one.hidden).toBe(true);
   expect(changed).toBe('two');
+
+  host.remove();
+});
+
+test('panels arriving after connect build the bar and keep the authored selection', async () => {
+  const host = mount('<droplet-tabs></droplet-tabs>');
+  const el   = host.querySelector('droplet-tabs') as DropletTabs;
+
+  el.insertAdjacentHTML('beforeend', '<droplet-tab-panel label="One">1</droplet-tab-panel>');
+  await settle(2);
+  el.insertAdjacentHTML('beforeend', '<droplet-tab-panel label="Two" active>2</droplet-tab-panel>');
+  await settle(6);
+
+  const [one, two] = [...host.querySelectorAll<HTMLElement>('droplet-tab-panel')] as [HTMLElement, HTMLElement];
+  expect(el.shadowRoot!.querySelectorAll('droplet-segment').length).toBe(2);
+  expect(two.hidden).toBe(false);
+  expect(one.hidden).toBe(true);
+
+  el.value = '1';
+  const fresh = document.createElement('droplet-tab-panel');
+  fresh.setAttribute('label', 'Two');
+  two.replaceWith(fresh);
+  await settle(2);
+  expect(fresh.hidden).toBe(false);
+
+  one.remove();
+  fresh.remove();
+  await settle(2);
+  expect(el.shadowRoot!.querySelectorAll('droplet-segment').length).toBe(0);
+  expect(el.hasAttribute('value')).toBe(false);
+
+  host.remove();
+});
+
+test('an outer tab set leaves nested tab panels alone', async () => {
+  const host = mount(`
+    <droplet-tabs>
+      <droplet-tab-panel label="Outer A" active>
+        <droplet-tabs>
+          <droplet-tab-panel label="Inner A">a</droplet-tab-panel>
+          <droplet-tab-panel label="Inner B" active>b</droplet-tab-panel>
+        </droplet-tabs>
+      </droplet-tab-panel>
+      <droplet-tab-panel label="Outer B">B</droplet-tab-panel>
+    </droplet-tabs>`);
+  const outer = host.querySelector('droplet-tabs') as DropletTabs;
+  await settle(6);
+
+  expect(outer.shadowRoot!.querySelectorAll('droplet-segment').length).toBe(2);
+
+  outer.value = '1';
+  outer.value = '0';
+  await settle(2);
+
+  const [innerA, innerB] = [...outer.querySelector('droplet-tabs')!.querySelectorAll<HTMLElement>('droplet-tab-panel')] as [HTMLElement, HTMLElement];
+  expect(innerB.hidden).toBe(false);
+  expect(innerA.hidden).toBe(true);
 
   host.remove();
 });

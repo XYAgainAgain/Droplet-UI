@@ -7,7 +7,7 @@
   --droplet-ring: var(--jelly-accent, var(--droplet-accent, var(--jelly-color-border-focus, var(--droplet-color-border-focus)))); --jelly-ring: var(--droplet-ring);
 
   display: inline-block;
-  width:   var(--droplet-range-width, 260px);
+  width:   var(--jelly-range-width, var(--droplet-range-width, 260px));
   height:  36px;
   outline: none;
 }
@@ -16,7 +16,7 @@
   --droplet-range-track-height: 9px; --jelly-range-track-height: var(--droplet-range-track-height);
   --droplet-range-thumb-size: 24px; --jelly-range-thumb-size: var(--droplet-range-thumb-size);
 
-  width:  var(--droplet-range-width, 220px);
+  width:  var(--jelly-range-width, var(--droplet-range-width, 220px));
   height: 30px;
 }
 
@@ -24,7 +24,7 @@
   --droplet-range-track-height: 12px; --jelly-range-track-height: var(--droplet-range-track-height);
   --droplet-range-thumb-size: 28px; --jelly-range-thumb-size: var(--droplet-range-thumb-size);
 
-  width:  var(--droplet-range-width, 260px);
+  width:  var(--jelly-range-width, var(--droplet-range-width, 260px));
   height: 36px;
 }
 
@@ -32,7 +32,7 @@
   --droplet-range-track-height: 14px; --jelly-range-track-height: var(--droplet-range-track-height);
   --droplet-range-thumb-size: 34px; --jelly-range-thumb-size: var(--droplet-range-thumb-size);
 
-  width:  var(--droplet-range-width, 320px);
+  width:  var(--jelly-range-width, var(--droplet-range-width, 320px));
   height: 44px;
 }
 

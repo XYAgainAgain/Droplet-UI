@@ -106,7 +106,7 @@ export class DropletSelect extends FormControl(DropletElement) {
   panel!: HTMLElement;
   panelMask!: HTMLElement;
   panelCanvas!: HTMLCanvasElement;
-  panelCtx!: CanvasRenderingContext2D;
+  panelCtx: CanvasRenderingContext2D | null = null;
   list!: HTMLElement;
 
   panelBody: DropletBody | null = null;
@@ -174,7 +174,7 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.panel       = this.shadowRoot!.querySelector('.panel')!;
     this.panelMask   = this.shadowRoot!.querySelector('.panel-mask')!;
     this.panelCanvas = this.shadowRoot!.querySelector('.panel-canvas')!;
-    this.panelCtx    = this.panelCanvas.getContext('2d')!;
+    this.panelCtx    = this.panelCanvas.getContext('2d');
     this.list        = this.shadowRoot!.querySelector('.list')!;
 
     this.trigger.disabled = this.isDisabled;
@@ -317,16 +317,22 @@ export class DropletSelect extends FormControl(DropletElement) {
 
     this.renderValue();
     this.sizePanel();
+
+    // A pending write waits through scans until its option arrives
+    const pending = this.pendingValue;
+
+    if (pending !== undefined && (pending === '' || this.options.some((o) => o.value === pending))) {
+      this.setValue(pending);
+    }
   }
 
   renderValue (): void {
     const selected = this.options[this.selectedIndex];
 
-
     if (selected) {
       this.valueEl.textContent = selected.label;
       this.valueEl.classList.remove('placeholder');
-      this.internals.setFormValue(selected.value);
+      this.internals.setFormValue(selected.disabled ? null : selected.value);
       this.updateValidity();
     } else {
       this.valueEl.textContent = this.getAttribute('placeholder') || 'Select…';
@@ -361,7 +367,7 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.panelCanvas.width        = Math.round(cssW * dpr);
     this.panelCanvas.height       = Math.round(cssH * dpr);
 
-    this.panelCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.panelCtx?.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     if (!this.panelBody) {
       this.panelBody = this.createBody({ width, height, radius: PANEL_RADIUS });
@@ -556,6 +562,13 @@ export class DropletSelect extends FormControl(DropletElement) {
       return;
     }
 
+    this.pendingValue = undefined;
+
+    if (index === this.selectedIndex) {
+      this.close();
+      return;
+    }
+
     this.options.forEach((o) => o.removeAttribute('selected'));
     opt.setAttribute('selected', '');
 
@@ -597,14 +610,21 @@ export class DropletSelect extends FormControl(DropletElement) {
   setValue (value: string | null): void {
     const next = value == null ? '' : String(value);
 
-    if (!next) {
-      this.clearSelection();
+    // Before the first build there are no options to match, so the write waits for syncOptions
+    if (!this.list) {
+      this.pendingValue = next;
       return;
     }
+
+    this.pendingValue = undefined;
 
     const index = this.options.findIndex((o) => o.value === next);
 
     if (index < 0) {
+      if (!next) {
+        this.clearSelection();
+      }
+
       return;
     }
 
@@ -784,7 +804,8 @@ export class DropletSelect extends FormControl(DropletElement) {
       const rows = this.list.children as HTMLCollectionOf<HTMLElement>;
 
       for (let i = 0; i < rows.length; i++) {
-        const order = flipped ? rows.length - 1 - i : i;
+        // Capped, so every row reaches full opacity at t = 1
+        const order = Math.min(flipped ? rows.length - 1 - i : i, 9);
         const p     = clamp((t - 0.12) * 1.7 - order * 0.05, 0, 1);
 
         const row = rows[i];
@@ -800,6 +821,9 @@ export class DropletSelect extends FormControl(DropletElement) {
 
     if (this.panelBody && visible) {
       this.panelBody.update(dt);
+    }
+
+    if (this.panelBody && visible && this.panelCtx) {
       this.panelCtx.clearRect(0, 0, this.panelCssW, this.panelCssH);
 
       const H    = this.panelBody.height;
@@ -899,16 +923,21 @@ export class DropletSelect extends FormControl(DropletElement) {
   authoredValue: string | null | undefined = undefined;
   authoredSelected = new WeakMap<Element, boolean>();
 
+  pendingValue: string | undefined = undefined;
+
   override formAnchor (): HTMLElement | null {
     return this.trigger ?? null;
   }
 
+  // An empty-valued first option is the placeholder label option, as in a native select
   override formValueMissing (): boolean {
-    return this.selectedIndex < 0;
+    return this.selectedIndex < 0 || (this.selectedIndex === 0 && this.options[0]!.value === '');
   }
 
   override formReset (): void {
     const authored = this.authoredValue;
+
+    this.pendingValue = undefined;
 
     let index = -1;
 

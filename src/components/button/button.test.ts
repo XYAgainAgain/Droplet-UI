@@ -638,8 +638,8 @@ describe('droplet-button as a native button', () => {
     host.remove();
   });
 
-  test('type="reset" resets the owner form', async () => {
-    const host = mount('<form><input name="r" value="start"><droplet-button type="reset">R</droplet-button></form>');
+  test('type="reset" resets the owner form, even with a control named reset', async () => {
+    const host = mount('<form><input name="reset" value="start"><droplet-button type="reset">R</droplet-button></form>');
     await settle(2);
 
     const field = host.querySelector('input')!;

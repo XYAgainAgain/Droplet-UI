@@ -44,10 +44,14 @@ export class DropletPagination extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
+    // Re-renders the direction-dependent arrows on a dir flip
+    window.addEventListener('droplet-theme-change', this.onDirectionChange);
+
     if (this.built) {
+      this.render();
       return;
     }
 
@@ -63,14 +67,15 @@ export class DropletPagination extends HTMLElementBase {
 
     this.row = this.shadowRoot!.querySelector('.row')!;
 
-    // Re-renders the direction-dependent arrows on a dir flip
-    window.addEventListener('droplet-theme-change', this.onDirectionChange);
-
     this.render();
   }
 
   disconnectedCallback (): void {
     window.removeEventListener('droplet-theme-change', this.onDirectionChange);
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -84,7 +89,7 @@ export class DropletPagination extends HTMLElementBase {
   }
 
   get total (): number {
-    return Math.max(1, parseInt(this.getAttribute('total') ?? '', 10) || 1);
+    return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, parseInt(this.getAttribute('total') ?? '', 10) || 1));
   }
 
   get page (): number {
@@ -104,13 +109,25 @@ export class DropletPagination extends HTMLElementBase {
     const cur   = this.page;
     const out: (number | '…')[] = [];
     const win   = 1;
+    const pages = new Set<number>([1, total]);
 
-    for (let p = 1; p <= total; p++) {
-      if (p === 1 || p === total || (p >= cur - win && p <= cur + win)) {
-        out.push(p);
-      } else if (out[out.length - 1] !== '…') {
+    for (let offset = -win; offset <= win; offset++) {
+      const p = cur + offset;
+
+      if (p >= 1 && p <= total) {
+        pages.add(p);
+      }
+    }
+
+    let previous: number | null = null;
+
+    for (const p of [...pages].sort((a, b) => a - b)) {
+      if (previous !== null && p - previous > 1) {
         out.push('…');
       }
+
+      out.push(p);
+      previous = p;
     }
 
     return out;
@@ -156,6 +173,9 @@ export class DropletPagination extends HTMLElementBase {
     const prevGlyph = rtl ? '›' : '‹';
     const nextGlyph = rtl ? '‹' : '›';
 
+    const focused = this.shadowRoot!.activeElement;
+    const refocus = focused ? focused.getAttribute('label') ?? '' : null;
+
     this.row.textContent = '';
 
     this.row.appendChild(makeButton(prevGlyph, cur - 1, { disabled: cur === 1, name: 'Previous page' }));
@@ -175,6 +195,14 @@ export class DropletPagination extends HTMLElementBase {
     }
 
     this.row.appendChild(makeButton(nextGlyph, cur + 1, { disabled: cur === this.total, name: 'Next page' }));
+
+    // Rebuilding drops the focused button
+    if (refocus !== null) {
+      const buttons = [...this.row.querySelectorAll<HTMLElement>(TAGS.button)];
+      const arrow   = refocus ? buttons.find((b) => b.getAttribute('label') === refocus && !b.hasAttribute('disabled')) : undefined;
+
+      (arrow ?? this.row.querySelector<HTMLElement>('[aria-current]'))?.focus();
+    }
   }
 
   override focus (options?: FocusOptions): void {

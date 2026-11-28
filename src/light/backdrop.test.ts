@@ -6,6 +6,7 @@ import '../testing/define-all.js';
 import type { DropletElement } from '../element/index.js';
 
 import { sampleBackdrop, watchBackdrop } from './backdrop.js';
+import type { BackdropWatch } from './backdrop.js';
 import { getLights, setLights } from './index.js';
 import type { DropletLight } from './index.js';
 
@@ -212,6 +213,34 @@ describe('watchBackdrop', () => {
 
     watch.stop();
     expect(getLights(scope).map((light) => light.id)).toEqual(['page-key']);
+
+    host.remove();
+  });
+
+  test('publishes nothing when the page-lights callback stops the watch mid-sample', async () => {
+    const { host, canvas } = halves(200, 100, 'left: 0; top: 0; width: 200px; height: 100px');
+    const page  = [{ kind: 'ambient', intensity: 0.3, id: 'page-fill' }] satisfies DropletLight[];
+    const calls = vi.fn();
+
+    const watch: BackdropWatch = watchBackdrop(canvas, {
+      scope:       host,
+      interval:    0,
+      columns:     2,
+      rows:        1,
+      flashSafety: false,
+      lights:      () => {
+        if (calls.mock.calls.length === 0) {
+          calls();
+          watch.stop();
+        }
+
+        return page;
+      },
+    });
+
+    await vi.waitFor(() => expect(calls).toHaveBeenCalled());
+    await settle(6);
+    expect(getLights(host).map((light) => light.id)).toEqual(['page-fill']);
 
     host.remove();
   });

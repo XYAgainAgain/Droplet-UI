@@ -294,7 +294,8 @@ test(':state(user-invalid) follows a committed edit and a failed submit, and pai
   expect(short!.validity.tooShort).toBe(true);
   expect(short!.matches(':state(user-invalid)')).toBe(false);
 
-  inner(short!).blur();
+  // Without system focus, Gecko's blur() can skip the change commit
+  inner(short!).dispatchEvent(new Event('change', { bubbles: true }));
   expect(short!.matches(':state(user-invalid)')).toBe(true);
 
   const danger = short!.resolveColor('var(--droplet-color-background-rose)');

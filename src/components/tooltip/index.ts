@@ -50,7 +50,7 @@ export class DropletTooltip extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (this.built) {
@@ -89,6 +89,10 @@ export class DropletTooltip extends HTMLElementBase {
 
   disconnectedCallback (): void {
     this.hide();
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

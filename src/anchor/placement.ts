@@ -63,17 +63,41 @@ export function placeAnchored (
   floatEl.style.left = `${Math.round(left)}px`;
   floatEl.style.top  = `${Math.round(top)}px`;
 
-  // A transformed, filtered, or will-change ancestor contains position:fixed; correct by the landing offset
-  const landed = floatEl.getBoundingClientRect();
-  const dx     = left - landed.left;
-  const dy     = top - landed.top;
+  // A transformed, filtered, or will-change ancestor contains position:fixed; correct by the landing offset.
+  // A scaled block also scales the correction, so a miss is refined once by how far the float really moved.
+  const first = floatEl.getBoundingClientRect();
+  const dx    = left - first.left;
+  const dy    = top - first.top;
 
-  if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
-    floatEl.style.left = `${Math.round(left + dx)}px`;
-    floatEl.style.top  = `${Math.round(top + dy)}px`;
+  if (Math.abs(dx) <= 0.5 && Math.abs(dy) <= 0.5) {
+    return resolved;
+  }
+
+  let x = Math.round(left + dx);
+  let y = Math.round(top + dy);
+
+  floatEl.style.left = `${x}px`;
+  floatEl.style.top  = `${y}px`;
+
+  const second = floatEl.getBoundingClientRect();
+  const ex     = left - second.left;
+  const ey     = top - second.top;
+
+  if (Math.abs(ex) > 0.5 || Math.abs(ey) > 0.5) {
+    x += ex / moveRatio(second.left - first.left, x - Math.round(left));
+    y += ey / moveRatio(second.top - first.top, y - Math.round(top));
+
+    floatEl.style.left = `${Math.round(x)}px`;
+    floatEl.style.top  = `${Math.round(y)}px`;
   }
 
   return resolved;
+}
+
+function moveRatio (moved: number, applied: number): number {
+  const ratio = applied === 0 ? 1 : moved / applied;
+
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
 }
 
 // Repins on scroll and resize; returns a cleanup. `onHidden` fires while the anchor is
@@ -98,11 +122,30 @@ export function trackAnchor (
     }
   };
 
-  window.addEventListener('scroll', reposition, true); // capture → catches nested scrollers
+  // Capture catches nested scrollers; a scroll inside a shadow root isn't composed, so every
+  // shadow root on the anchor's flat-tree path listens too, slots included
+  const scrollTargets: EventTarget[] = [window];
+
+  for (let node: Node | null = anchorEl; node; ) {
+    if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in node) {
+      scrollTargets.push(node);
+      node = (node as ShadowRoot).host;
+    } else {
+      node = (node as Element).assignedSlot ?? node.parentNode;
+    }
+  }
+
+  for (const target of scrollTargets) {
+    target.addEventListener('scroll', reposition, true);
+  }
+
   window.addEventListener('resize', reposition);
 
   return () => {
-    window.removeEventListener('scroll', reposition, true);
+    for (const target of scrollTargets) {
+      target.removeEventListener('scroll', reposition, true);
+    }
+
     window.removeEventListener('resize', reposition);
   };
 }

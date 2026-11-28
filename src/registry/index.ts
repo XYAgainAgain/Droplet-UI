@@ -70,6 +70,18 @@ export function defineElements (entries: ReadonlyArray<DefineEntry>, options: De
 
   for (const collision of result.collisions) warnOnce(registry, collision.tag);
   for (const [tag, ctor] of pending) {
+    // An earlier define's upgrade callbacks can claim a later tag
+    const existing = registry.get(tag);
+    if (existing === ctor) {
+      result.alreadyDefined.push(tag);
+      continue;
+    }
+    if (existing) {
+      result.collisions.push({ tag, existing, requested: ctor });
+      if (options.strict) throw new RegistrationError(result);
+      warnOnce(registry, tag);
+      continue;
+    }
     registry.define(tag, ctor);
     result.defined.push(tag);
   }

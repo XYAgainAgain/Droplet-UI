@@ -243,7 +243,7 @@ export class DropletTextarea extends DropletFormField {
       if (rows == null) {
         this.textarea.removeAttribute('rows');
       } else {
-        this.textarea.rows = Number(rows) || 2;
+        this.textarea.setAttribute('rows', rows);
       }
 
       this.autoSize();

@@ -35,7 +35,7 @@ export class DropletAccordion extends HTMLElementBase {
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (this.built) {
@@ -65,16 +65,20 @@ export class DropletAccordion extends HTMLElementBase {
 
       const target = event.target as DropletCollapsible | null;
 
-      if (!target || !target.matches(anyTag('collapsible')) || !target.open) {
+      if (!target || !target.matches(anyTag('collapsible')) || !target.open || !this.owns(target)) {
         return;
       }
 
       for (const item of this.querySelectorAll<DropletCollapsible>(anyTag('collapsible'))) {
-        if (item !== target && item.open) {
+        if (item !== target && item.open && this.owns(item)) {
           item.toggle(false);
         }
       }
     });
+  }
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -88,7 +92,7 @@ export class DropletAccordion extends HTMLElementBase {
       let keptOpen = false;
 
       for (const item of this.querySelectorAll<DropletCollapsible>(anyTag('collapsible'))) {
-        if (!item.open) {
+        if (!item.open || !this.owns(item)) {
           continue;
         }
 
@@ -99,6 +103,11 @@ export class DropletAccordion extends HTMLElementBase {
         }
       }
     }
+  }
+
+  // A collapsible nested in an item or in an inner accordion belongs to that one
+  owns (item: Element): boolean {
+    return item.parentElement?.closest(`${anyTag('accordion')}, ${anyTag('collapsible')}`) === this;
   }
 
   override focus (options?: FocusOptions): void {

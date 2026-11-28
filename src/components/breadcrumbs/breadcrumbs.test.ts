@@ -19,3 +19,18 @@ test('renders a nav trail with links and a current page', () => {
 
   host.remove();
 });
+
+test('a reinserted trail keeps following its light DOM', async () => {
+  const host = mount('<droplet-breadcrumbs><a href="/">Home</a><span>Switch</span></droplet-breadcrumbs>');
+  const el = host.querySelector('droplet-breadcrumbs') as DropletBreadcrumbs;
+
+  el.remove();
+  host.appendChild(el);
+
+  el.lastElementChild!.textContent = 'Slider';
+  await new Promise((resolve) => setTimeout(resolve));
+
+  expect(el.shadowRoot!.querySelector('.current')?.textContent).toBe('Slider');
+
+  host.remove();
+});

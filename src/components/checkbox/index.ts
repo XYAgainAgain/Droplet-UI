@@ -162,7 +162,7 @@ export class DropletCheckbox extends FormControl(DropletElement) {
   }
 
   syncFormValue (): void {
-    this.internals.setFormValue(this.input.checked ? this.value : null);
+    this.internals.setFormValue(this.input.checked ? this.value : null, this.input.checked ? 'on' : 'off');
   }
 
   attributeChangedCallback (name: string): void {
@@ -233,7 +233,7 @@ export class DropletCheckbox extends FormControl(DropletElement) {
   }
 
   get value (): string {
-    return this.getAttribute('value') || 'on';
+    return this.getAttribute('value') ?? 'on';
   }
 
   set value (value: string) {
@@ -284,7 +284,7 @@ export class DropletCheckbox extends FormControl(DropletElement) {
   }
 
   override formRestore (state: RestoreState): void {
-    this.checked = state !== null && state !== '';
+    this.checked = state !== null && state !== '' && state !== 'off';
   }
 
   override syncDisabled (): void {

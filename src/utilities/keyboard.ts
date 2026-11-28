@@ -27,6 +27,10 @@ export function listNavigate (
   count: number,
   { rtl = false, wrap = true, horizontal = true, vertical = true }: ListNavigateOptions = {},
 ): number {
+  if (count === 0) {
+    return -1;
+  }
+
   let delta = 0;
 
   if (horizontal) delta = horizontalStep(key, rtl);
@@ -44,7 +48,7 @@ export function listNavigate (
     return count - 1;
   }
 
-  if (delta === 0 || count === 0) {
+  if (delta === 0) {
     return -1;
   }
 

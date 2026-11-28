@@ -309,9 +309,13 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return Math.max(0, this.trackW - this.sizeConfig.thumb);
   }
 
+  // The native input's effective bounds: an unparsable min or max takes its default
+  get bounds (): [number, number] {
+    return [parseBound(this.input.min, 0), parseBound(this.input.max, 100)];
+  }
+
   fraction (value = this.input.valueAsNumber): number {
-    const min  = +this.input.min;
-    const max  = +this.input.max;
+    const [min, max] = this.bounds;
     const span = max - min || 1;
 
     return (value - min) / span;
@@ -338,9 +342,9 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     if (origin === 'center') return 0;
 
     // A collapsed span pins the native value to min, so the origin follows
-    const span = +this.input.max - +this.input.min;
+    const [min, max] = this.bounds;
 
-    return this.fractionToX(span > 0 ? clamp(this.fraction(Number(origin)), 0, 1) : 0);
+    return this.fractionToX(max > min ? clamp(this.fraction(Number(origin)), 0, 1) : 0);
   }
 
   updateFromInput (): void {
@@ -367,8 +371,10 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     this.input.tabIndex = disabled ? -1 : 0;
     this.removeAttribute('tabindex');
 
-    this.input.setAttribute('aria-valuemin', this.input.min);
-    this.input.setAttribute('aria-valuemax', this.input.max);
+    const [min, max] = this.bounds;
+
+    this.input.setAttribute('aria-valuemin', String(min));
+    this.input.setAttribute('aria-valuemax', String(max));
     this.input.setAttribute('aria-valuenow', this.input.value);
     this.input.setAttribute('aria-disabled', String(disabled));
   }
@@ -383,8 +389,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       fraction = 1 - fraction;
     }
 
-    const min = +this.input.min;
-    const max = +this.input.max;
+    const [min, max] = this.bounds;
 
     this.input.value = String(min + fraction * (max - min));
 
@@ -393,8 +398,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   setFromStep (direction: number, multiplier = 1): void {
-    const min        = +this.input.min || 0;
-    const max        = +this.input.max || 100;
+    const [min, max] = this.bounds;
     const span       = max - min || 1;
     const parsedStep = parseFloat(this.input.step);
     const step       = Number.isFinite(parsedStep) && parsedStep > 0 ? parsedStep : span / 100;
@@ -422,7 +426,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
 
     if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
-      this.input.value = event.key === 'Home' ? this.input.min : this.input.max;
+      this.input.value = String(this.bounds[event.key === 'Home' ? 0 : 1]);
       this.updateFromInput();
       emit(this, 'input');
       emit(this, 'change');
@@ -757,6 +761,15 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     this.clearDragging();
   }
 
+}
+
+// HTML's valid floating-point number, which is all a native range accepts for min and max
+const FLOAT = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+function parseBound (raw: string, fallback: number): number {
+  const value = FLOAT.test(raw) ? Number(raw) : NaN;
+
+  return Number.isFinite(value) ? value : fallback;
 }
 
 export function defineSlider (options: DefineOptions = {}): DefineResult {

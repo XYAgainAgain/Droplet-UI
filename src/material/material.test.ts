@@ -202,6 +202,76 @@ describe('repainting', () => {
     host.remove();
   });
 
+  const digest = (el: DropletElement): number => {
+    const data = el.canvas.getContext('2d')!.getImageData(0, 0, el.canvas.width, el.canvas.height).data;
+
+    let hash = 2166136261;
+
+    for (const byte of data) hash = Math.imul(hash ^ byte, 16777619);
+
+    return hash;
+  };
+
+  const relit = (angle: number, intensity: number): void => setLights([
+    { kind: 'directional', angle, intensity },
+    { kind: 'ambient', intensity: 0.6 },
+  ], { flashSafety: false });
+
+  test('a relight waits off screen, then catches up as the control comes into view', async () => {
+    const host = mount('<droplet-button style="width: 240px">Lit</droplet-button><div style="height: 4000px"></div><droplet-button style="width: 240px">Lit</droplet-button>');
+    const [near, far] = [...host.querySelectorAll('droplet-button')] as DropletElement[];
+
+    await settle(40);
+    relit(90, 0.5);
+    await settle(10);
+
+    const frame = vi.spyOn(far!, 'frame');
+
+    relit(200, 0.9);
+    await settle(6);
+    expect(frame).not.toHaveBeenCalled();
+
+    far!.scrollIntoView();
+    await settle(3);
+    expect(frame).toHaveBeenCalled();
+
+    await settle(30);
+    expect(digest(far!)).toBe(digest(near!));
+
+    window.scrollTo(0, 0);
+    host.remove();
+  });
+
+  test('a relight spread over frames lands each control exactly where a direct repaint does', async () => {
+    const host = mount(`<div style="display: grid; grid-template-columns: repeat(4, 90px); gap: 4px">${'<droplet-button>Lit</droplet-button>'.repeat(48)}</div>`);
+    const els  = [...host.querySelectorAll('droplet-button')] as DropletElement[];
+
+    await settle(40);
+    relit(90, 0.5);
+    await settle(10);
+
+    const spies  = els.map((el) => vi.spyOn(el, 'frame'));
+    const frames = (): number => spies.reduce((sum, spy) => sum + spy.mock.calls.length, 0);
+
+    relit(250, 1.2);
+
+    // Slow paints spread over more frames, so wait for ten quiet ones
+    for (let quiet = 0, seen = -1, i = 0; quiet < 10 && i < 600; i++) {
+      await settle(1);
+      quiet = frames() === seen ? quiet + 1 : 0;
+      seen  = frames();
+    }
+
+    const spread = els.map(digest);
+
+    for (const el of els) el.requestFrame();
+    await settle(10);
+
+    expect(els.map(digest)).toEqual(spread);
+
+    host.remove();
+  });
+
 });
 
 describe('gloss', () => {

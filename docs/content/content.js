@@ -4635,7 +4635,13 @@ export const COMPONENTS = [
     ],
     "properties": [],
     "methods": [],
-    "events": [],
+    "events": [
+      {
+        "name": "click",
+        "description": "Fires when a non-decorative keycap is activated from the keyboard: Enter on keydown, Space on keyup. A pointer click on the host is the ordinary native event.",
+        "detail": "None — a native MouseEvent, not a CustomEvent."
+      }
+    ],
     "slots": [
       {
         "name": "(default)",

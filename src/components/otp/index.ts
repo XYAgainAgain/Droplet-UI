@@ -50,12 +50,15 @@ export class DropletOtp extends HTMLElementBase {
 
   forwardedAria = new Set<string>();
 
+  // Assigned before the boxes exist
+  pendingValue: string | null = null;
+
   static get observedAttributes (): string[] {
     return ['length', 'size', 'variant', 'color', 'disabled', 'label', 'required', ...FORWARDED_ARIA];
   }
 
   connectedCallback (): void {
-    ensureThemeTokens();
+    ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (!this.shadowRoot) {
@@ -82,6 +85,10 @@ export class DropletOtp extends HTMLElementBase {
 
     (this.boxes.find((box) => !box.value) ?? this.boxes[0])?.focus();
   };
+
+  adoptedCallback (): void {
+    ensureThemeTokens(this.ownerDocument);
+  }
 
   attributeChangedCallback (name: string): void {
     if (!this.shadowRoot) {
@@ -152,8 +159,15 @@ export class DropletOtp extends HTMLElementBase {
     this.syncLabel();
     this.refreshAria();
 
-    this.internals?.setFormValue('');
-    this.updateValidity();
+    const pending = this.pendingValue;
+
+    if (pending !== null) {
+      this.pendingValue = null;
+      this.value        = pending;
+    } else {
+      this.internals?.setFormValue('');
+      this.updateValidity();
+    }
   }
 
   get isDisabled (): boolean {
@@ -401,11 +415,16 @@ export class DropletOtp extends HTMLElementBase {
   }
 
   get value (): string {
-    return this.boxes.map((box) => box.value).join('');
+    return this.pendingValue ?? this.boxes.map((box) => box.value).join('');
   }
 
   set value (value: string) {
-    const chars = String(value).split('');
+    const chars = String(value).replace(/\D/g, '').split('');
+
+    if (!this.boxes.length) {
+      this.pendingValue = chars.join('');
+      return;
+    }
 
     this.boxes.forEach((box, i) => {
       box.value = chars[i] || '';
