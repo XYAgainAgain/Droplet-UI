@@ -7,6 +7,13 @@ import type { DropletConfig } from '../core/index.js';
 export const SAFETY_BOUNDS: Readonly<Partial<Record<keyof DropletConfig, readonly [min: number, max: number]>>> = Object.freeze({
   samples: Object.freeze([24, 480]) as readonly [number, number],
   normalBlendPasses: Object.freeze([0, 6]) as readonly [number, number],
+  // Past 8000 px/s the wave's step cap binds on mid-size rims, and a decay near 1 never lets a body sleep
+  waveSpeed: Object.freeze([0, 8000]) as readonly [number, number],
+  waveDecay: Object.freeze([0, 0.95]) as readonly [number, number],
+  waveWidth: Object.freeze([1, 400]) as readonly [number, number],
+  pokeWave: Object.freeze([0, 4]) as readonly [number, number],
+  idleRipple: Object.freeze([0, 2]) as readonly [number, number],
+  idleSpin: Object.freeze([0, 4]) as readonly [number, number],
 });
 
 export const CONFIG_KEYS = Object.keys(DEFAULT_CONFIG) as Array<keyof DropletConfig>;

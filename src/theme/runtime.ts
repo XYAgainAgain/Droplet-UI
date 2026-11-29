@@ -7,6 +7,8 @@ import { FOCUS_RING }      from './tokens.js';
 import { LIGHT_TOKENS }    from './tokens.js';
 import { DARK_TOKENS }     from './tokens.js';
 import { readToken }       from './token-read.js';
+import { installRelink }   from './relink.js';
+import { relinkFor }       from './relink.js';
 
 function tokenDeclarations (tokens: TokenMap): string {
   return Object.entries(tokens)
@@ -22,7 +24,7 @@ const PAINTED_TOKENS = [
   'ring', 'ring-width', 'ring-gap', 'ring-alpha',
 ];
 
-// Linked once on :root, so var(--jelly-*) reads the live theme and a --jelly-* override still wins
+// Linked on :root, so var(--jelly-*) reads the live theme and a --jelly-* override wins
 function legacyLinks (): string {
   const names = [
     'font-display', 'font-text', 'font-mono', 'ring-width', 'ring-gap', 'ring-color', 'shadow-raised', 'shadow-overlay',
@@ -250,6 +252,27 @@ function installThemeWatchers (doc: Document): void {
 
   ensureEventBridge(view);
 
+  // Canvases paint a transitioning token at its start value, so they repaint once it settles.
+  // relinkFor() is asked per event, since an unreadable first probe leaves it undecided.
+  if (typeof view.CSS?.registerProperty === 'function' && typeof view.requestAnimationFrame === 'function') {
+    let queued = false;
+    const settled = (event: Event): void => {
+      if (queued || !relinkFor(doc)?.names.has((event as TransitionEvent).propertyName)) {
+        return;
+      }
+
+      queued = true;
+      view.requestAnimationFrame(() => {
+        queued = false;
+        notifyThemeChange();
+        scheduleTokenCheck(doc, false);
+      });
+    };
+
+    doc.addEventListener('transitionend', settled);
+    doc.addEventListener('transitioncancel', settled);
+  }
+
   if (typeof view.matchMedia === 'function') {
     view.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
       notifyThemeChange();
@@ -310,6 +333,8 @@ export function ensureThemeTokens (doc: Document = globalThis.document): void {
 
     doc.head.appendChild(sheet);
   }
+
+  installRelink(doc);
 
   installThemeWatchers(doc);
 

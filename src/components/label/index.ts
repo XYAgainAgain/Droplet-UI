@@ -6,6 +6,7 @@ import { defineStrict, isLibraryTag, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import labelStyles           from './label.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A form label that focuses its `for` target and gives it an accessible
@@ -54,7 +55,7 @@ export class DropletLabel extends HTMLElementBase {
     this.attachShadow({ mode: 'open' });
 
     this.shadowRoot!.innerHTML = `
-      <style>${labelStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${labelStyles}</style>
 
       <label part="label">
         <slot></slot>

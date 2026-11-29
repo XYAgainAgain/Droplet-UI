@@ -4,7 +4,8 @@ import '../testing/define-all.js';
 import type { DropletButton } from '../components/button/index.js';
 import { mount, settle } from '../testing/index.js';
 
-import { ensureThemeTokens, onThemeChange, setThemeMode } from './runtime.js';
+import { hostRelink } from './relink.js';
+import { ensureThemeTokens, notifyThemeChange, onThemeChange, setThemeMode } from './runtime.js';
 
 // MutationObserver callbacks land as microtasks; a macrotask turn clears them all
 const flush = (): Promise<void> => new Promise(resolve => { setTimeout(resolve, 0); });
@@ -202,6 +203,120 @@ test('a :root token write before the first frame still notifies once', async () 
   } finally {
     off();
     frame.remove();
+    host.remove();
+  }
+});
+
+function centerPixel (el: Element): number[] {
+  const canvas = el.shadowRoot!.querySelector('canvas') as HTMLCanvasElement;
+
+  return [...canvas.getContext('2d')!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data].slice(0, 3);
+}
+
+const distance = (actual: number[], expected: number[]): number => Math.max(...actual.map((c, i) => Math.abs(c - expected[i]!)));
+
+test('the canvas paints a theme token set below the root, the nearer name winning, and repaints on notify', async () => {
+  const host = mount('<div style="--jelly-color-background-accent: rgb(200, 30, 30)"><droplet-button style="--droplet-color-background-accent: rgb(23, 135, 70)">Go</droplet-button></div>');
+  const el   = host.querySelector('droplet-button')!;
+
+  try {
+    await expect.poll(() => distance(centerPixel(el), [23, 135, 70])).toBeLessThan(8);
+
+    el.style.removeProperty('--droplet-color-background-accent');
+    notifyThemeChange();
+    await expect.poll(() => distance(centerPixel(el), [200, 30, 30])).toBeLessThan(8);
+  } finally {
+    host.remove();
+  }
+});
+
+test('the relink sorts below every author layer, under an explicit order that names droplet', async () => {
+  const frame = await bodylessFrame();
+  const doc   = frame.contentDocument!;
+  const style = doc.createElement('style');
+
+  style.textContent = '@layer reset, droplet, app; @layer reset { :root { color-scheme: light } .panel { --jelly-color-background-accent: rgb(4, 5, 6) } }';
+  doc.head.append(style);
+  doc.documentElement.append(doc.createElement('body'));
+  doc.body.innerHTML = '<div class="panel"><p><i></i></p></div>';
+  ensureThemeTokens(doc);
+  doc.documentElement.setAttribute('data-droplet-mode', 'dark');
+
+  const view   = frame.contentWindow!;
+  const accent = view.getComputedStyle(doc.querySelector('i')!).getPropertyValue('--droplet-color-background-accent').trim();
+  const scheme = view.getComputedStyle(doc.documentElement).colorScheme;
+
+  frame.remove();
+  expect(accent).toBe('rgb(4, 5, 6)');
+  expect(scheme).toBe('dark');
+});
+
+test('a name the page registered first keeps the link rule, and an older token sheet relinks the rest', async () => {
+  const frame = await bodylessFrame();
+  const doc   = frame.contentDocument!;
+  const view  = frame.contentWindow!;
+  const old   = doc.createElement('style');
+
+  old.setAttribute('data-droplet-tokens', '');
+  old.textContent = `:root {
+    --droplet-color-background-accent: rgb(7, 7, 7); --jelly-color-background-accent: var(--droplet-color-background-accent);
+    --droplet-color-background-mint: rgb(8, 8, 8); --jelly-color-background-mint: var(--droplet-color-background-mint);
+  }`;
+  doc.head.append(old);
+  (view as Window & typeof globalThis).CSS.registerProperty({ name: '--droplet-color-background-mint', syntax: '*', inherits: false });
+  doc.documentElement.append(doc.createElement('body'));
+  doc.body.innerHTML = '<div style="--droplet-color-background-accent: rgb(1, 2, 3)"><p><i></i></p></div>';
+  ensureThemeTokens(doc);
+
+  const styles = view.getComputedStyle(doc.querySelector('i')!);
+  const read   = (name: string): string => styles.getPropertyValue(name).trim();
+  const values = ['--jelly-color-background-accent', '--jelly-color-background-mint', '--droplet-color-background-mint'].map(read);
+
+  frame.remove();
+  expect(values).toEqual(['rgb(1, 2, 3)', 'rgb(8, 8, 8)', '']);
+
+  // Without registerProperty nothing relinks, so every token keeps the old link rule
+  const bare     = await bodylessFrame();
+  const bareDoc  = bare.contentDocument!;
+  const bareView = bare.contentWindow! as Window & typeof globalThis;
+
+  Object.defineProperty(bareView.CSS, 'registerProperty', { value: undefined });
+  bareDoc.documentElement.append(bareDoc.createElement('body'));
+  bareDoc.body.innerHTML = '<div style="--droplet-color-background-accent: rgb(1, 2, 3)"><p><i></i></p></div>';
+  ensureThemeTokens(bareDoc);
+
+  const root    = bareView.getComputedStyle(bareDoc.documentElement);
+  const deep    = bareView.getComputedStyle(bareDoc.querySelector('i')!);
+  const tokens  = ['--jelly-color-background-accent', '--jelly-color-background-mint', '--droplet-color-background-mint', '--jelly-ring-width'];
+  const kept    = tokens.map((name) => deep.getPropertyValue(name) === root.getPropertyValue(name) && deep.getPropertyValue(name) !== '');
+  const relinks = [hostRelink(bareDoc), bareDoc.querySelector('style[data-droplet-relink]')];
+
+  bare.remove();
+  expect(kept).toEqual([true, true, true, true]);
+  expect(relinks).toEqual(['', null]);
+});
+
+test('a canvas repaints once a transitioning theme token settles', async () => {
+  const sheet = document.createElement('style');
+  const host  = mount('<droplet-button>Go</droplet-button>');
+  const el    = host.querySelector('droplet-button')!;
+
+  // Reduced motion lets the canvas rest, so only a notify repaints it
+  document.documentElement.setAttribute('data-droplet-motion', 'reduce');
+  setThemeMode('light');
+
+  try {
+    await expect.poll(() => distance(centerPixel(el), [0, 119, 204])).toBeLessThan(8);
+    await settle(10);
+
+    sheet.textContent = ':root { transition: all 600ms linear, --droplet-color-background-accent 600ms linear }';
+    document.head.append(sheet);
+    setThemeMode('dark');
+    await expect.poll(() => distance(centerPixel(el), [77, 166, 255])).toBeLessThan(8);
+  } finally {
+    setThemeMode('auto');
+    document.documentElement.removeAttribute('data-droplet-motion');
+    sheet.remove();
     host.remove();
   }
 });

@@ -10,6 +10,7 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import paginationStyles      from './pagination.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 interface PageButtonOptions {
   current?: boolean;
@@ -60,7 +61,7 @@ export class DropletPagination extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${paginationStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${paginationStyles}</style>
 
       <div class="row" role="navigation" aria-label="Pagination"></div>
     `;

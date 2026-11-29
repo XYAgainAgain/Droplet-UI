@@ -166,3 +166,41 @@ test('an authored tabindex="-1" stays on the host and takes both knobs out of th
 
   host.remove();
 });
+
+test('aria-valuetext reaches both knobs, a per-thumb text beats it, and removal restores the numbers', async () => {
+  const host = mount('<droplet-range label="Price" low="20" high="70" aria-valuetext="Mid-range"></droplet-range>');
+  const el = host.firstElementChild as DropletRange;
+
+  await settle(3);
+  const [low, high] = [...el.shadowRoot!.querySelectorAll<HTMLElement>('.knob')];
+  const texts = (): (string | null)[] => [low!.getAttribute('aria-valuetext'), high!.getAttribute('aria-valuetext')];
+
+  expect(low!.getAttribute('aria-label')).toBe('Price minimum');
+  expect(texts()).toEqual(['Mid-range', 'Mid-range']);
+
+  el.setAttribute('low-valuetext', '$20');
+  expect(texts()).toEqual(['$20', 'Mid-range']);
+
+  el.setAttribute('high-valuetext', '$70');
+  el.removeAttribute('aria-valuetext');
+  expect(texts()).toEqual(['$20', '$70']);
+
+  el.removeAttribute('low-valuetext');
+  el.removeAttribute('high-valuetext');
+  expect(texts()).toEqual(['20', '70']);
+
+  host.remove();
+});
+
+test('per-thumb value text names the thumb, so swapped bounds keep it on the minimum and maximum', async () => {
+  const host = mount('<droplet-range low="70" high="20" low-valuetext="Minimum text" high-valuetext="Maximum text"></droplet-range>');
+  const el = host.firstElementChild as DropletRange;
+
+  await settle(3);
+  const knobs = [...el.shadowRoot!.querySelectorAll<HTMLElement>('.knob')];
+
+  expect(knobs.map((knob) => knob.getAttribute('aria-valuenow'))).toEqual(['20', '70']);
+  expect(knobs.map((knob) => knob.getAttribute('aria-valuetext'))).toEqual(['Minimum text', 'Maximum text']);
+
+  host.remove();
+});

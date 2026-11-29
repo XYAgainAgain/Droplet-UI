@@ -13,6 +13,7 @@ import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import menuStyles            from './menu.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * One declarative menu entry (value, disabled, danger). Rendered by the parent.
@@ -97,7 +98,7 @@ export class DropletMenu extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${menuStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${menuStyles}</style>
 
       <slot name="trigger"></slot>
 

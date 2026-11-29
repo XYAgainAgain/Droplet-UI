@@ -15,3 +15,6 @@ export async function settle (frames = 4): Promise<void> {
     await raf();
   }
 }
+
+// WebKit reads registered colors back with float noise (236.84 as 236.839996)
+export const roundColor = (color: string): string => color.trim().replace(/-?\d*\.\d+/g, (n) => String(Number(Number(n).toFixed(3))));

@@ -47,7 +47,8 @@ button {
   color:              var(--jelly-label, var(--droplet-label));
   width:              var(--jelly-icon-button-size, var(--droplet-icon-button-size));
   height:             var(--jelly-icon-button-size, var(--droplet-icon-button-size));
-  display:            inline-flex;
+  /* Not inline-flex: a line box's descender gap would center the canvas below the icon */
+  display:            flex;
   align-items:        center;
   justify-content:    center;
   font:               600 var(--jelly-icon-button-font-size, var(--droplet-icon-button-font-size))/1 var(--jelly-font-display, var(--droplet-font-display));

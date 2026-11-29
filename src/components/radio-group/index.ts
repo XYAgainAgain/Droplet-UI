@@ -11,6 +11,7 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { DropletRadio }        from '../radio/index.js';
 
 import radioGroupStyles      from './radio-group.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A labeled container that gives its `<droplet-radio>` children radiogroup
@@ -63,7 +64,7 @@ export class DropletRadioGroup extends HTMLElementBase {
     this.attachShadow({ mode: 'open' });
 
     this.shadowRoot!.innerHTML = `
-      <style>${radioGroupStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${radioGroupStyles}</style>
       <div class="legend" part="legend" id="${this.legendId}"></div>
       <div class="items" part="items" role="radiogroup"><slot></slot></div>`;
 

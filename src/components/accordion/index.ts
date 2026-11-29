@@ -9,6 +9,7 @@ import { anyTag, defineStrict, TAGS }  from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import accordionStyles         from './accordion.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A group controller for `<droplet-collapsible>` items.
@@ -47,7 +48,7 @@ export class DropletAccordion extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${accordionStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${accordionStyles}</style>
 
       <slot></slot>
     `;

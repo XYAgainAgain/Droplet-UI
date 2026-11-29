@@ -12,6 +12,7 @@ import { DropletSegment }         from '../segment/index.js';
 import { DropletSegmented }       from '../segmented/index.js';
 
 import tabsStyles               from './tabs.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 interface TabBar extends HTMLElement {
   value: string;
@@ -120,7 +121,7 @@ export class DropletTabs extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${tabsStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${tabsStyles}</style>
 
       <div class="bar">
         <${TAGS.segmented} part="tabs" roles="tablist"></${TAGS.segmented}>

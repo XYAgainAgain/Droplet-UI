@@ -14,6 +14,7 @@ import { triggerHaptic }        from '../utilities/index.js';
 import { ensureThemeTokens }    from '../theme/index.js';
 import { FOCUS_RING }           from '../theme/index.js';
 import { PALETTE }              from '../theme/index.js';
+import { hostRelink }           from '../theme/relink.js';
 
 import baseStyles               from '../styles/base.css?inline';
 
@@ -41,6 +42,11 @@ import { replayProperties }             from './configure.js';
 import { warnUnknownFeel }              from './configure.js';
 import { writeNamedAxis }               from './configure.js';
 import { writeQuality }                 from './configure.js';
+
+import { claimIdle }             from './idle.js';
+import { forgetIdle }            from './idle.js';
+import { release as releaseIdle } from './idle.js';
+import { watchIdle }             from './idle.js';
 
 import { buildFrame }            from './painter.js';
 import type { PainterFrame }     from './painter.js';
@@ -240,6 +246,9 @@ const OVERHANG_MARGIN = 2;
 const MAX_OVERHANG = 512;
 const MAX_CANVAS_PX = 8192;
 
+// Resting-ripple gain while a mouse or pen hovers
+const IDLE_HOVER = 1.25;
+
 // ms a grown overhang outlasts the motion, so back-to-back presses don't reallocate the canvas
 const OVERHANG_SHRINK_DELAY = 1500;
 
@@ -375,10 +384,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   static delegatesFocus = true;
 
   // Replayed through setters on upgrade; subclasses spread it so a new axis reaches every component
-  static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', ...KNOBS, 'config'];
+  static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', 'idle', ...KNOBS, 'config'];
 
   // Spread into a converted component's observedAttributes
-  static AXIS_ATTRIBUTES: readonly string[] = ['feel', 'quality', 'material', 'gloss', 'color', ...KNOBS];
+  static AXIS_ATTRIBUTES: readonly string[] = ['feel', 'quality', 'material', 'gloss', 'color', 'idle', ...KNOBS];
 
   // Text sits on the fill, so light must keep it readable
   static textOnFill = true;
@@ -501,6 +510,19 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     writeQuality(this, value);
   }
 
+  // "none" stills the resting motion; anything else leaves the feel in charge
+  get idle (): 'auto' | 'none' {
+    return this.getAttribute('idle')?.trim().toLowerCase() === 'none' ? 'none' : 'auto';
+  }
+
+  set idle (value: string | null | undefined) {
+    if (value === null || value === undefined || value === 'auto') {
+      this.removeAttribute('idle');
+    } else {
+      this.setAttribute('idle', value);
+    }
+  }
+
   // Parsed and reported only
   get palette (): string | null {
     return readNamedAxis(this, 'palette');
@@ -582,8 +604,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     const inputs = this.axisInputs();
     const next   = resolveConfig({ profile: this.profile(), ...inputs });
+    const before = this.resolvedRecord?.quality;
 
     this.resolvedRecord = next;
+
+    // quality="low" stills the resting ripple even where its caps leave the config alone
+    if (before !== undefined && before !== next.quality) {
+      this.requestFrame();
+    }
 
     // Reading feel on an unconverted component must stay side-effect free
     if (!this.usesResolver) {
@@ -614,6 +642,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     if (name === 'color') {
       syncColorPick(this);
       this.textColorCache = undefined;
+      this.requestFrame();
+      return true;
+    }
+
+    if (name === 'idle') {
       this.requestFrame();
       return true;
     }
@@ -746,6 +779,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   hostFocusHandler?: (event: FocusEvent) => void;
   pressPointerId: number | null = null;
   keyboardActive = false;
+  idleWatched = false;
+  idleHover: boolean | undefined = undefined;
 
   // Base listeners are bound fields, which leaves handleEvent to subclasses
 
@@ -773,6 +808,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.contextLost = true;
     this.setAttribute('data-droplet-nocanvas', '');
     engine.drop(this);
+    forgetIdle(this);
+    this.idleWatched = false;
   };
 
   // The restored context comes back untransformed
@@ -907,6 +944,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   disconnectedCallback (): void {
     engine.drop(this);
 
+    forgetIdle(this);
+    this.idleWatched = false;
+
     this.scopeUnsubscribe?.();
     this.scopeUnsubscribe = null;
 
@@ -945,7 +985,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // SVG overflow is ink overflow in every engine, so the overhang paints but never scrolls an ancestor
   build (): void {
     this.shadowRoot!.innerHTML =
-      `<style>${baseStyles}${this.styles()}</style>` +
+      `<style>${baseStyles}${hostRelink(this.ownerDocument)}${this.styles()}</style>` +
       `<svg class="droplet-overhang" aria-hidden="true"><foreignObject>` +
       `<canvas class="droplet-canvas" part="droplet jelly" aria-hidden="true"></canvas>` +
       `</foreignObject></svg>` +
@@ -1139,18 +1179,85 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.overflows.clear();
     this.paintedBodies.clear();
 
-    const keep = this.frame(dt);
+    const stepped = this.body?.stepCount;
+    let keep: boolean;
+
+    // The engine drops a control whose frame throws, so its idle slot goes back to the queue first
+    try {
+      keep = this.frame(dt);
+    } catch (error) {
+      forgetIdle(this);
+      this.idleWatched = false;
+      throw error;
+    }
+
+    const crowded = this.overflows.size > 0;
+    // After frame(), and only when it stepped and painted this.body; a thumb-only or SVG mode would bank the impulses
+    const idling  = this.idleStep(dt, !!this.body && this.body.stepCount !== stepped && this.paintedBodies.has(this.body));
 
     this.settleOverhang();
 
-    if (keep || this.colorEasing || this.lightMoving) {
+    // Resting motion alone never holds a grown canvas open
+    const body = this.body;
+    const busy = keep && !(idling && !crowded && body && !body.state.pointerActive && !body.waveActive);
+
+    if (busy || this.colorEasing || this.lightMoving) {
       clearTimeout(this.shrinkTimer);
       this.shrinkTimer = 0;
     } else if (this.overhangGrown() && !this.shrinkTimer) {
       this.shrinkTimer = window.setTimeout(() => this.shrinkOverhang(true), OVERHANG_SHRINK_DELAY);
     }
 
-    return keep;
+    return keep || idling;
+  }
+
+  // True when the feel asks for resting motion; on screen, motion, and the budget are checked after
+  idleConfigured (): boolean {
+    return (this.body?.config.idleRipple ?? 0) > 0 && this.isConnected && this.usesResolver && !isLegacy(this)
+      && this.idle !== 'none' && this.resolution().quality !== 'low';
+  }
+
+  // True while it holds the engine awake; its impulses land in the next step
+  idleStep (dt: number, integrated: boolean): boolean {
+    if (!integrated || !this.idleConfigured()) {
+      if (this.idleWatched) {
+        forgetIdle(this);
+        this.idleWatched = false;
+      }
+
+      return false;
+    }
+
+    if (!this.idleWatched) {
+      watchIdle(this);
+      this.idleWatched = true;
+      this.wireIdleHover();
+    }
+
+    // Watched under reduced motion so restored motion finds it; a queued control keeps its place
+    if (this.reducedMotion) {
+      releaseIdle(this);
+      return false;
+    }
+
+    if (!claimIdle(this)) {
+      return false;
+    }
+
+    this.body!.idle(dt, this.idleHover ? IDLE_HOVER : 1);
+
+    return true;
+  }
+
+  // Touch fires pointerleave on lift, but a tap is no hover, so only mouse and pen count
+  wireIdleHover (): void {
+    if (this.idleHover !== undefined) {
+      return;
+    }
+
+    this.idleHover = false;
+    this.addEventListener('pointerenter', (event) => { this.idleHover = event.pointerType !== 'touch'; });
+    this.addEventListener('pointerleave', () => { this.idleHover = false; });
   }
 
   // One grow and repaint per call, so a canvas held at its ceiling can't loop
@@ -2323,9 +2430,54 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     const local = this.toLocal(clientX, clientY);
+    const poke  = isLegacy(this) || !this.stepsBody() ? 0 : this.body.config.pokeWave;
 
     this.body.pressAtLocal(local.x, local.y, strength);
+
+    // Scaled so pressAt's default strength launches pokeWave as set
+    if (poke > 0) {
+      this.body.wave(local, poke * strength / 1.12);
+    }
+
     this.requestFrame();
+  }
+
+  /** Sends a rebounding wave round the rim from `at`: radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. A slider's or range's thumb carries it (a point picks the nearer thumb); a control with no stepped body (checkbox, radio, dots spinner) and reduced motion make it a no-op. */
+  ripple (at: number | { x: number; y: number } = -Math.PI / 2, strength = 1): void {
+    const targets = this.reducedMotion ? [] : this.waveTargets();
+
+    if (!targets.length) {
+      return;
+    }
+
+    if (typeof at === 'number') {
+      for (const target of targets) target.body.wave(at, strength);
+    } else {
+      let nearest: { x: number; y: number; body: DropletBody } | null = null;
+      let gap = Infinity;
+
+      for (const { body, cx } of targets) {
+        const local = this.toLocal(at.x, at.y, body);
+
+        if (Math.abs(local.x - cx) < gap) {
+          gap     = Math.abs(local.x - cx);
+          nearest = { x: local.x - cx, y: local.y, body };
+        }
+      }
+
+      nearest!.body.wave(nearest!, strength);
+    }
+
+    this.requestFrame();
+  }
+
+  // The bodies frame() steps, each with its x offset from the host's center in CSS px; a wave on any other body would never move
+  waveTargets (): Array<{ body: DropletBody; cx: number }> {
+    return this.body ? [{ body: this.body, cx: 0 }] : [];
+  }
+
+  stepsBody (): boolean {
+    return this.waveTargets().some((target) => target.body === this.body);
   }
 
   moveAt (clientX: number, clientY: number): void {
@@ -2353,7 +2505,19 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return;
     }
 
-    this.body.centerPulse(strength);
+    const body = this.body;
+    const poke = isLegacy(this) || !this.stepsBody() ? 0 : body.config.pokeWave;
+
+    body.centerPulse(strength);
+
+    // A wave from the center reaches the two rim points nearest it first, so it starts there at half strength each
+    if (poke > 0) {
+      const across = body.width >= body.height ? Math.PI / 2 : 0;
+
+      body.wave(across, poke * strength / 2.24);
+      body.wave(across - Math.PI, poke * strength / 2.24);
+    }
+
     this.requestFrame();
   }
 

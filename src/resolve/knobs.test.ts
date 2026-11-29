@@ -23,6 +23,40 @@ describe('feel knobs', () => {
     expect(config).toEqual(DEFAULT_CONFIG);
   });
 
+  test('drive the liquid wave and resting ripple, with intensity 0 stilling the ripple', () => {
+    const liquid = resolveConfig({ feel: 'liquid' }).config;
+
+    expect(liquid.waveSpeed).toBeCloseTo(4457, -1);
+    expect(liquid.waveDecay).toBeCloseTo(0.63, 2);
+    expect(liquid.idleSpin).toBeCloseTo(0.566, 2);
+    expect(liquid.pokeWave).toBe(1);
+    expect(liquid.idleRipple).toBeGreaterThan(0);
+
+    for (const feel of ['gel', 'solid', 'goo']) {
+      const { config } = resolveConfig({ feel });
+      expect([config.pokeWave, config.idleRipple], feel).toEqual([0, 0]);
+    }
+
+    const plasma = resolveConfig({ feel: 'plasma' }).config;
+    const gas    = resolveConfig({ feel: 'gas' }).config;
+    expect(plasma.idleSpin).toBeGreaterThan(liquid.idleSpin);
+    expect(plasma.waveDecay).toBeGreaterThan(liquid.waveDecay);
+    expect(gas.idleSpin).toBeLessThan(liquid.idleSpin);
+    expect(gas.waveDecay).toBeLessThan(liquid.waveDecay);
+
+    expect(resolveConfig({ feel: 'liquid', knobs: { intensity: 0 } }).config.idleRipple).toBe(0);
+    expect(resolveConfig({ feel: 'liquid', knobs: { intensity: 0.25 } }).config.idleRipple).toBeLessThan(liquid.idleRipple);
+
+    const decay = (bounce: number): number => resolveConfig({ feel: 'liquid', knobs: { bounce } }).config.waveDecay;
+    expect(decay(0)).toBeLessThan(decay(0.5));
+    expect(decay(0.5)).toBeLessThan(decay(1));
+
+    const thick = resolveConfig({ feel: 'liquid', knobs: { viscosity: 1 } }).config;
+    expect(thick.waveSpeed).toBeLessThan(liquid.waveSpeed);
+    expect(thick.waveDecay).toBeLessThan(liquid.waveDecay);
+    expect(resolveConfig({ feel: 'liquid', knobs: { spread: 1 } }).config.waveWidth).toBeGreaterThan(liquid.waveWidth);
+  });
+
   test('keep the damping ratio when viscosity changes the stiffness', () => {
     const thick = { ...DEFAULT_CONFIG };
     const thin  = { ...DEFAULT_CONFIG };
@@ -131,7 +165,7 @@ describe('knobs in the resolver', () => {
 
 });
 
-// Every knob pair at both extremes, at 60 and 30 Hz, stays finite without recoverIfUnstable and settles
+// Every knob pair at both extremes, at 240, 60, and 30 Hz, stays finite through a press and a rim wave and settles
 describe('knob stability sweep', () => {
 
   const pairs: Array<[Knob, Knob]> = [];
@@ -142,7 +176,7 @@ describe('knob stability sweep', () => {
 
   test.each(pairs)('%s × %s', (a, b) => {
     for (const [va, vb] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) {
-      for (const dt of [1 / 60, 1 / 30]) {
+      for (const dt of [1 / 240, 1 / 60, 1 / 30]) {
         const knobs: Knobs   = { [a]: va, [b]: vb };
         const { config }     = resolveConfig({ knobs });
         const body           = new DropletBody({ width: 200, height: 60, radius: 30, config: { ...config } });
@@ -151,7 +185,8 @@ describe('knob stability sweep', () => {
         let rescued = false;
 
         body.recoverIfUnstable = () => {
-          rescued ||= body.membrane.some((p) => !Number.isFinite(p.d) || !Number.isFinite(p.v) || Math.abs(p.d) > 500);
+          rescued ||= body.membrane.some((p) => !Number.isFinite(p.d) || !Number.isFinite(p.v) || Math.abs(p.d) > 500)
+            || (body.waveD?.some((w) => !Number.isFinite(w) || Math.abs(w) > 500) ?? false);
           recover();
         };
 
@@ -161,6 +196,7 @@ describe('knob stability sweep', () => {
 
         body.release();
         body.centerPop(1.2);
+        body.wave(-Math.PI / 2, 1.5);
 
         let rested = false;
 

@@ -169,3 +169,91 @@ test('resize keeps the 0-6 safety bound after config is mutated directly', () =>
   expect(mutated.config.normalBlendPasses).toBe(6);
   expect(normalsOf(mutated)).toEqual(normalsOf(bounded));
 });
+
+const ringSeries = (body: DropletBody, at: number[], seconds: number, dt = 1 / 240): number[][] => {
+  const series = at.map(() => [] as number[]);
+  for (let t = 0; t < seconds; t += dt) {
+    body.update(dt);
+    at.forEach((index, k) => series[k]!.push(body.waveAt(index)));
+  }
+  return series;
+};
+
+const peakTimes = (series: number[], floor: number, dt = 1 / 240): number[] =>
+  series.flatMap((v, i) => (i > 0 && v > floor && v >= series[i - 1]! && v > (series[i + 1] ?? -Infinity) ? [i * dt] : []));
+
+test('a rim wave crosses big and small bodies at the same px/s, meets opposite, and rebounds home', () => {
+  const config = { waveSpeed: 3000, waveDecay: 0.6 };
+  const speeds = [[420, 200], [1360, 800]].map(([width, height]) => {
+    const body = new DropletBody({ width: width!, height: height!, radius: 22, config });
+    const n = body.membrane.length;
+    const origin = body.nearestMembraneIndex(0, -height! / 2);
+
+    body.wave(-Math.PI / 2, 1);
+    const [home, opposite] = ringSeries(body, [origin, (origin + n / 2) % n], 1.6 * body.rimLength / 3000);
+    const meet = peakTimes(opposite!, 0.5)[0]!;
+    const back = peakTimes(home!, 0.5).find((t) => t > meet)!;
+
+    expect(back).toBeCloseTo(2 * meet, 1);
+    expect(Math.max(...home!.slice(Math.round(meet * 240)))).toBeLessThan(Math.max(...home!));
+
+    return body.rimLength / 2 / meet;
+  });
+
+  expect(speeds[0]! / speeds[1]!).toBeGreaterThan(0.9);
+  expect(speeds[0]! / speeds[1]!).toBeLessThan(1.1);
+  for (const speed of speeds) expect(Math.abs(speed / 3000 - 1)).toBeLessThan(0.12);
+});
+
+test('bounce sets how many times a wave rebounds, and every wave lets the body sleep at its rest outline', () => {
+  const rebounds = [0.1, 0.5, 0.9].map((bounce) => {
+    const config = { ...DEFAULT_CONFIG };
+    applyKnobs(config, { bounce });
+    const body = new DropletBody({ width: 900, height: 500, radius: 22, config });
+    const origin = body.nearestMembraneIndex(0, -250);
+
+    body.wave(-Math.PI / 2, 1);
+    const [home] = ringSeries(body, [origin], 12);
+    const first = Math.max(...home!);
+
+    expect(body.waveActive).toBe(false);
+    expect(body.isResting()).toBe(true);
+    expect(body.getSurfacePoints().every((p, i) => Math.hypot(p.x - body.membrane[i]!.x, p.y - body.membrane[i]!.y) < 0.2)).toBe(true);
+
+    return peakTimes(home!, first * 0.1).length;
+  });
+
+  expect(rebounds[0]).toBeLessThan(rebounds[1]!);
+  expect(rebounds[1]).toBeLessThan(rebounds[2]!);
+  expect(rebounds[2]).toBeGreaterThanOrEqual(3);
+});
+
+test('a burst of waves stays under the bulge limit, a resize drops the wave, and the resting ripple needs a gain', () => {
+  const body = new DropletBody({ width: 600, height: 300, config: { idleRipple: 0.2 } });
+
+  for (let i = 0; i < 12; i++) {
+    body.wave(i, 3);
+    body.update(1 / 60);
+  }
+  let peak = 0;
+  for (let i = 0; i < 60; i++) {
+    body.update(1 / 60);
+    for (let k = 0; k < body.membrane.length; k++) peak = Math.max(peak, Math.abs(body.waveAt(k)));
+  }
+  expect(peak).toBeLessThan(body.config.maxBulge * 1.05);
+
+  body.resize(640, 300);
+  expect(body.waveActive).toBe(false);
+  expect(body.waveD).toBeNull();
+
+  const still = new DropletBody({ width: 600, height: 300, config: { idleRipple: 0 } });
+  const rippling = new DropletBody({ width: 600, height: 300, config: { idleRipple: 0.2 } });
+  for (let i = 0; i < 120; i++) {
+    for (const b of [still, rippling]) {
+      b.idle(1 / 60);
+      b.update(1 / 60);
+    }
+  }
+  expect(still.isResting()).toBe(true);
+  expect(rippling.isResting()).toBe(false);
+});

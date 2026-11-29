@@ -11,6 +11,7 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import tooltipStyles         from './tooltip.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 // ms; bridges the trigger-to-bubble gap for a pointer (WCAG 2.2 SC 1.4.13)
 const HOVER_CLOSE_DELAY = 200;
@@ -116,7 +117,7 @@ export class DropletTooltip extends HTMLElementBase {
     this.attachShadow({ mode: 'open' });
 
     this.shadowRoot!.innerHTML = `
-      <style>${tooltipStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${tooltipStyles}</style>
 
       <slot></slot>
 

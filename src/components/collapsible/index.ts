@@ -19,6 +19,7 @@ import { writeNamedAxis }               from '../../element/configure.js';
 import { writeQuality }                 from '../../element/configure.js';
 
 import collapsibleStyles     from './collapsible.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
 
@@ -159,7 +160,7 @@ export class DropletCollapsible extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${collapsibleStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${collapsibleStyles}</style>
 
       <button class="head" part="header" id="${id}-header" aria-expanded="${this.hasAttribute('open')}" aria-controls="${id}-panel">
         <span class="label"><slot name="header">Details</slot></span>

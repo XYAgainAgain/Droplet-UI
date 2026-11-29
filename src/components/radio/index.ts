@@ -49,6 +49,7 @@ import radioStyles          from './radio.css?inline';
  * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
+ * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
  *
  * @fires change - When selection changes through user interaction.
  *
@@ -141,6 +142,11 @@ export class DropletRadio extends FormControl(DropletElement) {
 
     this.scaleVelocity += v;
     this.requestFrame();
+  }
+
+  // Paints this.body without stepping it, so a wave would never move
+  override waveTargets (): [] {
+    return [];
   }
 
   override frame (dt: number): boolean {

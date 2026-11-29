@@ -75,6 +75,13 @@ export class DropletTheme extends HTMLElementBase {
 
     this.schemeQuery    = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
     this.onSchemeChange = () => this.sync();
+
+    // Mirrors droplet-scope in relink.ts: the token relink skips this host, since a document rule beats :host tokens
+    try {
+      this.attachInternals().states.add('droplet-scope');
+    } catch {
+      // No custom states
+    }
   }
 
   connectedCallback (): void {

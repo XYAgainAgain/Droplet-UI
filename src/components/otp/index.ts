@@ -13,6 +13,7 @@ import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import otpStyles                from './otp.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A one-time-code input with one box per digit.
@@ -128,7 +129,7 @@ export class DropletOtp extends HTMLElementBase {
     }
 
     this.shadowRoot!.innerHTML = `
-      <style>${otpStyles}${variantColors({ color: '--droplet-otp-accent', ring: '--droplet-ring' })}</style>
+      <style>${hostRelink(this.ownerDocument)}${otpStyles}${variantColors({ color: '--droplet-otp-accent', ring: '--droplet-ring' })}</style>
 
       <div class="row" role="group" aria-label="One-time code"></div>
     `;

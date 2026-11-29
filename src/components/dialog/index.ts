@@ -20,6 +20,7 @@ import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import dialogStyles             from './dialog.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A modal dialog with scroll lock, focus trapping, and a spring-in entrance.
@@ -81,7 +82,7 @@ export class DropletDialog extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${dialogStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${dialogStyles}</style>
 
       <div class="backdrop" part="backdrop"></div>
 

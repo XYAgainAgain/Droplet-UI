@@ -68,6 +68,7 @@ export const THUMB_CONFIG: Partial<DropletConfig> = {
  * @attr {number} max - Maximum value (defaults to 100).
  * @attr {number} step - Step increment (defaults to 1).
  * @attr {string} label - Accessible name for the control.
+ * @attr {string} aria-valuetext - Spoken in place of the number; forwarded to the inner input, so update it as the value changes.
  * @attr {string} name - Form field name submitted with the value.
  * @attr {boolean} disabled - Disable the control and remove it from the tab order.
  * @attr {"small"|"medium"|"large"} size - Control size.
@@ -85,6 +86,7 @@ export const THUMB_CONFIG: Partial<DropletConfig> = {
  * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
+ * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
  *
  * @fires input - Continuously as the value changes (drag/arrow keys).
  * @fires change - When the value is committed.
@@ -136,8 +138,11 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   trackW = 0;
   trackH = 0;
 
+  // What the slider last wrote, so clearing the host never strips text authored on the input
+  forwardedValueText: string | null = null;
+
   static get observedAttributes (): string[] {
-    return ['value', 'min', 'max', 'step', 'label', 'disabled', 'size', 'origin', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
+    return ['value', 'min', 'max', 'step', 'label', 'disabled', 'size', 'origin', 'aria-valuetext', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
   }
 
   constructor () {
@@ -382,6 +387,35 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     this.input.setAttribute('aria-valuemax', String(max));
     this.input.setAttribute('aria-valuenow', this.input.value);
     this.input.setAttribute('aria-disabled', String(disabled));
+    this.syncValueText();
+  }
+
+  syncValueText (): void {
+    const text  = this.getAttribute('aria-valuetext');
+    const inner = this.input.getAttribute('aria-valuetext');
+
+    if (inner !== this.forwardedValueText) {
+      this.forwardedValueText = null;
+    }
+
+    if (text === null) {
+      if (this.forwardedValueText !== null) {
+        this.input.removeAttribute('aria-valuetext');
+        this.forwardedValueText = null;
+      }
+    } else if (inner !== text) {
+      this.input.setAttribute('aria-valuetext', text);
+      this.forwardedValueText = text;
+    }
+  }
+
+  // Forwarded here, not through FORWARDED_ARIA, which every control shares
+  override refreshAria (): void {
+    super.refreshAria();
+
+    if (this.input) {
+      this.syncValueText();
+    }
   }
 
   setFromClientX (clientX: number): void {
@@ -489,6 +523,11 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     this.thumbBody?.release();
     this.requestFrame();
     emit(this, 'change');
+  }
+
+  // The track body is shape only; the thumb is what moves
+  override waveTargets (): Array<{ body: DropletBody; cx: number }> {
+    return this.thumbBody ? [{ body: this.thumbBody, cx: this.thumbX }] : [];
   }
 
   override frame (dt: number): boolean {

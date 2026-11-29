@@ -76,6 +76,30 @@ export interface DropletBodyOptions {
 // Just above the tuned 60 Hz delta: a 60 fps frame takes one step, slower frames subdivide back to it.
 const MAX_STEP = 1 / 58;
 
+// px between rim-wave samples, a ring apart from the membrane's, so a small body needs few steps
+const WAVE_SPACING = 6;
+// Courant number for its explicit step; at or under 1 a front never outruns one sample a step
+const WAVE_CFL = 0.8;
+// Per physics step; where it binds, the speed clamps
+const MAX_WAVE_STEPS = 32;
+// s; a launch ramps in over at most this long, or a front's transit time over its width when shorter
+const WAVE_LAUNCH = 0.05;
+// px of launch per unit of strength and insideLocalBulgeImpulse, at full size-aware reach
+const WAVE_GAIN = 0.09;
+// px; a wave whose peak drops under it ends, so the body can sleep
+const WAVE_REST = 0.15;
+
+// The eel pond moon's resting ripple (XYAgain.dev): s per tick, breathing depth and rate, slosh per ripple unit
+const IDLE_TICK = 0.09;
+const IDLE_MOD = 0.5;
+const IDLE_BREATH = 0.9;
+const IDLE_SLOSH = 0.0412;
+// Hz
+const IDLE_SLOSH_RATE = 0.23;
+
+// Golden-ratio steps, so controls built together don't ripple in lockstep
+let idleSeed = 0;
+
 function smoothstep (edge0: number, edge1: number, value: number): number {
   const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
 
@@ -250,6 +274,19 @@ function softenNormals (points: MembranePoint[], passes: number): void {
   }
 }
 
+function ringLength (points: readonly Point[]): number {
+  let length = 0;
+
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]!;
+    const b = points[wrap(i + 1, points.length)]!;
+
+    length += Math.hypot(b.x - a.x, b.y - a.y);
+  }
+
+  return length;
+}
+
 function polygonArea (points: readonly Point[]): number {
   let area = 0;
 
@@ -312,6 +349,20 @@ export class DropletBody {
   softLimits = true;
   // update() returns at once, so a same-frame repaint paints the shape the last step left
   frozen = false;
+  // Counts update() calls that stepped, so a caller can tell whether a frame integrated this body
+  stepCount = 0;
+
+  // The rim wave's ring, null until the first wave(); outward px and px/s, apart from the membrane
+  waveD: Float64Array | null = null;
+  waveV: Float64Array | null = null;
+  waveActive = false;
+  // Launch shapes ramping in, each with its ramp and the s of it left
+  waveLaunches: Array<{ shape: Float64Array; ramp: number; left: number }> = [];
+  rimLength = 0;
+
+  idleClock = 0;
+  idleNext = 0;
+  idlePhase = 0;
 
   constructor ({ width, height, radius, config }: DropletBodyOptions) {
     this.width  = width;
@@ -360,10 +411,15 @@ export class DropletBody {
       pointerLocalY:         0,
     };
 
-    this.baseArea = polygonArea(this.getSurfacePoints());
+    this.baseArea  = polygonArea(this.getSurfacePoints());
+    this.rimLength = ringLength(this.membrane);
+
+    idleSeed += 1;
+    this.idlePhase = (idleSeed * 0.6180339887) % 1;
+    this.idleClock = this.idlePhase * 7;
   }
 
-  // Membrane motion is lost in the rebuild; the whole-body springs carry on
+  // Membrane and wave motion are lost in the rebuild; the whole-body springs carry on
   resize (width: number, height: number, radius?: number): void {
     this.width  = width;
     this.height = height;
@@ -374,7 +430,208 @@ export class DropletBody {
 
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
     // The rest outline: getSurfacePoints() mid-press would bake the held bulge into the pressure target
-    this.baseArea = polygonArea(this.membrane);
+    this.baseArea  = polygonArea(this.membrane);
+    this.rimLength = ringLength(this.membrane);
+    this.stopWave();
+  }
+
+  // sqrt of reach over its cap, so the resting ripple eases off on small bodies
+  get motionScale (): number {
+    return Math.sqrt(this.reach / 6);
+  }
+
+  /** Two fronts run both ways from `at` (radians from the center, 0 at the right and clockwise, or a shape-centered point), meet opposite, and rebound home. */
+  wave (at: number | Point, strength = 1): void {
+    const c = this.config;
+
+    if (!(strength > 0) || !Number.isFinite(c.waveSpeed) || c.waveSpeed <= 0 || this.rimLength <= 0) {
+      return;
+    }
+
+    const n      = Math.max(24, Math.min(this.membrane.length, Math.round(this.rimLength / WAVE_SPACING)));
+    const origin = (typeof at === 'number' ? this.angleIndex(at) : this.nearestMembraneIndex(at.x, at.y)) / this.membrane.length * n;
+
+    if (this.waveD?.length !== n) {
+      this.waveD = new Float64Array(n);
+      this.waveV = new Float64Array(n);
+      this.waveLaunches = [];
+    }
+
+    // A launch splits into two half-height fronts, so twice the bulge headroom keeps a burst of pokes under the limit
+    let peak = 0;
+    for (const value of this.waveD) peak = Math.max(peak, Math.abs(value));
+    for (const launch of this.waveLaunches) peak += launch.left / launch.ramp * launch.shape.reduce((a, b) => Math.max(a, b), 0) / 2;
+
+    // Linear in reach, unlike the resting ripple: a front crossing a small body in a frame or two jolts
+    const amplitude = Math.min(strength * c.insideLocalBulgeImpulse * WAVE_GAIN * this.reach / 6, Math.max(0, 2 * (c.maxBulge - peak)));
+
+    if (!(amplitude > 0)) {
+      return;
+    }
+
+    const spacing = this.rimLength / n;
+    const sigma   = c.waveWidth * this.reach;
+    const width   = Math.max(1, sigma / spacing);
+    const shape   = new Float64Array(n);
+    let   mean    = 0;
+
+    for (let i = 0; i < n; i++) {
+      const distance = Math.min(Math.abs(i - origin), n - Math.abs(i - origin));
+      shape[i] = amplitude * gaussian(distance, width);
+      mean += shape[i]!;
+    }
+
+    // Zero mean: velocity damping can't remove the ring's mean, so any left over stays as inflation
+    mean /= n;
+    for (let i = 0; i < n; i++) shape[i]! -= mean;
+
+    const ramp = clamp(sigma / c.waveSpeed, 1e-3, WAVE_LAUNCH);
+
+    this.waveLaunches.push({ shape, ramp, left: ramp });
+    this.waveActive = true;
+  }
+
+  stopWave (): void {
+    this.waveD        = null;
+    this.waveV        = null;
+    this.waveLaunches = [];
+    this.waveActive   = false;
+  }
+
+  // The sample whose bearing from the center is nearest the angle, so a diagonal lands on the corner it points at
+  angleIndex (angle: number): number {
+    let nearest = 0;
+    let best    = Infinity;
+
+    for (let i = 0; i < this.membrane.length; i++) {
+      const p       = this.membrane[i]!;
+      const bearing = Math.atan2(p.y, p.x) - angle;
+      const delta   = Math.abs(Math.atan2(Math.sin(bearing), Math.cos(bearing)));
+
+      if (delta < best) {
+        best    = delta;
+        nearest = i;
+      }
+    }
+
+    return nearest;
+  }
+
+  // px at a membrane sample, linear between the wave ring's samples
+  waveAt (index: number): number {
+    const w = this.waveD;
+
+    if (!w) {
+      return 0;
+    }
+
+    const n = w.length;
+    const f = index / this.membrane.length * n;
+    const i = Math.floor(f);
+    const t = f - i;
+
+    return w[i % n]! * (1 - t) + w[(i + 1) % n]! * t;
+  }
+
+  updateWave (h: number): void {
+    const w = this.waveD;
+    const v = this.waveV;
+
+    if (!w || !v) {
+      return;
+    }
+
+    // A speed of 0 has no fronts to carry, and its undamped field would drift forever
+    if (!Number.isFinite(this.config.waveSpeed) || this.config.waveSpeed <= 0) {
+      this.stopWave();
+      return;
+    }
+
+    const c       = this.config;
+    const n       = w.length;
+    const spacing = this.rimLength / n;
+    const steps   = clamp(Math.ceil(c.waveSpeed * h / (WAVE_CFL * spacing)), 1, MAX_WAVE_STEPS);
+    const dt      = h / steps;
+    const speed   = Math.min(c.waveSpeed, WAVE_CFL * spacing / dt);
+    const k       = (speed / spacing) ** 2;
+    // Amplitude kept per half lap, so bounce reads as a rebound count on any size
+    const gamma   = -Math.log(clamp(c.waveDecay, 1e-3, 0.999)) * 2 * speed / this.rimLength;
+    const damp    = 1 / (1 + 2 * gamma * dt);
+
+    for (let step = 0; step < steps; step++) {
+      for (const launch of this.waveLaunches) {
+        const share = Math.max(0, Math.min(dt, launch.left)) / launch.ramp;
+
+        launch.left -= dt;
+        for (let i = 0; i < n; i++) w[i]! += launch.shape[i]! * share;
+      }
+
+      let previous = w[n - 1]!;
+      let current  = w[0]!;
+
+      for (let i = 0; i < n; i++) {
+        const next = w[(i + 1) % n]!;
+
+        v[i] = (v[i]! + k * (previous + next - 2 * current) * dt) * damp;
+        previous = current;
+        current  = next;
+      }
+
+      for (let i = 0; i < n; i++) w[i]! += v[i]! * dt;
+    }
+
+    this.waveLaunches = this.waveLaunches.filter((launch) => launch.left > 1e-9);
+
+    if (this.waveLaunches.length) {
+      return;
+    }
+
+    let peak  = 0;
+    let swing = 0;
+
+    for (let i = 0; i < n; i++) {
+      peak  = Math.max(peak, Math.abs(w[i]!));
+      swing = Math.max(swing, Math.abs(v[i]!));
+    }
+
+    if (peak < WAVE_REST && swing < WAVE_REST * 60) {
+      this.stopWave();
+    }
+  }
+
+  /** Advances the resting ripple by `dt` s; `gain` multiplies `config.idleRipple`, and 0 does nothing. */
+  idle (dt: number, gain = 1): void {
+    const c      = this.config;
+    const amount = c.idleRipple * gain;
+
+    // A frozen body integrates nothing, so impulses would bank up and land as one jolt
+    if (!(amount > 0) || !(dt > 0) || this.frozen) {
+      return;
+    }
+
+    this.idleClock += dt;
+
+    if (this.idleClock < this.idleNext) {
+      return;
+    }
+
+    this.idleNext = this.idleClock + IDLE_TICK;
+
+    const t     = this.idleClock;
+    const n     = this.membrane.length;
+    const scale = amount * this.motionScale;
+    const pulse = scale * (1 - IDLE_MOD / 2 + (IDLE_MOD / 2) * Math.sin(t * IDLE_BREATH));
+    const unit  = c.insideLocalBulgeImpulse * 0.5;
+
+    this.idlePhase = (this.idlePhase + c.idleSpin * IDLE_TICK) % 1;
+
+    const index = Math.floor(this.idlePhase * n) % n;
+
+    this.addMembraneImpulse(index, unit * pulse, c.rippleWidth * 1.6);
+    this.addMembraneImpulse((index + (n >> 1)) % n, unit * pulse * 0.7, c.rippleWidth * 1.6);
+
+    const angle = t * IDLE_SLOSH_RATE * Math.PI * 2;
+    this.stretchAlong(Math.cos(angle), Math.sin(angle), IDLE_SLOSH * scale);
   }
 
   get reach (): number {
@@ -514,6 +771,11 @@ export class DropletBody {
 
       totalD[i] = this.smoothedMembraneValue(i, 'd') + held.d;
       totalZ[i] = this.smoothedMembraneValue(i, 'z') + held.z;
+    }
+
+    // Skipped, not added as zeros, so a body that never waved stays bit-identical
+    if (this.waveActive && this.waveD) {
+      for (let i = 0; i < length; i++) totalD[i]! += this.waveAt(i);
     }
 
     for (let i = 0; i < length; i++) {
@@ -757,12 +1019,18 @@ export class DropletBody {
       return;
     }
 
+    this.stepCount += 1;
+
     const steps = Math.max(1, Math.ceil(dt / MAX_STEP));
     const h     = dt / steps;
 
     for (let i = 0; i < steps; i++) {
       this.updateGlobal(h);
       this.updateMembrane(h);
+
+      if (this.waveActive) {
+        this.updateWave(h);
+      }
     }
 
     this.recoverIfUnstable();
@@ -784,9 +1052,15 @@ export class DropletBody {
       }
     }
 
+    if (healthy && this.waveD && !this.waveD.every(Number.isFinite)) {
+      healthy = false;
+    }
+
     if (healthy) {
       return;
     }
+
+    this.stopWave();
 
     for (const p of this.membrane) {
       p.d  = 0;
@@ -807,7 +1081,7 @@ export class DropletBody {
   isResting (): boolean {
     const s = this.state;
 
-    if (s.pointerActive) {
+    if (s.pointerActive || this.waveActive) {
       return false;
     }
 

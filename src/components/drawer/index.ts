@@ -20,6 +20,7 @@ import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import drawerStyles             from './drawer.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 interface SlideFrames {
   off: string;
@@ -91,7 +92,7 @@ export class DropletDrawer extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${drawerStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${drawerStyles}</style>
 
       <div class="backdrop" part="backdrop"></div>
 

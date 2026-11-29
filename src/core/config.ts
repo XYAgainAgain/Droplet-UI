@@ -68,6 +68,15 @@ export const DEFAULT_CONFIG = {
   perspective:                 390,
 
   samples:                     240,
+
+  // Traveling rim wave: px/s, amplitude kept per half lap, and front width in px before size-aware reach
+  waveSpeed:                   3880,
+  waveDecay:                   0.372,
+  waveWidth:                   17,
+  // Feel opt-ins, off at 0: a press's wave strength and the resting ripple's gain; idleSpin is the ripple's rev/s
+  pokeWave:                    0,
+  idleRipple:                  0,
+  idleSpin:                    0.49,
 };
 
 export type DropletConfig = typeof DEFAULT_CONFIG;

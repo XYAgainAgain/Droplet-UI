@@ -7,6 +7,7 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import dividerStyles         from './divider.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A hairline separator, optionally labeled.
@@ -95,7 +96,7 @@ export class DropletDivider extends HTMLElementBase {
 
     // The content attribute beats slotted children, so it renders without a slot
     this.shadowRoot!.innerHTML = `
-      <style>${dividerStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${dividerStyles}</style>
 
       <div class="line"></div>
       <div class="labeled${vertical ? ' vertical' : ''}"><span class="label">${content === null ? '<slot></slot>' : escapeHTML(content)}</span></div>

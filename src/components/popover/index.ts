@@ -13,6 +13,7 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import popoverStyles         from './popover.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 function insideInert (el: Element): boolean {
   for (let node: Node | null = el; node; node = node.parentNode ?? (node as ShadowRoot).host ?? null) {
@@ -88,7 +89,7 @@ export class DropletPopover extends HTMLElementBase {
     this.attachShadow({ mode: 'open', delegatesFocus: true });
 
     this.shadowRoot!.innerHTML = `
-      <style>${popoverStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${popoverStyles}</style>
 
       <slot name="trigger"></slot>
 

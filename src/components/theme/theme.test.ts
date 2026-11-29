@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 
-import { mount, raf, settle } from '../../testing/index.js';
+import { mount, raf, roundColor, settle } from '../../testing/index.js';
 
 import { DARK_TOKENS, LIGHT_TOKENS } from '../../theme/index.js';
 import { resolve } from '../../theme/pick.js';
@@ -31,8 +31,8 @@ test('a custom accent publishes a resolved accent + readable on-color', async ()
   const accent = getComputedStyle(child).getPropertyValue('--droplet-color-background-accent').trim();
   const onAccent = getComputedStyle(child).getPropertyValue('--droplet-color-foreground-on-accent').trim();
 
-  expect(accent).toBe('#7C3AED');
-  expect(onAccent).toBe('#ffffff');
+  expect(accent).toBe('rgb(124, 58, 237)');
+  expect(onAccent).toBe('rgb(255, 255, 255)');
 
   const theme = host.querySelector('droplet-theme') as DropletTheme;
   let events = 0;
@@ -66,8 +66,8 @@ test('accent= and color= pick the same on-color for the same fill', async () => 
   const read = (name: string): string => getComputedStyle(child).getPropertyValue(`--droplet-color-${name}`).trim();
 
   theme.setAttribute('accent', 'var(--missing)');
-  expect(read('background-accent')).toBe(tokens['background-accent']);
-  expect(read('foreground-on-accent')).toBe(tokens['foreground-on-accent']);
+  expect(roundColor(read('background-accent'))).toBe(roundColor(tokens['background-accent']!));
+  expect(roundColor(read('foreground-on-accent'))).toBe(roundColor(tokens['foreground-on-accent']!));
 
   // A translucent white reads dark over the default light surface, light over a black override
   const veil = 'rgb(255 255 255 / 0.3)';
@@ -77,7 +77,7 @@ test('accent= and color= pick the same on-color for the same fill', async () => 
   button.setAttribute('color', veil);
   theme.style.setProperty('--droplet-color-background-surface', '#000');
 
-  await expect.poll(() => read('foreground-on-accent')).toBe('#ffffff');
+  await expect.poll(() => read('foreground-on-accent')).toBe('rgb(255, 255, 255)');
   await expect.poll(() => button.style.getPropertyValue('--droplet-pick-on')).toBe('#ffffff');
 
   theme.removeAttribute('accent');

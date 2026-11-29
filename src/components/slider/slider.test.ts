@@ -34,6 +34,39 @@ test('upgrades with a native range input', async () => {
   host.remove();
 });
 
+test('forwards aria-valuetext to the inner input and leaves text it never set', async () => {
+  const host = mount('<droplet-slider label="Time of Day" value="25" aria-valuetext="Sunrise"></droplet-slider>');
+  const el = host.querySelector('droplet-slider') as DropletSlider;
+
+  await settle(3);
+  const input = el.shadowRoot!.querySelector('input') as HTMLInputElement;
+
+  expect(input.getAttribute('aria-label')).toBe('Time of Day');
+  expect(input.getAttribute('aria-valuetext')).toBe('Sunrise');
+
+  el.setAttribute('aria-valuetext', 'Noon');
+  el.value = '50';
+  expect(input.getAttribute('aria-valuetext')).toBe('Noon');
+
+  el.removeAttribute('aria-valuetext');
+  expect(input.hasAttribute('aria-valuetext')).toBe(false);
+
+  input.setAttribute('aria-valuetext', 'Evening');
+  el.value = '80';
+  expect(input.getAttribute('aria-valuetext')).toBe('Evening');
+
+  el.setAttribute('aria-valuetext', 'Evening');
+  el.removeAttribute('aria-valuetext');
+  expect(input.getAttribute('aria-valuetext')).toBe('Evening');
+
+  el.setAttribute('aria-valuetext', 'Dusk');
+  input.setAttribute('aria-valuetext', 'Twilight');
+  el.removeAttribute('aria-valuetext');
+  expect(input.getAttribute('aria-valuetext')).toBe('Twilight');
+
+  host.remove();
+});
+
 test('arrow keys step the value and fire input', async () => {
   const host = mount('<droplet-slider value="40" min="0" max="100" step="5"></droplet-slider>');
   const el = host.querySelector('droplet-slider') as DropletSlider;

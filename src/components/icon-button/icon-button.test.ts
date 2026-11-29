@@ -210,3 +210,41 @@ test('reassigning name or disabled to its current value writes no attribute', as
   observer.disconnect();
   host.remove();
 });
+
+test('centers the icon on the button and the button on the canvas at every size, filled or empty', async () => {
+  const svg = '<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>';
+  const host = mount(`
+    <droplet-icon-button size="small" label="Small">${svg}</droplet-icon-button>
+    <droplet-icon-button size="medium" label="Medium">${svg}</droplet-icon-button>
+    <droplet-icon-button size="large" shape="circle">${svg}</droplet-icon-button>
+    <droplet-icon-button style="--droplet-icon-button-size: 30px" shape="circle" aria-label="Swatch">${svg}</droplet-icon-button>
+    <droplet-icon-button size="small" shape="circle" label="Empty"></droplet-icon-button>
+    <droplet-icon-button style="--droplet-icon-button-size: 30px" shape="circle"></droplet-icon-button>`);
+
+  await settle(3);
+
+  const center = (el: Element): [number, number] => {
+    const rect = el.getBoundingClientRect();
+
+    return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+  };
+
+  for (const el of host.querySelectorAll<DropletIconButton>('droplet-icon-button')) {
+    const [cx, cy] = center(el.shadowRoot!.querySelector('canvas')!);
+    const [bx, by] = center(inner(el));
+
+    expect(Math.abs(bx - cx)).toBeLessThan(0.5);
+    expect(Math.abs(by - cy)).toBeLessThan(0.5);
+
+    const icon = el.querySelector('svg');
+
+    if (icon) {
+      const [ix, iy] = center(icon);
+
+      expect(Math.abs(ix - bx)).toBeLessThan(0.5);
+      expect(Math.abs(iy - by)).toBeLessThan(0.5);
+    }
+  }
+
+  host.remove();
+});

@@ -21,6 +21,7 @@ import { writeNamedAxis }               from '../../element/configure.js';
 import { writeQuality }                 from '../../element/configure.js';
 
 import toastStyles           from './toast.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'danger';
 
@@ -83,7 +84,7 @@ export class DropletToaster extends HTMLElementBase {
     this.attachShadow({ mode: 'open' });
 
     this.shadowRoot!.innerHTML = `
-      <style>${toastStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${toastStyles}</style>
 
       <div class="rail" aria-live="polite"></div>
     `;

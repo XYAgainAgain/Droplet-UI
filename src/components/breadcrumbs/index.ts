@@ -7,6 +7,7 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import breadcrumbsStyles     from './breadcrumbs.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A breadcrumb trail built from light-DOM `<a>` or `<span>` children.
@@ -68,7 +69,7 @@ export class DropletBreadcrumbs extends HTMLElementBase {
     }));
 
     this.shadowRoot!.innerHTML = `
-      <style>${breadcrumbsStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${breadcrumbsStyles}</style>
 
       <nav aria-label="Breadcrumb"><ol>${items
         .map((item, i) => {

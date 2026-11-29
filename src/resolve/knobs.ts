@@ -29,7 +29,7 @@ const SPRINGS: ReadonlyArray<readonly [spring: Key, damping: Key]> = [
 ];
 
 const SPREAD: readonly Key[] = ['waveCoupling'];
-const SPREAD_WIDTHS: readonly Key[] = ['rippleWidth', 'insidePointInfluenceWidth', 'insidePointHaloWidth'];
+const SPREAD_WIDTHS: readonly Key[] = ['rippleWidth', 'insidePointInfluenceWidth', 'insidePointHaloWidth', 'waveWidth'];
 
 const DEPTH: readonly Key[] = [
   'axisDepth', 'depthImpulse', 'depthBulgeImpulse', 'maxDepthIn', 'maxDepthOut', 'holdPressAmount',
@@ -44,6 +44,10 @@ const MAX_RATIO = 1.6;
 const MAX_SPRING = 420;
 const MIN_SPRING = 12;
 const MAX_COUPLING = 420;
+
+// Rim-wave amplitude kept per half lap: at the floor a front still crosses once, at the ceiling it rings for several laps
+const MIN_DECAY = 0.05;
+const MAX_DECAY = 0.8;
 
 // 0.5 → ×1, 0 → ÷range, 1 → ×range, on a log scale so the middle of the dial feels even
 const gain = (value: number, range: number): number => range ** ((value - 0.5) * 2);
@@ -100,6 +104,25 @@ export function applyKnobs (config: DropletConfig, knobs: Knobs): Key[] {
       config[damping] = 2 * target * Math.sqrt(after);
       touched.push(spring, damping);
     }
+  }
+
+  // Thick slows the rim wave and the resting spin; the ripple's gain follows stiffness, since a softer membrane swings further
+  if (stiffness !== 1) {
+    scale(['waveSpeed', 'idleSpin'], Math.sqrt(stiffness));
+    scale(['idleRipple'], stiffness);
+  }
+
+  // Bounce, thinness, and spread each let a rim wave carry further
+  const carry = looseness * stiffness * gain(knobs.spread ?? 0.5, 1.4);
+
+  if (carry !== 1) {
+    config.waveDecay = Math.min(MAX_DECAY, Math.max(MIN_DECAY, config.waveDecay ** (1 / carry)));
+    touched.push('waveDecay');
+  }
+
+  // Below the middle the resting ripple fades to nothing at 0, on top of intensity's gain on the impulse it rides
+  if (intensity < 0.5) {
+    scale(['idleRipple'], intensity * 2);
   }
 
   return touched;

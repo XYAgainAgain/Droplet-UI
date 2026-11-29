@@ -104,25 +104,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -134,7 +134,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "variant",
@@ -244,6 +250,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions): void",
         "description": "Routes programmatic focus into the inner native button (host focus is also delegated automatically)."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "slots": [
@@ -373,25 +383,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -403,7 +413,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "label",
@@ -467,6 +483,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions): void",
         "description": "Routes programmatic focus into the inner native button (host focus is also delegated automatically)."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "slots": [
@@ -592,25 +612,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -622,7 +642,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "checked",
@@ -702,6 +728,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions): void",
         "description": "Moves focus to the hidden native input."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion. A no-op here: the box never steps its body."
       }
     ],
     "events": [
@@ -847,25 +877,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -877,7 +907,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -1005,6 +1041,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions)",
         "description": "Routes programmatic focus into the inner native input."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "parts": [
@@ -1413,25 +1453,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -1443,7 +1483,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "name",
@@ -1512,6 +1558,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions): void",
         "description": "Moves focus to the inner role=\"radio\" control."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion. A no-op here: the dot never steps its body."
       }
     ],
     "events": [
@@ -1751,25 +1801,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -1781,7 +1831,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "min",
@@ -1817,6 +1873,21 @@ export const COMPONENTS = [
         "name": "label",
         "type": "string",
         "description": "Accessible name prefix for the two knobs: with label=\"Price\" they announce as \"Price minimum\" and \"Price maximum\"; without it, \"Minimum\" and \"Maximum\"."
+      },
+      {
+        "name": "aria-valuetext",
+        "type": "string",
+        "description": "Text both knobs announce in place of their numbers. Without it (or a per-thumb attribute) each knob announces its number. Update it as the values change."
+      },
+      {
+        "name": "low-valuetext",
+        "type": "string",
+        "description": "Text the minimum knob announces in place of its number (\"$120\"); beats aria-valuetext. Update it on input. It names the knob, not the low attribute: when low is above high the bounds swap, so describe the sorted values."
+      },
+      {
+        "name": "high-valuetext",
+        "type": "string",
+        "description": "Text the maximum knob announces in place of its number; beats aria-valuetext. Update it on input. Like low-valuetext, it names the knob."
       },
       {
         "name": "disabled",
@@ -1875,6 +1946,10 @@ export const COMPONENTS = [
       {
         "signature": "focus (options?: FocusOptions)",
         "description": "Moves focus to the active knob (the one most recently focused or dragged; the high knob initially)."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion. The thumbs carry it: an angle sends one round each, a point picks the nearer thumb."
       }
     ],
     "slots": [],
@@ -2064,25 +2139,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -2094,7 +2169,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2140,6 +2221,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?)",
         "description": "Focuses the active segment."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "events": [
@@ -2266,25 +2351,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -2296,7 +2381,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2373,6 +2464,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions): void",
         "description": "Moves keyboard focus onto the inner trigger button (host focus is also delegated automatically)."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "slots": [
@@ -2550,25 +2645,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -2580,7 +2675,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2610,6 +2711,11 @@ export const COMPONENTS = [
         "name": "label",
         "type": "string",
         "description": "Accessible name, mapped to aria-label on the hidden native input. Provide this (or an external label) so the slider has a name."
+      },
+      {
+        "name": "aria-valuetext",
+        "type": "string",
+        "description": "Text announced in place of the number (\"Sunrise\", \"$40\"), forwarded to the hidden native input. Update it in an input listener so it tracks the value. Removing it clears only the text the slider forwarded, so the input reads its number again unless text was set on the input directly."
       },
       {
         "name": "disabled",
@@ -2679,6 +2785,10 @@ export const COMPONENTS = [
       {
         "signature": "focus (options?: FocusOptions)",
         "description": "Moves focus to the hidden native range input (the keyboard target)."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion. The thumb carries the wave."
       }
     ],
     "slots": [],
@@ -2809,25 +2919,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -2839,7 +2949,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "checked",
@@ -2908,6 +3024,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions): void",
         "description": "Moves focus to the hidden native input."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "events": [
@@ -3057,25 +3177,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -3087,7 +3207,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -3194,6 +3320,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?: FocusOptions)",
         "description": "Routes programmatic focus into the inner native textarea."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "parts": [
@@ -3329,25 +3459,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -3359,7 +3489,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "tone",
@@ -3388,6 +3524,10 @@ export const COMPONENTS = [
       {
         "signature": "dismiss()",
         "description": "Fires `dismiss`, fades out and removes the element."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "events": [
@@ -3506,25 +3646,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -3536,7 +3676,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "variant",
@@ -3583,7 +3729,12 @@ export const COMPONENTS = [
       }
     ],
     "properties": [],
-    "methods": [],
+    "methods": [
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
+      }
+    ],
     "events": [],
     "slots": [
       {
@@ -3662,25 +3813,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -3692,7 +3843,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -3750,7 +3907,12 @@ export const COMPONENTS = [
         "description": "Get or set the busy-without-a-value state."
       }
     ],
-    "methods": [],
+    "methods": [
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
+      }
+    ],
     "events": [],
     "slots": [],
     "parts": [
@@ -3810,25 +3972,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -3840,7 +4002,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "shape",
@@ -3850,7 +4018,12 @@ export const COMPONENTS = [
       }
     ],
     "properties": [],
-    "methods": [],
+    "methods": [
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
+      }
+    ],
     "events": [],
     "slots": [],
     "parts": [
@@ -3905,25 +4078,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -3935,7 +4108,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "type",
@@ -3973,7 +4152,12 @@ export const COMPONENTS = [
       }
     ],
     "properties": [],
-    "methods": [],
+    "methods": [
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion. A no-op with type=\"dots\", which renders as SVG."
+      }
+    ],
     "events": [],
     "slots": [],
     "parts": [
@@ -4151,25 +4335,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -4181,7 +4365,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "squish",
@@ -4200,6 +4390,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?)",
         "description": "Focuses the card surface (squish mode)."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "events": [
@@ -4301,25 +4495,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -4331,7 +4525,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "selectable",
@@ -4393,6 +4593,10 @@ export const COMPONENTS = [
       {
         "signature": "focus(options?)",
         "description": "Focuses the chip's main (or remove) button."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
       }
     ],
     "events": [
@@ -4673,25 +4877,25 @@ export const COMPONENTS = [
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far a dent travels around the edge. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
       },
       {
         "name": "depth",
@@ -4703,7 +4907,13 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "key",
@@ -4728,7 +4938,12 @@ export const COMPONENTS = [
       }
     ],
     "properties": [],
-    "methods": [],
+    "methods": [
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
+      }
+    ],
     "events": [
       {
         "name": "click",

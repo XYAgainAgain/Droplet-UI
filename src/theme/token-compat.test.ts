@@ -2,10 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import '../testing/define-all.js';
 import type { DropletButton } from '../components/button/index.js';
-import { mount, raf, settle } from '../testing/index.js';
+import { mount, raf, roundColor, settle } from '../testing/index.js';
 import { prefersReducedMotion } from '../utilities/index.js';
 
-import { DARK_TOKENS, ensureThemeTokens, getThemeMode, notifyThemeChange, onThemeChange, setThemeMode, VARIANT_CSS } from './index.js';
+import { DARK_TOKENS, LIGHT_TOKENS, ensureThemeTokens, getThemeMode, notifyThemeChange, onThemeChange, setThemeMode, VARIANT_CSS } from './index.js';
 import { readToken } from './token-read.js';
 
 function pageStyle (css: string): () => void {
@@ -99,7 +99,7 @@ describe('legacy token compatibility', () => {
     try {
       const read = (id: string, name: string): string => readToken(getComputedStyle(host.querySelector(`#${id}`)!), name);
       expect(read('outside', 'color-background-default')).toBe('rgb(9, 9, 9)');
-      expect(read('inside', 'color-background-default')).toBe(DARK_TOKENS['background-default']);
+      expect(roundColor(read('inside', 'color-background-default'))).toBe(roundColor(DARK_TOKENS['background-default']!));
       expect(el.resolveColor(read('accent', 'color-background-accent'))).toBe(el.resolveColor('var(--droplet-color-background-rose)'));
     } finally {
       remove();
@@ -150,6 +150,130 @@ describe('legacy token compatibility', () => {
   });
 });
 
+describe('theme tokens below the root', () => {
+  const probe = '<span class="probe" style="color: var(--jelly-color-background-accent); background-color: var(--droplet-color-background-accent)"></span>';
+
+  // The component's fill, then a consumer reading the legacy name, then one reading the canonical name
+  function reads (scope: Element): string[] {
+    const el = scope.querySelector('droplet-button') as DropletButton;
+    const style = getComputedStyle(scope.querySelector('.probe')!);
+    return [tokenColor(el, el, 'fill'), el.resolveColor(style.color), el.resolveColor(style.backgroundColor)];
+  }
+
+  const rgb = (value: string): string => (document.querySelector('droplet-button') as DropletButton).resolveColor(value);
+
+  it('carries a container override under either name to components and to readers of both names', async () => {
+    const remove = pageStyle(`
+      .canonical-panel { --droplet-color-background-accent: rgb(1, 2, 3) }
+      @layer app { .legacy-panel { --jelly-color-background-accent: rgb(4, 5, 6) } }
+    `);
+    const host = mount(`<div class="canonical-panel"><section><droplet-button>A</droplet-button>${probe}</section></div><div class="legacy-panel"><droplet-button>B</droplet-button>${probe}</div>`);
+
+    try {
+      await settle(2);
+      expect(reads(host.firstElementChild!)).toEqual(Array(3).fill(rgb('rgb(1, 2, 3)')));
+      expect(reads(host.lastElementChild!)).toEqual(Array(3).fill(rgb('rgb(4, 5, 6)')));
+    } finally {
+      remove();
+      host.remove();
+    }
+  });
+
+  it('lets the nearer of two depths win, whichever name each uses', async () => {
+    const host = mount(`
+      <div style="--droplet-color-background-accent: rgb(1, 2, 3)"><div style="--jelly-color-background-accent: rgb(4, 5, 6)"><droplet-button>A</droplet-button>${probe}</div></div>
+      <div style="--jelly-color-background-accent: rgb(1, 2, 3)"><div style="--droplet-color-background-accent: rgb(4, 5, 6)"><droplet-button>B</droplet-button>${probe}</div></div>
+      <div style="--jelly-color-background-accent: rgb(1, 2, 3)"><droplet-button style="--droplet-color-background-accent: rgb(4, 5, 6)">C</droplet-button>${probe}</div>
+    `);
+
+    try {
+      await settle(2);
+      for (const inner of host.querySelectorAll(':scope > div > div')) {
+        expect(reads(inner)).toEqual(Array(3).fill(rgb('rgb(4, 5, 6)')));
+      }
+      expect(reads(host.lastElementChild!)).toEqual([rgb('rgb(4, 5, 6)'), rgb('rgb(1, 2, 3)'), rgb('rgb(1, 2, 3)')]);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('relinks an inline override on a host inside another shadow root, and ring tokens on a scoped theme', async () => {
+    customElements.define('foreign-shell', class extends HTMLElement {
+      constructor () {
+        super();
+        this.attachShadow({ mode: 'open' }).innerHTML = '<div style="--jelly-color-background-accent: rgb(1, 2, 3)"><droplet-button style="--droplet-color-background-accent: rgb(4, 5, 6)">A</droplet-button><droplet-tooltip style="--droplet-color-background-accent: rgb(4, 5, 6)"></droplet-tooltip></div>';
+      }
+    });
+    const host = mount('<foreign-shell></foreign-shell><droplet-theme style="--droplet-ring-width: 7px"><droplet-button>B</droplet-button></droplet-theme>');
+    const shadow = host.firstElementChild!.shadowRoot!;
+    const button = shadow.querySelector('droplet-button') as DropletButton;
+
+    try {
+      await settle(2);
+      expect(tokenColor(button, button, 'fill')).toBe(rgb('rgb(4, 5, 6)'));
+      expect(button.resolveColor(readToken(getComputedStyle(shadow.querySelector('droplet-tooltip')!), 'color-background-accent'))).toBe(rgb('rgb(4, 5, 6)'));
+      expect(getComputedStyle(host.querySelector('droplet-theme droplet-button')!).getPropertyValue('--jelly-ring-width').trim()).toBe('7px');
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('overrides a page @property rule for a relinked name, and resolves initial to the registered value', async () => {
+    const remove = pageStyle('@property --droplet-color-background-mint { syntax: "*"; inherits: false; }');
+    const host = mount(`<div><p><i></i></p></div><div style="--droplet-color-background-accent: initial"><droplet-button>A</droplet-button><span class="probe" style="color: var(--droplet-color-background-accent, rgb(9, 9, 9)); background-color: var(--jelly-color-background-accent, rgb(9, 9, 9))"></span></div>`);
+
+    try {
+      await settle(2);
+      const mint = '--droplet-color-background-mint';
+      expect(getComputedStyle(host.querySelector('i')!).getPropertyValue(mint)).toBe(getComputedStyle(document.documentElement).getPropertyValue(mint));
+      expect(reads(host.lastElementChild!)).toEqual(Array(3).fill(rgb(LIGHT_TOKENS['background-accent']!)));
+    } finally {
+      remove();
+      host.remove();
+    }
+  });
+
+  it('keeps each value when one element sets both names, components taking the legacy one', async () => {
+    const host = mount(`<div style="--droplet-color-background-accent: rgb(1, 2, 3); --jelly-color-background-accent: rgb(4, 5, 6)"><droplet-button>A</droplet-button>${probe}</div>`);
+
+    try {
+      await settle(2);
+      expect(reads(host.firstElementChild!)).toEqual([rgb('rgb(4, 5, 6)'), rgb('rgb(4, 5, 6)'), rgb('rgb(1, 2, 3)')]);
+    } finally {
+      host.remove();
+    }
+  });
+
+  it('relinks every registered token, and a junk value inherits the outer one', async () => {
+    const host = mount('<div style="--droplet-ring-width: 7px; --jelly-color-background-accent: rgb(1, 2, 3)"><p style="--droplet-color-background-accent: nope"><droplet-button>A</droplet-button></p></div><section><b><i style="box-shadow: var(--jelly-shadow-raised)"></i></b></section><div class="wide" style="--droplet-color-background-surface: linear-gradient(red, blue); --droplet-color-shadow: 10%, 20%, 30%; --droplet-ring-width: thick"><droplet-button>B</droplet-button></div>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+
+    try {
+      await settle(2);
+      expect(getComputedStyle(el).getPropertyValue('--jelly-ring-width').trim()).toBe('7px');
+      expect(tokenColor(el, el, 'fill')).toBe(rgb('rgb(1, 2, 3)'));
+
+      // Values the wider syntaxes exist for; narrowing one makes its token fall back to the root value
+      const wide = getComputedStyle(host.querySelector('.wide droplet-button')!);
+      expect(wide.getPropertyValue('--jelly-color-background-surface')).toMatch(/^linear-gradient/);
+      expect(wide.getPropertyValue('--jelly-color-shadow').trim()).toBe('10%, 20%, 30%');
+      expect(wide.getPropertyValue('--jelly-ring-width').trim()).toBe('thick');
+
+      // A pair whose registration failed must drop out of the relink, not cycle to nothing below :root
+      const root = getComputedStyle(document.documentElement);
+      const deep = getComputedStyle(host.querySelector('i')!);
+      expect(deep.boxShadow).toMatch(/^rgba\(20, 26, 38, 0\.34\)|^rgba\(0, 0, 0, 0\.34\)/);
+      for (const name of [...Object.keys(DARK_TOKENS).map((key) => `color-${key}`), 'ring-gap', 'ring-color']) {
+        for (const prefix of ['--droplet-', '--jelly-']) {
+          expect(deep.getPropertyValue(prefix + name), prefix + name).toBe(root.getPropertyValue(prefix + name));
+        }
+      }
+    } finally {
+      host.remove();
+    }
+  });
+});
+
 describe('the document token sheet', () => {
   it('lives in @layer droplet and switches mode on either attribute', async () => {
     ensureThemeTokens(document);
@@ -161,7 +285,7 @@ describe('the document token sheet', () => {
 
     for (const attribute of ['data-droplet-mode', 'data-jelly-mode']) {
       root.setAttribute(attribute, 'dark');
-      expect(background(), attribute).toBe(DARK_TOKENS['background-default']);
+      expect(roundColor(background()), attribute).toBe(roundColor(DARK_TOKENS['background-default']!));
       root.removeAttribute(attribute);
       await raf();
     }
@@ -177,7 +301,7 @@ describe('the document token sheet', () => {
       await raf();
       expect(root.getAttribute('data-droplet-mode')).toBe('dark');
       expect(getThemeMode()).toBe('dark');
-      expect(readToken(getComputedStyle(root), 'color-background-default')).toBe(DARK_TOKENS['background-default']);
+      expect(roundColor(readToken(getComputedStyle(root), 'color-background-default'))).toBe(roundColor(DARK_TOKENS['background-default']!));
 
       root.setAttribute('data-jelly-motion', 'reduce');
       await raf();

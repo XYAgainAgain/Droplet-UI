@@ -69,6 +69,9 @@ const THUMB_CONFIG: Partial<DropletConfig> = {
  * @attr {number} max - Maximum value (defaults to 100).
  * @attr {number} step - Step increment (defaults to 1).
  * @attr {string} label - Accessible name for the control.
+ * @attr {string} aria-valuetext - Spoken in place of the number on both thumbs; forwarded to each, so update it as the values change.
+ * @attr {string} low-valuetext - Spoken in place of the minimum thumb's number; beats `aria-valuetext`. It names the thumb, so when low > high swaps the bounds, describe the sorted values.
+ * @attr {string} high-valuetext - Spoken in place of the maximum thumb's number; beats `aria-valuetext`. Names the thumb, like `low-valuetext`.
  * @attr {string} name - Form field name submitted with the value.
  * @attr {boolean} disabled - Disable the control and remove it from the tab order.
  * @attr {"small"|"medium"|"large"} size - Control size.
@@ -85,6 +88,7 @@ const THUMB_CONFIG: Partial<DropletConfig> = {
  * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
  * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
+ * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
  *
  * @fires input - Continuously as a bound changes.
  * @fires change - When a bound is committed.
@@ -136,7 +140,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   trackH = 0;
 
   static get observedAttributes (): string[] {
-    return ['min', 'max', 'step', 'low', 'high', 'label', 'disabled', 'size', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
+    return ['min', 'max', 'step', 'low', 'high', 'label', 'disabled', 'size', 'low-valuetext', 'high-valuetext', 'aria-valuetext', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
   }
 
   constructor () {
@@ -447,6 +451,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const label    = this.getAttribute('label') || this.hostName();
 
     const tab      = this.innerTabIndex(disabled);
+    const shared   = this.getAttribute('aria-valuetext');
 
     this.knobs.forEach((knob, i) => {
       const name = i === 0 ? 'Minimum' : 'Maximum';
@@ -458,7 +463,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       knob.setAttribute('aria-valuemin',  String(i === 0 ? this.min : this.val[0]));
       knob.setAttribute('aria-valuemax',  String(i === 0 ? this.val[1] : this.max));
       knob.setAttribute('aria-valuenow',  String(this.val[i]));
-      knob.setAttribute('aria-valuetext', String(this.val[i]));
+      knob.setAttribute('aria-valuetext', this.getAttribute(i === 0 ? 'low-valuetext' : 'high-valuetext') ?? shared ?? String(this.val[i]));
       knob.setAttribute('aria-disabled',  String(disabled));
     });
   }
@@ -681,6 +686,11 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.requestFrame();
   }
 
+  // The track body is shape only; the thumbs are what move
+  override waveTargets (): Array<{ body: DropletBody; cx: number }> {
+    return this.thumbs ? this.thumbs.map((body, i) => ({ body, cx: this.x[i]! })) : [];
+  }
+
   override frame (dt: number): boolean {
     const thumbs = this.thumbs;
 
@@ -804,6 +814,8 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
         break;
 
       case 'label':
+      case 'low-valuetext':
+      case 'high-valuetext':
         this.syncA11y();
         break;
 

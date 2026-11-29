@@ -8,6 +8,7 @@ import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import resizableStyles       from './resizable.css?inline';
+import { hostRelink } from '../../theme/relink.js';
 
 type ResizableSizes = number[] | { cols: number[]; rows: number[] };
 
@@ -147,7 +148,7 @@ export class DropletResizable extends HTMLElementBase {
     }
 
     this.shadowRoot!.innerHTML = `
-      <style>${resizableStyles}</style>
+      <style>${hostRelink(this.ownerDocument)}${resizableStyles}</style>
 
       <div class="container" part="container">${inner}</div>
     `;
