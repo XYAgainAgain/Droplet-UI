@@ -17,16 +17,12 @@ export function integrateSpring (
   return [position + nextVelocity * dt, nextVelocity];
 }
 
-const motionQuery: MediaQueryList | null = typeof matchMedia === 'function'
-  ? matchMedia('(prefers-reduced-motion: reduce)')
-  : null;
+const motionQueries = new WeakMap<Window, MediaQueryList>();
 
-// The root's data-droplet-motion overrides the OS setting
-export function prefersReducedMotion (): boolean {
-  const root = typeof document !== 'undefined' ? document.documentElement : null;
-  const override = root
-    ? root.getAttribute('data-droplet-motion') ?? root.getAttribute('data-jelly-motion')
-    : null;
+/** The root's `data-droplet-motion` overrides the OS setting; both come from `doc`, so pass a control's `ownerDocument`. */
+export function prefersReducedMotion (doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
+  const root     = doc?.documentElement;
+  const override = root ? root.getAttribute('data-droplet-motion') ?? root.getAttribute('data-jelly-motion') : null;
 
   if (override === 'reduce') {
     return true;
@@ -36,7 +32,20 @@ export function prefersReducedMotion (): boolean {
     return false;
   }
 
-  return motionQuery ? motionQuery.matches : false;
+  const view = doc?.defaultView;
+
+  if (!view || typeof view.matchMedia !== 'function') {
+    return false;
+  }
+
+  let query = motionQueries.get(view);
+
+  if (!query) {
+    query = view.matchMedia('(prefers-reduced-motion: reduce)');
+    motionQueries.set(view, query);
+  }
+
+  return query.matches;
 }
 
 export function triggerHaptic (duration = 8): void {

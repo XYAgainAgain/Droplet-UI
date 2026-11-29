@@ -69,13 +69,15 @@ export const DEFAULT_CONFIG = {
 
   samples:                     240,
 
-  // Traveling rim wave: px/s, amplitude kept per half lap, and front width in px before size-aware reach
+  // Traveling rim wave: px/s on a rim of WAVE_FULL_RIM (body.ts) or more, amplitude kept per half lap, and front width in px before size scaling
   waveSpeed:                   3880,
   waveDecay:                   0.372,
   waveWidth:                   17,
-  // Feel opt-ins, off at 0: a press's wave strength and the resting ripple's gain; idleSpin is the ripple's rev/s
+  // Feel opt-ins, off at 0: press wave strength, resting ripple gain, flare strength, and drift in rev/s (idleSpin is the rev/s while drift is 0)
   pokeWave:                    0,
   idleRipple:                  0,
+  idleFlare:                   0,
+  idleDrift:                   0,
   idleSpin:                    0.49,
 };
 

@@ -17,8 +17,6 @@ let relativeColor: boolean | undefined;
 
 const RELATIVE_COLOR = (): boolean => (relativeColor ??= typeof CSS !== 'undefined' && CSS.supports('color', 'oklch(from red l c h)'));
 
-const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
-
 /**
  * A soft-body surface container. With `squish` it presses in like a
  * cushion and behaves as a button.
@@ -150,11 +148,7 @@ export class DropletCard extends DropletElement {
         return;
       }
 
-      // Capture retargets the click, so a press on a slotted control leaves it uncaptured
-      const path  = event.composedPath();
-      const inner = path.slice(0, path.indexOf(this.card)).some((node) => node instanceof Element && node.matches(INTERACTIVE));
-
-      if (!inner) {
+      if (!this.pressStartsOnControl(event, this.card)) {
         try {
           this.card.setPointerCapture(event.pointerId);
         } catch {
@@ -225,6 +219,13 @@ export class DropletCard extends DropletElement {
         this.settleKeyPress();
       }
     });
+  }
+
+  override disconnectedCallback (): void {
+    this.pressing = false;
+    this.enterHeld = false;
+    this.spaceArmed = false;
+    super.disconnectedCallback();
   }
 
   settleKeyPress (): void {

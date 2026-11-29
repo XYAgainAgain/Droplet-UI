@@ -40,4 +40,6 @@ export interface PaintOptions {
 export interface WirePressOptions {
   keyboard?: boolean;
   disabled?: () => boolean;
+  // False for an element that isn't a native button: keys count only when it has focus, Space never scrolls, and slotted controls keep their clicks
+  native?: boolean;
 }

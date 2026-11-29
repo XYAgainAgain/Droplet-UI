@@ -29,6 +29,7 @@ import { DropletToaster } from './components/toast/index.js';
 import { DropletCard } from './components/card/index.js';
 import { DropletChip } from './components/chip/index.js';
 import { DropletKbd } from './components/kbd/index.js';
+import { DropletSnippet } from './components/snippet/index.js';
 import { DropletDivider } from './components/divider/index.js';
 import { DropletCollapsible } from './components/collapsible/index.js';
 import { DropletAccordion } from './components/accordion/index.js';
@@ -70,6 +71,7 @@ export const REGISTRATION: ReadonlyArray<DefineEntry> = [
   [TAGS.card, DropletCard],
   [TAGS.chip, DropletChip],
   [TAGS.kbd, DropletKbd],
+  [TAGS.snippet, DropletSnippet],
   [TAGS.divider, DropletDivider],
   [TAGS.collapsible, DropletCollapsible],
   [TAGS.accordion, DropletAccordion],

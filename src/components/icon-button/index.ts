@@ -65,8 +65,6 @@ export class DropletIconButton extends DropletElement {
   static formAssociated = true;
 
   button!: HTMLButtonElement;
-  activationPointerId: number | null = null;
-  cancelPointerClick = false;
 
   internals: ElementInternals;
 
@@ -158,7 +156,7 @@ export class DropletIconButton extends DropletElement {
 
     this.useHostFocusTarget(this.button);
     this.trackFocus(this.button);
-    this.preventReleaseOutsideActivation();
+    this.preventReleaseOutsideActivation(this.button);
     this.wirePress(this.button, { disabled: () => this.effectivelyDisabled });
   }
 
@@ -169,45 +167,6 @@ export class DropletIconButton extends DropletElement {
 
     forwardAllAria(this, this.button);
     this.sync('label');
-  }
-
-  preventReleaseOutsideActivation (): void {
-    this.button.addEventListener('pointerdown', (event) => {
-      this.activationPointerId = event.pointerId;
-      this.cancelPointerClick = false;
-    });
-
-    this.button.addEventListener('pointerup', (event) => {
-      if (event.pointerId !== this.activationPointerId) {
-        return;
-      }
-
-      const rect = this.button.getBoundingClientRect();
-
-      this.cancelPointerClick =
-        event.clientX < rect.left || event.clientX > rect.right
-        || event.clientY < rect.top || event.clientY > rect.bottom;
-      this.activationPointerId = null;
-    });
-
-    this.button.addEventListener('pointercancel', () => {
-      this.activationPointerId = null;
-      this.cancelPointerClick = false;
-    });
-
-    const cancelOutsideRelease = (event: Event): void => {
-      if (!this.cancelPointerClick) {
-        return;
-      }
-
-      this.cancelPointerClick = false;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-
-    // The click is composed, so the host needs the guard too
-    this.button.addEventListener('click', cancelOutsideRelease);
-    this.addEventListener('click', cancelOutsideRelease, { capture: true });
   }
 
   attributeChangedCallback (name: string): void {

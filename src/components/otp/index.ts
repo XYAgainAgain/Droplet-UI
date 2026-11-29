@@ -330,7 +330,7 @@ export class DropletOtp extends HTMLElementBase {
   }
 
   reveal (index: number, delay = 0): void {
-    if (prefersReducedMotion()) {
+    if (prefersReducedMotion(this.ownerDocument)) {
       return;
     }
 
@@ -344,7 +344,7 @@ export class DropletOtp extends HTMLElementBase {
   }
 
   completeReveal (): void {
-    if (prefersReducedMotion()) {
+    if (prefersReducedMotion(this.ownerDocument)) {
       return;
     }
 

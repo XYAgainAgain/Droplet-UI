@@ -24,12 +24,12 @@ const PREFIX = /^(jelly|droplet)-/;
 
 const pascal = (key) => key.charAt(0).toUpperCase() + key.slice(1);
 
-const { TAGS = {}, LEGACY_TAGS } = registry;
-const legacyTagFor = (key) => LEGACY_TAGS?.[key] ?? TAGS[key].replace(PREFIX, 'jelly-');
+const { TAGS = {}, LEGACY_TAGS = {} } = registry;
 
-const elementRows = Object.keys(TAGS).sort((a, b) => TAGS[a].localeCompare(TAGS[b])).map((key) => `
+// Only Jelly UI's elements have a legacy twin; a newer one has nothing to migrate from
+const elementRows = Object.keys(LEGACY_TAGS).sort((a, b) => TAGS[a].localeCompare(TAGS[b])).map((key) => `
   <tr>
-    <td><code>&lt;${escapeHTML(legacyTagFor(key))}&gt;</code></td>
+    <td><code>&lt;${escapeHTML(LEGACY_TAGS[key])}&gt;</code></td>
     <td><code>&lt;${escapeHTML(TAGS[key])}&gt;</code></td>
     <td><code>Jelly${escapeHTML(pascal(key))}</code></td>
     <td><code>Droplet${escapeHTML(pascal(key))}</code></td>
@@ -74,7 +74,9 @@ function tokenGroup (item) {
     </section>`;
 }
 
-document.getElementById('tokenGroups').innerHTML = COMPONENTS.map(tokenGroup).join('')
+const migrated = new Set(Object.keys(LEGACY_TAGS).map((key) => TAGS[key]));
+
+document.getElementById('tokenGroups').innerHTML = COMPONENTS.filter((item) => migrated.has(item.tag)).map(tokenGroup).join('')
   || '<p class="note">No token data yet; run <code>npm run docs</code>.</p>';
 
 document.addEventListener('click', (event) => {

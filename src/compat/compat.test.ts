@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import '../droplet.js';
 import * as Compat from './index.js';
 import * as Register from '../register.js';
-import { LEGACY_TAGS, TAGS } from '../registry/index.js';
-import type { TagKey } from '../registry/index.js';
+import { hasLegacyTag, LEGACY_TAGS, TAGS } from '../registry/index.js';
+import type { LegacyTagKey, TagKey } from '../registry/index.js';
 import { mount, settle } from '../testing/index.js';
 
 // Records what a helper would define without touching the real registry
@@ -14,9 +14,15 @@ function recorder (): { registry: CustomElementRegistry; seen: string[] } {
   return { registry, seen };
 }
 
-const KEYS = Object.keys(TAGS) as TagKey[];
+const KEYS = Object.keys(LEGACY_TAGS) as LegacyTagKey[];
 
 describe('legacy aliases', () => {
+  it('cover the 40 Jelly UI elements, and a newer element has no twin', () => {
+    expect(KEYS).toHaveLength(40);
+    expect(hasLegacyTag('snippet')).toBe(false);
+    expect(customElements.get('jelly-snippet')).toBeUndefined();
+  });
+
   it('register every Jelly UI tag as its own subclass of the canonical element', () => {
     for (const key of KEYS) {
       const legacy = customElements.get(LEGACY_TAGS[key]);
@@ -53,15 +59,16 @@ describe('legacy aliases', () => {
     const { registry, seen } = recorder();
     Compat.defineCompat({ registry });
 
-    const legacyOrder = canonical.seen.map((tag) => LEGACY_TAGS[(Object.keys(TAGS) as TagKey[]).find((key) => TAGS[key] === tag)!]);
+    const keyOf = (tag: string): TagKey => (Object.keys(TAGS) as TagKey[]).find((key) => TAGS[key] === tag)!;
+    const legacyOrder = canonical.seen.map(keyOf).filter(hasLegacyTag).map((key) => LEGACY_TAGS[key]);
     expect(seen).toEqual([...canonical.seen, ...legacyOrder]);
 
     const foreign = class extends HTMLElement {};
     const taken = { get: () => foreign, define: () => {} } as unknown as CustomElementRegistry;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      expect(Compat.defineCompat({ registry: taken }).collisions).toHaveLength(KEYS.length * 2);
-      expect(warn).toHaveBeenCalledTimes(KEYS.length * 2);
+      expect(Compat.defineCompat({ registry: taken }).collisions).toHaveLength(Object.keys(TAGS).length + KEYS.length);
+      expect(warn).toHaveBeenCalledTimes(Object.keys(TAGS).length + KEYS.length);
       expect(() => Compat.defineCompat({ registry: taken, strict: true })).toThrow(Register.RegistrationError);
     } finally {
       warn.mockRestore();

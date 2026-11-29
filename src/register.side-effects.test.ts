@@ -6,7 +6,7 @@ test('importing any component module defines nothing', async () => {
   const modules = import.meta.glob('./components/*/index.ts');
 
   // Menu and tabs each hold two elements
-  expect(Object.keys(modules)).toHaveLength(38);
+  expect(Object.keys(modules)).toHaveLength(39);
   await Promise.all(Object.values(modules).map((load) => load()));
 
   for (const tag of [...Object.values(TAGS), ...Object.values(LEGACY_TAGS)]) {

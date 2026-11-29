@@ -34,8 +34,9 @@ describe('feel knobs', () => {
 
     for (const feel of ['gel', 'solid', 'goo']) {
       const { config } = resolveConfig({ feel });
-      expect([config.pokeWave, config.idleRipple], feel).toEqual([0, 0]);
+      expect([config.pokeWave, config.idleRipple, config.idleFlare, config.idleDrift], feel).toEqual([0, 0, 0, 0]);
     }
+    expect([liquid.idleFlare, liquid.idleDrift]).toEqual([0, 0]);
 
     const plasma = resolveConfig({ feel: 'plasma' }).config;
     const gas    = resolveConfig({ feel: 'gas' }).config;
@@ -43,6 +44,9 @@ describe('feel knobs', () => {
     expect(plasma.waveDecay).toBeGreaterThan(liquid.waveDecay);
     expect(gas.idleSpin).toBeLessThan(liquid.idleSpin);
     expect(gas.waveDecay).toBeLessThan(liquid.waveDecay);
+    expect([plasma.idleFlare > 0, plasma.idleDrift, gas.idleFlare, gas.idleDrift > 0]).toEqual([true, 0, 0, true]);
+    expect(resolveConfig({ feel: 'plasma', knobs: { intensity: 0 } }).config.idleFlare).toBe(0);
+    expect(resolveConfig({ feel: 'gas', knobs: { viscosity: 1 } }).config.idleDrift).toBeLessThan(gas.idleDrift);
 
     expect(resolveConfig({ feel: 'liquid', knobs: { intensity: 0 } }).config.idleRipple).toBe(0);
     expect(resolveConfig({ feel: 'liquid', knobs: { intensity: 0.25 } }).config.idleRipple).toBeLessThan(liquid.idleRipple);

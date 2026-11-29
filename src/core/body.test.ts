@@ -3,6 +3,7 @@ import { expect, test } from 'vitest';
 import { DropletBody, traceSmoothPath } from './body.js';
 import { DEFAULT_CONFIG } from './config.js';
 import { applyKnobs } from '../resolve/knobs.js';
+import { resolveConfig } from '../resolve/index.js';
 
 const normalsOf = (body: DropletBody): Array<[number, number]> =>
   body.membrane.map((point) => [point.nx, point.ny]);
@@ -182,27 +183,28 @@ const ringSeries = (body: DropletBody, at: number[], seconds: number, dt = 1 / 2
 const peakTimes = (series: number[], floor: number, dt = 1 / 240): number[] =>
   series.flatMap((v, i) => (i > 0 && v > floor && v >= series[i - 1]! && v > (series[i + 1] ?? -Infinity) ? [i * dt] : []));
 
-test('a rim wave crosses big and small bodies at the same px/s, meets opposite, and rebounds home', () => {
+test('a rim wave keeps waveSpeed on a big rim, laps a short rim in sqrt(rim) time, meets opposite, and rebounds home', () => {
   const config = { waveSpeed: 3000, waveDecay: 0.6 };
-  const speeds = [[420, 200], [1360, 800]].map(([width, height]) => {
-    const body = new DropletBody({ width: width!, height: height!, radius: 22, config });
+  const runs = [[22, 22, 11], [420, 200, 22], [1360, 800, 22]].map(([width, height, radius]) => {
+    const body = new DropletBody({ width: width!, height: height!, radius, config });
     const n = body.membrane.length;
     const origin = body.nearestMembraneIndex(0, -height! / 2);
 
     body.wave(-Math.PI / 2, 1);
-    const [home, opposite] = ringSeries(body, [origin, (origin + n / 2) % n], 1.6 * body.rimLength / 3000);
-    const meet = peakTimes(opposite!, 0.5)[0]!;
-    const back = peakTimes(home!, 0.5).find((t) => t > meet)!;
+    const expected = 3000 * Math.min(1, Math.sqrt(body.rimLength / 4096));
+    const [home, quarter, opposite] = ringSeries(body, [origin, (origin + n / 4) % n, (origin + n / 2) % n], 1.6 * body.rimLength / expected);
+    const meet = peakTimes(opposite!, 0.1)[0]!;
+    const back = peakTimes(home!, 0.1).find((t) => t > meet)!;
 
     expect(back).toBeCloseTo(2 * meet, 1);
     expect(Math.max(...home!.slice(Math.round(meet * 240)))).toBeLessThan(Math.max(...home!));
+    expect(Math.abs(body.rimLength / 2 / meet / expected - 1)).toBeLessThan(0.12);
 
-    return body.rimLength / 2 / meet;
+    return { meet, front: Math.max(...quarter!) };
   });
 
-  expect(speeds[0]! / speeds[1]!).toBeGreaterThan(0.9);
-  expect(speeds[0]! / speeds[1]!).toBeLessThan(1.1);
-  for (const speed of speeds) expect(Math.abs(speed / 3000 - 1)).toBeLessThan(0.12);
+  expect(runs[0]!.front).toBeGreaterThan(1);
+  expect(runs[0]!.meet).toBeGreaterThan(4 / 60);
 });
 
 test('bounce sets how many times a wave rebounds, and every wave lets the body sleep at its rest outline', () => {
@@ -228,7 +230,161 @@ test('bounce sets how many times a wave rebounds, and every wave lets the body s
   expect(rebounds[2]).toBeGreaterThanOrEqual(3);
 });
 
-test('a burst of waves stays under the bulge limit, a resize drops the wave, and the resting ripple needs a gain', () => {
+test('a wave rides through resizes without gaining energy, keeps its timing, and stops on a zero-size rim', () => {
+  const config = { waveDecay: 0.6 };
+  const peak = (body: DropletBody): number => Math.max(...body.waveD!.map(Math.abs));
+  // Displacement slope and velocity in lap units, which a correct re-map carries unchanged
+  const energy = (body: DropletBody): number => {
+    const w = body.waveD!, v = body.waveV!, n = w.length, lap = body.rimLength / body.waveTravel;
+    return w.reduce((sum, value, i) => sum + (n * (w[(i + 1) % n]! - value)) ** 2 + (v[i]! * lap) ** 2, 0) / n;
+  };
+
+  const eased = new DropletBody({ width: 600, height: 300, radius: 22, config });
+  const counts = new Set<number>();
+  let gained = -Infinity;
+
+  eased.wave(-Math.PI / 2, 1);
+  eased.update(1 / 60);
+  for (let frame = 0; frame < 90; frame++) {
+    const before = energy(eased);
+
+    // Out to 360 × 300 and back, which changes the ring's sample count
+    eased.resize(600 - 240 * Math.sin(frame / 90 * Math.PI), 300, 22);
+    gained = Math.max(gained, energy(eased) / before);
+    counts.add(eased.waveD!.length);
+    eased.update(1 / 60);
+  }
+
+  expect(eased.waveActive).toBe(true);
+  expect(counts.size).toBeGreaterThan(1);
+  expect(gained).toBeLessThan(1.02);
+  expect(Math.abs(eased.waveD!.reduce((a, b) => a + b, 0))).toBeLessThan(1e-9 * eased.waveD!.length);
+
+  const jittered = new DropletBody({ width: 600, height: 300, radius: 22, config });
+  const twin = new DropletBody({ width: 600, height: 300, radius: 22, config });
+  const n = twin.membrane.length;
+  const home = twin.nearestMembraneIndex(0, -150);
+  const series = [jittered, twin].map(() => ({ home: [] as number[], opposite: [] as number[] }));
+  let excess = -Infinity;
+
+  for (const body of [jittered, twin]) body.wave(-Math.PI / 2, 1);
+  for (let frame = 0; frame < 120; frame++) {
+    jittered.resize(600 + Math.sin(frame * 0.7), 300, 22);
+    [jittered, twin].forEach((body, k) => {
+      body.update(1 / 60);
+      series[k]!.home.push(body.waveAt(home));
+      series[k]!.opposite.push(body.waveAt((home + n / 2) % n));
+    });
+    excess = Math.max(excess, peak(jittered) - peak(twin) * 1.02);
+  }
+
+  const timing = series.map(({ home: h, opposite: o }) => {
+    const meet = peakTimes(o, 0.1, 1 / 60)[0]!;
+    return [meet, peakTimes(h, 0.1, 1 / 60).find((t) => t > meet)!];
+  });
+
+  expect(excess).toBeLessThanOrEqual(0);
+  expect(Math.abs(timing[0]![0]! - timing[1]![0]!)).toBeLessThanOrEqual(1 / 60);
+  expect(Math.abs(timing[0]![1]! - timing[1]![1]!)).toBeLessThanOrEqual(1 / 60);
+
+  eased.resize(0, 0, 0);
+  expect(eased.waveActive).toBe(false);
+});
+
+test('a plasma card stays bounded over a minute of 8 ms and 4 ms frames, a wave survives a speed that flips with them, and paint blends its steps', () => {
+  const peakOf = (b: DropletBody): number => b.membrane.reduce((most, _, i) => Math.max(most, Math.abs(b.waveAt(i))), 0);
+  const body = new DropletBody({ width: 1440, height: 820, radius: 44, config: resolveConfig({ feel: 'plasma' }).config });
+  let plasmaPeak = 0;
+
+  Object.assign(body, { idleRandom: 7, idlePhase: 0.25, idleClock: 1.75 });
+  for (let frame = 0; frame < 9600; frame++) {
+    const dt = frame % 2 ? 1 / 240 : 1 / 120;
+
+    body.update(dt);
+    body.idle(dt);
+    plasmaPeak = Math.max(plasmaPeak, peakOf(body));
+  }
+
+  expect(plasmaPeak).toBeGreaterThan(1);
+  expect(plasmaPeak).toBeLessThan(20);
+
+  // A viscosity drag swaps the speed under a wave in flight, frame by frame
+  const dragged = new DropletBody({ width: 1500, height: 750, radius: 40, config: { waveDecay: 0.95, waveSpeed: 3000 } });
+  let dragPeak = 0;
+
+  dragged.wave(-Math.PI / 2, 1);
+  for (let frame = 0; frame < 240; frame++) {
+    dragged.config.waveSpeed = frame % 2 ? 6000 : 3000;
+    dragged.updateWave(frame % 2 ? 0.0025 : 0.005);
+    dragPeak = Math.max(dragPeak, peakOf(dragged));
+  }
+
+  expect(dragged.waveActive).toBe(true);
+  expect(dragPeak).toBeGreaterThan(5);
+  expect(dragPeak).toBeLessThan(40);
+
+  // Half a step with no step taken paints halfway between the last two fields
+  const step = 0.8 * (dragged.rimLength / dragged.waveD!.length) / dragged.waveTravel;
+  dragged.waveClock = 0;
+  dragged.updateWave(step / 2);
+  const [was, now] = [dragged.wavePrev![0]!, dragged.waveD![0]!];
+
+  expect(Math.abs(now - was)).toBeGreaterThan(1e-3);
+  expect(dragged.waveAt(0)).toBeCloseTo((was + now) / 2, 9);
+});
+
+test('plasma flares on a replayable, staggered schedule, and gas drifts both ways without leaving center', () => {
+  const plasma = resolveConfig({ feel: 'plasma' }).config;
+  const gas = resolveConfig({ feel: 'gas' }).config;
+  const flareTimes = (seed: number, config = plasma): number[] => {
+    const body = new DropletBody({ width: 600, height: 300, config });
+    const sumV = (): number => body.membrane.reduce((sum, p) => sum + p.v, 0);
+    const times: number[] = [];
+    let tick = 0;
+    body.idleRandom = seed;
+    for (let frame = 0; frame < 60 * 40; frame++) {
+      const before = body.flareNext;
+      const v = sumV();
+      body.idle(1 / 60);
+      const gain = sumV() - v;
+      if (before !== 0 && body.flareNext !== before) {
+        // The burst lands on top of that tick's ripple impulses
+        times.push(frame);
+        expect(gain).toBeGreaterThan(tick * 1.3);
+        expect(body.waveLaunches.length).toBeGreaterThan(0);
+      } else if (gain !== 0) {
+        tick = gain;
+      }
+      body.update(1 / 60);
+      if (config.idleFlare === 0) expect(body.waveActive).toBe(false);
+    }
+    return times;
+  };
+
+  expect(flareTimes(7)).toEqual(flareTimes(7));
+  expect(flareTimes(7).length).toBeGreaterThan(2);
+  expect(flareTimes(8)).not.toEqual(flareTimes(7));
+  expect(flareTimes(7, { ...plasma, idleFlare: 0 })).toEqual([]);
+
+  const body = new DropletBody({ width: 600, height: 300, config: gas });
+  let previous = body.idlePhase;
+  const headings = new Set<number>();
+  let centroid = 0;
+  for (let frame = 0; frame < 60 * 40; frame++) {
+    body.idle(1 / 60);
+    body.update(1 / 60);
+    const step = (body.idlePhase - previous + 1.5) % 1 - 0.5;
+    if (Math.abs(step) > 1e-9) headings.add(Math.sign(step));
+    previous = body.idlePhase;
+    const surface = body.getSurfacePoints();
+    centroid = Math.max(centroid, Math.hypot(...['x', 'y'].map((axis) => surface.reduce((sum, p) => sum + p[axis as 'x' | 'y'], 0) / surface.length)));
+  }
+  expect(headings.size).toBe(2);
+  expect(centroid).toBeLessThan(1);
+  expect(body.waveActive).toBe(false);
+});
+
+test('a burst of waves stays under the bulge limit, and the resting ripple needs a gain', () => {
   const body = new DropletBody({ width: 600, height: 300, config: { idleRipple: 0.2 } });
 
   for (let i = 0; i < 12; i++) {
@@ -241,10 +397,6 @@ test('a burst of waves stays under the bulge limit, a resize drops the wave, and
     for (let k = 0; k < body.membrane.length; k++) peak = Math.max(peak, Math.abs(body.waveAt(k)));
   }
   expect(peak).toBeLessThan(body.config.maxBulge * 1.05);
-
-  body.resize(640, 300);
-  expect(body.waveActive).toBe(false);
-  expect(body.waveD).toBeNull();
 
   const still = new DropletBody({ width: 600, height: 300, config: { idleRipple: 0 } });
   const rippling = new DropletBody({ width: 600, height: 300, config: { idleRipple: 0.2 } });

@@ -278,7 +278,7 @@ export class DropletTabs extends HTMLElementBase {
       // Focusable even without focusable content (APG tabs pattern)
       panel.tabIndex = on ? 0 : -1;
 
-      if (on && animate && !prefersReducedMotion()) {
+      if (on && animate && !prefersReducedMotion(panel.ownerDocument)) {
         panel.animate?.(
           [
             { opacity: 0, transform: 'translateY(4px) scale(0.995)' },

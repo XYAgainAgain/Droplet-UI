@@ -106,9 +106,9 @@ export function applyKnobs (config: DropletConfig, knobs: Knobs): Key[] {
     }
   }
 
-  // Thick slows the rim wave and the resting spin; the ripple's gain follows stiffness, since a softer membrane swings further
+  // Thick slows the rim wave and the resting spin and drift; the ripple's gain follows stiffness, since a softer membrane swings further
   if (stiffness !== 1) {
-    scale(['waveSpeed', 'idleSpin'], Math.sqrt(stiffness));
+    scale(['waveSpeed', 'idleSpin', 'idleDrift'], Math.sqrt(stiffness));
     scale(['idleRipple'], stiffness);
   }
 
@@ -120,9 +120,9 @@ export function applyKnobs (config: DropletConfig, knobs: Knobs): Key[] {
     touched.push('waveDecay');
   }
 
-  // Below the middle the resting ripple fades to nothing at 0, on top of intensity's gain on the impulse it rides
+  // Below the middle the resting ripple and flares fade to nothing at 0, on top of intensity's gain on the impulse it rides
   if (intensity < 0.5) {
-    scale(['idleRipple'], intensity * 2);
+    scale(['idleRipple', 'idleFlare'], intensity * 2);
   }
 
   return touched;

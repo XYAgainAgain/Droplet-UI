@@ -52,3 +52,52 @@ test('an authored tabindex makes the badge focusable', async () => {
 
   host.remove();
 });
+
+test('squish springs on a pointer or key press, claims Space, ignores a held key, and lets go on blur', async () => {
+  const host = mount('<droplet-badge tabindex="0">3</droplet-badge>');
+  const el = host.querySelector('droplet-badge') as DropletBadge;
+  const key = (type: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const event = new KeyboardEvent(type, { key: ' ', bubbles: true, cancelable: true, ...init });
+    el.dispatchEvent(event);
+    return event;
+  };
+
+  await settle(3);
+  el.focus();
+  expect(key('keydown').defaultPrevented).toBe(false);
+
+  el.squish = true;
+  expect(el.hasAttribute('squish')).toBe(true);
+
+  const box = el.getBoundingClientRect();
+  el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, bubbles: true }));
+  expect(el.body!.state.pointerActive).toBe(true);
+  el.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, bubbles: true }));
+  expect(el.body!.state.pointerActive).toBe(false);
+
+  expect(key('keydown').defaultPrevented).toBe(true);
+  expect(el.body!.state.pointerActive).toBe(true);
+  const pressV = el.body!.state.pressV;
+  expect(key('keydown', { repeat: true }).defaultPrevented).toBe(true);
+  expect(el.body!.state.pressV).toBe(pressV);
+
+  el.blur();
+  expect(el.keyboardActive).toBe(false);
+  expect(el.body!.state.pointerActive).toBe(false);
+  expect(el.hasAttribute('role')).toBe(false);
+
+  el.focus();
+  expect(key('keydown', { repeat: true }).defaultPrevented).toBe(true);
+  expect(el.body!.state.pointerActive).toBe(false);
+
+  const down = (): boolean => el.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, bubbles: true }));
+  down();
+  el.remove();
+  host.append(el);
+  expect(el.body!.state.pointerActive).toBe(false);
+  expect(el.pressPointerId).toBeNull();
+  down();
+  expect(el.body!.state.pointerActive).toBe(true);
+
+  host.remove();
+});

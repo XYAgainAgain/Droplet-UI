@@ -348,7 +348,7 @@ export class DropletDrawer extends HTMLElementBase {
   slideIn (): void {
     const sheet = this.sheet;
 
-    if (prefersReducedMotion() || !sheet.animate) {
+    if (prefersReducedMotion(this.ownerDocument) || !sheet.animate) {
       return;
     }
 
@@ -392,7 +392,7 @@ export class DropletDrawer extends HTMLElementBase {
 
     const sheet = this.sheet;
 
-    if (!this.modalActive || prefersReducedMotion() || !sheet.animate) {
+    if (!this.modalActive || prefersReducedMotion(this.ownerDocument) || !sheet.animate) {
       this.removeAttribute('open');
       return;
     }

@@ -285,6 +285,57 @@ describe('repainting', () => {
 
 describe('gloss', () => {
 
+  test('a card resized by a sliver stays stretched while the size runs, then settles to the paint of a card built at its final width', async () => {
+    setLights([
+      { kind: 'ambient', intensity: 0.5 },
+      { kind: 'directional', angle: 35, elevation: 50, intensity: 0.8 },
+    ], { flashSafety: false });
+
+    const style = 'display: block; block-size: 320px';
+    const host = mount(`<droplet-card material="gloss" color="#38e8ff" style="${style}; inline-size: 640px"></droplet-card><droplet-card material="gloss" color="#38e8ff" style="${style}; inline-size: 628px"></droplet-card>`);
+    const [eased, fresh] = [...host.children] as DropletElement[];
+    const worst = (): number => {
+      const [a, b] = [sampler(eased!), sampler(fresh!)];
+      let most = 0;
+
+      // Inside the antialiased edge, whose sub-pixel outline follows the springs
+      for (let y = 10; y <= 310; y += 12) {
+        for (let x = 10; x <= 618; x += 12) {
+          const [p, q] = [a(x, y), b(x, y)];
+          most = Math.max(most, ...p.map((value, i) => Math.abs(value - q[i]!)));
+        }
+      }
+
+      return most;
+    };
+
+    // Settle both on the real clock first, so build-time motion stays out of the comparison
+    await settle(90);
+
+    // Paint reads this clock for the settle delay, so timing is exact under load
+    let clock = performance.now();
+    const spy = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+
+    try {
+      for (let width = 638; width >= 628; width -= 2) {
+        eased!.style.inlineSize = `${width}px`;
+        clock += 16;
+        await settle(2);
+      }
+
+      eased!.repaint();
+      fresh!.repaint();
+      expect(worst(), 'still on the 640 px shading mid-run').toBeGreaterThan(0);
+
+      clock += 400;
+      await settle(3);
+      expect(worst()).toBe(0);
+    } finally {
+      spy.mockRestore();
+      host.remove();
+    }
+  });
+
   test('lights itself with the default key light, sheen toward the top-left', async () => {
     const { host, el } = await button('material="gloss"', '--droplet-fill: #3a5f8f; --droplet-label: #ffffff');
     const at = sampler(el);
@@ -302,6 +353,43 @@ describe('gloss', () => {
     await settle(10);
 
     expect((host.querySelector('droplet-button') as DropletElement).litLights()).toBe(null);
+
+    host.remove();
+  });
+
+  test('a lit outline badge stays clear inside however it wobbles, and so does an instant one with a translucent fill', async () => {
+    const host = mount('<droplet-badge outline material="gloss" style="font-size: 32px">Outlined</droplet-badge><droplet-badge instant material="gloss" style="font-size: 32px; --droplet-fill: #38e8ff80">Instant</droplet-badge>');
+    const [outline, instant] = [...host.children] as DropletElement[];
+    const check = (when: string, inset: number): void => {
+      for (const [el, alpha] of [[outline!, 0], [instant!, 128]] as const) {
+        const at = sampler(el);
+        const { width, height } = el.getBoundingClientRect();
+        let off = 0;
+        let edge = 0;
+
+        for (let y = Math.max(8, height / 2 - inset); y <= Math.min(height - 8, height / 2 + inset); y += 2) {
+          for (let x = Math.max(12, width / 2 - 4 * inset); x <= Math.min(width - 12, width / 2 + 4 * inset); x += 3) off = Math.max(off, Math.abs(at(x, y)[3] - alpha));
+        }
+
+        for (let x = 0; x <= 10; x++) edge = Math.max(edge, at(x, height / 2)[3]);
+
+        expect(edge, `${el.textContent} painted ${when}`).toBeGreaterThan(0);
+        expect(off, `${el.textContent} inside ${when}`).toBeLessThanOrEqual(2);
+      }
+    };
+
+    await settle(40);
+
+    for (let i = 0; i < 4; i++) {
+      outline!.ripple(-Math.PI / 2, 1);
+      instant!.ripple(-Math.PI / 2, 1);
+      await settle(2);
+      check(`mid-ripple ${i}`, 4);
+      await settle(4);
+    }
+
+    await settle(30);
+    check('at rest', Infinity);
 
     host.remove();
   });

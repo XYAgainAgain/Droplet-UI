@@ -30,6 +30,7 @@ import { DropletToaster, defineToaster } from './components/toast/index.js';
 import { DropletCard, defineCard } from './components/card/index.js';
 import { DropletChip, defineChip } from './components/chip/index.js';
 import { DropletKbd, defineKbd } from './components/kbd/index.js';
+import { DropletSnippet, defineSnippet } from './components/snippet/index.js';
 import { DropletDivider, defineDivider } from './components/divider/index.js';
 import { DropletCollapsible, defineCollapsible } from './components/collapsible/index.js';
 import { DropletAccordion, defineAccordion } from './components/accordion/index.js';
@@ -43,8 +44,8 @@ import { DropletMenuItem, DropletMenu, defineMenuItem, defineMenu } from './comp
 import { DropletDialog, defineDialog } from './components/dialog/index.js';
 import { DropletDrawer, defineDrawer } from './components/drawer/index.js';
 
-export { defineElements, defineStrict, LEGACY_PREFIX, LEGACY_TAGS, LOG_PREFIX, RegistrationError, TAG_PREFIX, TAGS } from './registry/index.js';
-export type { Collision, DefineEntry, DefineOptions, DefineResult, TagKey, TagName } from './registry/index.js';
+export { defineElements, defineStrict, hasLegacyTag, LEGACY_PREFIX, LEGACY_TAGS, LOG_PREFIX, RegistrationError, TAG_PREFIX, TAGS } from './registry/index.js';
+export type { Collision, DefineEntry, DefineOptions, DefineResult, LegacyTagKey, TagKey, TagName } from './registry/index.js';
 export {
   DropletTheme,
   DropletButton,
@@ -72,6 +73,7 @@ export {
   DropletCard,
   DropletChip,
   DropletKbd,
+  DropletSnippet,
   DropletDivider,
   DropletCollapsible,
   DropletAccordion,
@@ -114,6 +116,7 @@ export {
   defineCard,
   defineChip,
   defineKbd,
+  defineSnippet,
   defineDivider,
   defineCollapsible,
   defineAccordion,

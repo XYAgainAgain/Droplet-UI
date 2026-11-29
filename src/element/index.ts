@@ -103,6 +103,9 @@ import type { RGB }              from '../material/index.js';
 export type { RGBA, Shape, Ring, Border, PaintOptions, WirePressOptions } from './types.js';
 export type { PainterFrame } from './painter.js';
 
+// Slotted content a press must not capture away from
+const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+
 // Keyed by body so each membrane keeps its record (the slider's thumb resolves separately)
 const appliedRecords = new WeakMap<DropletBody, Resolved>();
 
@@ -140,7 +143,16 @@ function sweepScratches (): void {
     }
   });
 
-  if (scratches.some((canvas) => canvas && canvas.width > 0)) {
+  for (const entry of liveLayers) {
+    if (now - entry.liveTouched < SCRATCH_HOLD || !entry.live) continue;
+
+    entry.live.width  = 0;
+    entry.live.height = 0;
+    entry.liveKey = '';
+    liveLayers.delete(entry);
+  }
+
+  if (liveLayers.size || scratches.some((canvas) => canvas && canvas.width > 0)) {
     scratchSweep = setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
   }
 }
@@ -227,19 +239,41 @@ interface Shaded {
   caustics: Caustic[];
 }
 
-// One per body: its steady-light shading, kept while the light, color, and material stay put
+// One per body: its steady-light shading, kept while the light, color, and material hold and the size stays within the stretch bounds
 interface ShadeEntry extends Shaded {
   key: string;
   canvas: HTMLCanvasElement;
   bounds: Bounds;
   live: HTMLCanvasElement | null;
+  liveOk: boolean;
   liveKey: string;
+  // Device px the live layer was last rendered at: the draw's source rectangle
+  liveW: number;
+  liveH: number;
+  liveTouched: number;
+  // Layout size at shading, the latest size seen, and when that last changed
+  shadedW: number;
+  shadedH: number;
+  seenW: number;
+  seenH: number;
+  changedAt: number;
 }
+
+// Live layers in use, released by the scratch sweep once no paint has touched them for SCRATCH_HOLD
+const liveLayers = new Set<ShadeEntry>();
+
+// Device px: a live layer past either bound falls back to the scratch path
+const LIVE_SIDE = 8192;
+const LIVE_PIXELS = 16_777_216;
 
 const shadeCaches = new WeakMap<object, ShadeEntry>();
 
-// How far a body may stretch from its cached size before the shading is redrawn
+// How far a body may stretch from its cached size before the shading is redrawn, at rest and mid-run
 const SHADE_STRETCH = 0.15;
+const RUN_STRETCH = 0.35;
+// ms a size must hold before a stretched cache re-shades, and the stretch under which a draw counts as cache-sized
+const SHADE_SETTLE = 120;
+const SHARP_STRETCH = 0.02;
 
 // CSS px: antialiasing clearance from the canvas edge, and the overhang ceiling; MAX_CANVAS_PX is device px per canvas side
 const OVERHANG_MARGIN = 2;
@@ -293,18 +327,6 @@ const COLOR_PROBES = 12;
 // Exactly colorString's two outputs
 const CANVAS_RGB  = /^rgb\((\d+), (\d+), (\d+)\)$/;
 const CANVAS_RGBA = /^rgba\((\d+), (\d+), (\d+), (\d*\.?\d+)\)$/;
-
-function alphaOf (color: string): number {
-  const slash = color.split('/')[1];
-
-  if (slash !== undefined) {
-    const value = parseFloat(slash);
-
-    return slash.includes('%') ? value / 100 : value;
-  }
-
-  return color.startsWith('rgba(') ? Number(color.match(COLOR_NUMBER)?.[3] ?? 1) : 1;
-}
 
 function rgbOf (color: string): RGB {
   const [r = 0, g = 0, b = 0] = (color.match(COLOR_NUMBER) ?? []).map(Number);
@@ -382,6 +404,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // False for a class with nothing focusable inside, so an authored tabindex focuses the host itself
   static delegatesFocus = true;
+
+  // False on an element newer than Jelly UI, whose canvas then answers to ::part(droplet) alone
+  static legacyPart = true;
 
   // Replayed through setters on upgrade; subclasses spread it so a new axis reaches every component
   static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', 'idle', ...KNOBS, 'config'];
@@ -781,6 +806,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   keyboardActive = false;
   idleWatched = false;
   idleHover: boolean | undefined = undefined;
+  // True while a wave may be traveling, so runFrame scans for one only then
+  waving = false;
+  activationPointerId: number | null = null;
+  cancelPointerClick = false;
+  cancelExpiry = 0;
+  // Windows whose droplet-motion-change it hears, kept so a move to another document unsubscribes the right ones
+  motionViews: Window[] = [];
 
   // Base listeners are bound fields, which leaves handleEvent to subclasses
 
@@ -910,8 +942,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     window.addEventListener('droplet-theme-change', this.onThemeChange);
-    // The theme runtime relays a page's droplet-motion-change under this name
-    window.addEventListener('droplet-motion-change', this.onMotionChange);
+    // The runtime dispatches on the owner's window; a page may also dispatch on the one that loaded the library
+    const owner = this.ownerDocument.defaultView;
+    this.motionViews = owner && owner !== window ? [owner, window] : [window];
+    for (const view of this.motionViews) view.addEventListener('droplet-motion-change', this.onMotionChange);
     // Zoom changes the DPR without firing the ResizeObserver
     window.addEventListener('resize', this.onWindowResize, { passive: true });
 
@@ -942,6 +976,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   disconnectedCallback (): void {
+    // Capture loss lands on the document, so a press held at removal would block the next one after reinsertion
+    if (this.pressPointerId !== null || this.keyboardActive || this.body?.state.pointerActive) {
+      this.pressPointerId = null;
+      this.keyboardActive = false;
+      this.body?.release();
+    }
+
     engine.drop(this);
 
     forgetIdle(this);
@@ -951,7 +992,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.scopeUnsubscribe = null;
 
     window.removeEventListener('droplet-theme-change', this.onThemeChange);
-    window.removeEventListener('droplet-motion-change', this.onMotionChange);
+    for (const view of this.motionViews) view.removeEventListener('droplet-motion-change', this.onMotionChange);
+    this.motionViews = [];
     window.removeEventListener('resize', this.onWindowResize);
 
     this.lightUnsubscribe?.();
@@ -979,7 +1021,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // Checked live, not cached
   get reducedMotion (): boolean {
-    return prefersReducedMotion();
+    return prefersReducedMotion(this.ownerDocument);
   }
 
   // SVG overflow is ink overflow in every engine, so the overhang paints but never scrolls an ancestor
@@ -987,7 +1029,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.shadowRoot!.innerHTML =
       `<style>${baseStyles}${hostRelink(this.ownerDocument)}${this.styles()}</style>` +
       `<svg class="droplet-overhang" aria-hidden="true"><foreignObject>` +
-      `<canvas class="droplet-canvas" part="droplet jelly" aria-hidden="true"></canvas>` +
+      `<canvas class="droplet-canvas" part="${(this.constructor as typeof DropletElement).legacyPart ? 'droplet jelly' : 'droplet'}" aria-hidden="true"></canvas>` +
       `</foreignObject></svg>` +
       `<div class="droplet-content">${this.content()}</div>`;
 
@@ -1182,6 +1224,22 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const stepped = this.body?.stepCount;
     let keep: boolean;
 
+    // Reduced motion stills a traveling wave as well as blocking new launches
+    if (this.waving) {
+      const targets = this.waveTargets();
+
+      if (this.reducedMotion) {
+        for (const { body } of targets) body.stopWave();
+      }
+
+      // A body nobody steps (a spinner switched to dots) holds its wave frozen until it's stopped
+      if (this.body?.waveActive && !targets.some(({ body }) => body === this.body)) {
+        this.body.stopWave();
+      }
+
+      this.waving = targets.some(({ body }) => body.waveActive);
+    }
+
     // The engine drops a control whose frame throws, so its idle slot goes back to the queue first
     try {
       keep = this.frame(dt);
@@ -1219,7 +1277,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // True while it holds the engine awake; its impulses land in the next step
   idleStep (dt: number, integrated: boolean): boolean {
-    if (!integrated || !this.idleConfigured()) {
+    // A body parked by reduced motion stays watched, so restored motion wakes it; one never stepped is never watched
+    if (!this.idleConfigured() || (!integrated && !(this.reducedMotion && this.stepsBody()))) {
       if (this.idleWatched) {
         forgetIdle(this);
         this.idleWatched = false;
@@ -1234,7 +1293,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       this.wireIdleHover();
     }
 
-    // Watched under reduced motion so restored motion finds it; a queued control keeps its place
+    // A queued control keeps its place in line
     if (this.reducedMotion) {
       releaseIdle(this);
       return false;
@@ -1245,6 +1304,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     this.body!.idle(dt, this.idleHover ? IDLE_HOVER : 1);
+
+    // A flare launches a rim wave, which reduced motion has to find
+    this.waving ||= this.body!.waveActive;
 
     return true;
   }
@@ -1446,7 +1508,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     const lights = this.litLights();
 
-    // A lit surface is painted by paintLit, which shades it in isolation first
+    // A lit surface is painted entirely by paintLit, so the painter and matte fill sit out here
     const isolate = lights !== null;
 
     let painted = isolate;
@@ -1733,6 +1795,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       }
     }
 
+    // With easing off a raw token or keyword arrives (an outline badge's transparent), so its alpha is resolved
+    const opacity  = this.rgbaTuple(surface)[3];
     const fill     = rgbOf(surface);
     const material = this.materialRecordCache;
 
@@ -1863,7 +1927,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     // A blend over a partly covered pixel paints its neutral color (screen's black, multiply's white) into
     // the uncovered part, a fringe on every edge; so light shades an opaque copy that takes its alpha back
-    const faint = ctx.globalAlpha < 0.999 || alphaOf(surface) < 0.999;
+    const faint = ctx.globalAlpha < 0.999 || opacity < 1;
     const plain = solid && !faint;
 
     // A wobbling or sliding body under steady light reuses its shading, stretched to the new outline;
@@ -1878,8 +1942,28 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
       const entry   = shadeCaches.get(key);
       const stretch = entry ? Math.max(Math.abs(bounds.w / entry.bounds.w - 1), Math.abs(bounds.h / entry.bounds.h - 1)) : Infinity;
+      const now     = performance.now();
 
-      if (entry && entry.key === sig && stretch < SHADE_STRETCH) return entry;
+      // The body's layout size, which a resize sets exactly and the outline's ripple or wave never moves
+      const layout  = key as { width?: number; height?: number };
+      const layoutW = layout.width ?? bounds.w;
+      const layoutH = layout.height ?? bounds.h;
+
+      if (entry && (layoutW !== entry.seenW || layoutH !== entry.seenH)) {
+        entry.changedAt = now;
+        entry.seenW = layoutW;
+        entry.seenH = layoutH;
+      }
+
+      const running = !!entry && now - entry.changedAt < SHADE_SETTLE;
+      const pending = !!entry && (layoutW !== entry.shadedW || layoutH !== entry.shadedH);
+
+      if (entry && entry.key === sig && stretch < (running ? RUN_STRETCH : SHADE_STRETCH) && (running || !pending)) {
+        // Awake until the size holds, so the settled frame re-shades at the size it landed on
+        if (pending) this.lightMoving = true;
+
+        return entry;
+      }
 
       const boxW   = bounds.w + 2 * AREA_PAD;
       const boxH   = bounds.h + 2 * AREA_PAD;
@@ -1906,7 +1990,24 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
       shadeInto(c, zoneLights, 'fixed', known);
 
-      const fresh: ShadeEntry = { key: sig, canvas, bounds: { ...bounds }, ...known, live: entry?.live ?? null, liveKey: '' };
+      // Decided once per entry: the stretch stays under RUN_STRETCH until the next rebuild, so the path never flips mid-run
+      const reach  = 1 + RUN_STRETCH + 0.01;
+      const liveOk = w * reach <= LIVE_SIDE && h * reach <= LIVE_SIDE && w * h * reach * reach <= LIVE_PIXELS;
+      const live   = liveOk ? entry?.live ?? null : null;
+
+      if (entry?.live && !live) {
+        entry.live.width  = 0;
+        entry.live.height = 0;
+      }
+
+      const fresh: ShadeEntry = {
+        key: sig, canvas, bounds: { ...bounds }, ...known,
+        live, liveOk, liveKey: '', liveW: 0, liveH: 0, liveTouched: now,
+        shadedW: layoutW, shadedH: layoutH, seenW: layoutW, seenH: layoutH, changedAt: entry?.changedAt ?? -Infinity,
+      };
+
+      if (entry) liveLayers.delete(entry);
+      if (live) liveLayers.add(fresh);
 
       shadeCaches.set(key, fresh);
 
@@ -1918,64 +2019,66 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const zoned      = rect !== undefined && zones.size > (baseKey ? 1 : 0);
     const cached     = plain && !painted && !zoned && owner && baseLights.length ? cachedShade(owner, baseLights) : null;
 
-    // An opaque, pre-shaded block filled through the outline is an ordinary textured fill, so no blend
-    // ever touches an edge pixel and the body needs no isolation
+    // One opaque, pre-shaded draw through the outline's clip: no blend touches an edge pixel, and a second draw
+    // would apply the edge coverage twice. Not a pattern: one made per frame from the changing live canvas stalled Firefox 90–270 ms
     if (cached) {
-      const w    = cached.canvas.width;
-      const h    = cached.canvas.height;
-      const boxW = bounds.w + 2 * AREA_PAD;
-      const boxH = bounds.h + 2 * AREA_PAD;
+      const w     = cached.canvas.width;
+      const h     = cached.canvas.height;
+      const boxW  = bounds.w + 2 * AREA_PAD;
+      const boxH  = bounds.h + 2 * AREA_PAD;
+      const now   = performance.now();
+      const scale = Math.hypot(device.a, device.b) || 1;
 
-      let block: HTMLCanvasElement = cached.canvas;
-
-      // The live layers redraw only when the outline moves (or caustics play), so a resting body is one fill
+      // The live layers redraw only when the outline moves (or caustics play), so a resting body is one draw
       const moving = cached.caustics.length > 0 || material.rim > 0 || material.glint > 0 || material.transmission > 0 || material.meniscus > 0;
 
-      // A frame that reuses the caustics still has to keep the engine awake for the next one
+      // While a resize runs, a layer stretched past SHARP_STRETCH is built at the outline's size
+      const fitW  = Math.max(1, Math.ceil(boxW * scale));
+      const fitH  = Math.max(1, Math.ceil(boxH * scale));
+      const sizing = now - cached.changedAt < SHADE_SETTLE || cached.shadedW !== cached.seenW || cached.shadedH !== cached.seenH;
+      // Only a resize takes that route: a wobble keeps the cached size, which measured cheaper in Chromium and WebKit
+      const exact  = !sizing || (Math.abs(fitW / w - 1) < SHARP_STRETCH && Math.abs(fitH / h - 1) < SHARP_STRETCH);
+      const liveW = exact ? w : fitW;
+      const liveH = exact ? h : fitH;
+
+      let block: HTMLCanvasElement | null = cached.canvas;
+      let blockW = w;
+      let blockH = h;
+
+      // A frame that reuses the caustics keeps the engine awake for the next one
       if (cached.caustics.length && !still) this.lightMoving = true;
 
       if (moving) {
-        const step    = Math.max(1, Math.floor(points.length / 12));
-        const outline = points.filter((_, i) => i % step === 0).map((p) => `${Math.round(p.x * 4)},${Math.round(p.y * 4)}`).join(';');
-        const anchor  = cached.caustics.length ? `${Math.round(toViewport.e)},${Math.round(toViewport.f)},${still ? '' : Math.round(time * 30)}` : '';
-        const liveKey = `${cached.key}#${material.glint},${material.transmission},${material.meniscus}#${outline}#${anchor}`;
-        const live    = (cached.live ??= ctx.canvas.ownerDocument.createElement('canvas'));
-        const lc      = live.getContext('2d');
-
-        if (lc && cached.liveKey !== liveKey) {
-          if (live.width !== w)  live.width  = w;
-          if (live.height !== h) live.height = h;
-
-          lc.setTransform(1, 0, 0, 1, 0, 0);
-          lc.globalCompositeOperation = 'source-over';
-          lc.globalAlpha = 1;
-          lc.clearRect(0, 0, w, h);
-          lc.drawImage(cached.canvas, 0, 0);
-          lc.setTransform(w / boxW, 0, 0, h / boxH, -(bounds.x - AREA_PAD) * (w / boxW), -(bounds.y - AREA_PAD) * (h / boxH));
+        block = cached.liveOk ? this.liveLayer(cached, liveW, liveH, exact, !sizing, now, (lc) => {
+          lc.setTransform(liveW / boxW, 0, 0, liveH / boxH, -(bounds.x - AREA_PAD) * (liveW / boxW), -(bounds.y - AREA_PAD) * (liveH / boxH));
           shadeInto(lc, baseLights, 'live', cached);
-          cached.liveKey = liveKey;
-        }
+        }, [
+          `${material.glint},${material.transmission},${material.meniscus}`,
+          points.filter((_, i) => i % Math.max(1, Math.floor(points.length / 12)) === 0).map((p) => `${Math.round(p.x * 4)},${Math.round(p.y * 4)}`).join(';'),
+          `${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.w)},${Math.round(bounds.h)}`,
+          cached.caustics.length ? `${Math.round(toViewport.e)},${Math.round(toViewport.f)},${still ? '' : Math.round(time * 30)}` : '',
+        ].join('#')) : null;
 
-        if (lc) block = live;
+        blockW = cached.liveW;
+        blockH = cached.liveH;
       }
 
-      const pattern = ctx.createPattern(block, 'no-repeat');
-
-      if (pattern) {
-        pattern.setTransform(new DOMMatrix().translateSelf(bounds.x - AREA_PAD, bounds.y - AREA_PAD).scaleSelf(boxW / w, boxH / h));
+      if (block) {
         ctx.save();
         ctx.globalCompositeOperation = 'source-over';
-        ctx.fillStyle = pattern;
+        ctx.clip(path);
 
-        // Firefox's software canvas filters a fractionally placed pattern per pixel (2.6 ms on a 1456 × 888 card);
-        // near its cached size, unfiltered sampling lands within half a pixel on smooth shading
+        // Firefox's software canvas filters a fractionally placed image per pixel; near its cached size,
+        // or stretched with nothing crisp in it, unfiltered sampling stays within half a pixel
         const axisAligned = Math.abs(device.b) < 1e-6 && Math.abs(device.c) < 1e-6;
+        const near        = Math.abs(device.a * boxW / blockW - 1) < SHARP_STRETCH && Math.abs(device.d * boxH / blockH - 1) < SHARP_STRETCH;
 
-        if (axisAligned && Math.abs(device.a * boxW / w - 1) < 0.02 && Math.abs(device.d * boxH / h - 1) < 0.02) {
+        if (axisAligned && (near || block === cached.canvas)) {
           ctx.imageSmoothingEnabled = false;
         }
 
-        ctx.fill(path);
+        // The live canvas can be larger than the block, hence the source rectangle
+        ctx.drawImage(block, 0, 0, blockW, blockH, bounds.x - AREA_PAD, bounds.y - AREA_PAD, boxW, boxH);
         ctx.restore();
         return;
       }
@@ -2117,6 +2220,63 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     ctx.globalCompositeOperation = painted ? 'source-atop' : 'source-over';
     ctx.drawImage(work.canvas, 0, 0, area.w, area.h, area.x, area.y, area.w, area.h);
     ctx.restore();
+  }
+
+  // The live layer at liveW × liveH device px, redrawn only when tail or the size changes; null when it can't be made
+  liveLayer (entry: ShadeEntry, liveW: number, liveH: number, exact: boolean, settled: boolean, now: number, draw: (lc: CanvasRenderingContext2D) => void, tail: string): HTMLCanvasElement | null {
+    const live = (entry.live ??= this.ownerDocument.createElement('canvas'));
+    const lc   = live.getContext('2d');
+    const key  = `${entry.key}#${tail}#${liveW}x${liveH}`;
+
+    if (!lc) {
+      return null;
+    }
+
+    entry.liveTouched = now;
+    liveLayers.add(entry);
+    scratchSweep ||= setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
+
+    // Settled, a layer with mid-run headroom falls through to be resized and redrawn
+    if (entry.liveKey === key && (!settled || (live.width === liveW && live.height === liveH))) {
+      return live;
+    }
+
+    // Mid-run it grows in steps and draws in its corner, so a run rarely reallocates it; once settled it's sized
+    // exactly, since WebKit draws an over-allocated layer out measurably slower
+    const step   = (need: number): number => Math.min(LIVE_SIDE, Math.ceil(need * 1.25 / 64) * 64);
+    const grow   = (have: number, need: number): number => (have >= need ? have : exact ? need : step(need));
+    const shrink = settled || live.width * live.height > 2 * step(liveW) * step(liveH);
+    let   allocW = shrink ? liveW : grow(live.width, liveW);
+    let   allocH = shrink ? liveH : grow(live.height, liveH);
+
+    if (allocW * allocH > LIVE_PIXELS) {
+      allocW = liveW;
+      allocH = liveH;
+    }
+
+    if (live.width !== allocW)  live.width  = allocW;
+    if (live.height !== allocH) live.height = allocH;
+
+    lc.setTransform(1, 0, 0, 1, 0, 0);
+    lc.globalCompositeOperation = 'source-over';
+    lc.globalAlpha = 1;
+
+    // paintLit caches only a fully opaque surface, so each copy replaces the last without a clear
+    if (exact) {
+      lc.drawImage(entry.canvas, 0, 0);
+    } else {
+      // The fixed layer is smooth shading, so unfiltered resampling stays within half a cached pixel
+      lc.imageSmoothingEnabled = false;
+      lc.drawImage(entry.canvas, 0, 0, liveW, liveH);
+      lc.imageSmoothingEnabled = true;
+    }
+
+    draw(lc);
+    entry.liveKey = key;
+    entry.liveW   = liveW;
+    entry.liveH   = liveH;
+
+    return live;
   }
 
   // For a capsule track painted outside paintBody (slider, range)
@@ -2437,6 +2597,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     // Scaled so pressAt's default strength launches pokeWave as set
     if (poke > 0) {
       this.body.wave(local, poke * strength / 1.12);
+      this.waving = true;
     }
 
     this.requestFrame();
@@ -2468,6 +2629,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       nearest!.body.wave(nearest!, strength);
     }
 
+    this.waving = true;
     this.requestFrame();
   }
 
@@ -2516,6 +2678,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
       body.wave(across, poke * strength / 2.24);
       body.wave(across - Math.PI, poke * strength / 2.24);
+      this.waving = true;
     }
 
     this.requestFrame();
@@ -2530,8 +2693,67 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.requestFrame();
   }
 
+  // Capture retargets the click, so a press on a slotted control stays uncaptured; nodeType, since an iframe's nodes fail instanceof
+  pressStartsOnControl (event: Event, surface: Element): boolean {
+    const path = event.composedPath();
+
+    return path.slice(0, path.indexOf(surface)).some((node) => (node as Node).nodeType === 1 && (node as Element).matches(INTERACTIVE));
+  }
+
+  // wirePress's capture lets a release outside the button still click it, so that click is cancelled
+  preventReleaseOutsideActivation (button: HTMLElement): void {
+    // A middle or right press fires auxclick, never click, so only the primary button arms the guard
+    button.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) {
+        return;
+      }
+
+      this.activationPointerId = event.pointerId;
+      this.cancelPointerClick = false;
+    });
+
+    button.addEventListener('pointerup', (event) => {
+      if (event.pointerId !== this.activationPointerId || event.button !== 0) {
+        return;
+      }
+
+      const rect = button.getBoundingClientRect();
+
+      this.cancelPointerClick =
+        event.clientX < rect.left || event.clientX > rect.right
+        || event.clientY < rect.top || event.clientY > rect.bottom;
+      this.activationPointerId = null;
+
+      // The release's click dispatches in this task, so a cancellation outliving it would catch a later gesture
+      if (this.cancelPointerClick) {
+        clearTimeout(this.cancelExpiry);
+        this.cancelExpiry = window.setTimeout(() => { this.cancelPointerClick = false; }, 0);
+      }
+    });
+
+    button.addEventListener('pointercancel', () => {
+      this.activationPointerId = null;
+      this.cancelPointerClick = false;
+    });
+
+    // detail is 0 on a keyboard or click() activation, and a click outside the button isn't the released one
+    const cancelOutsideRelease = (event: Event): void => {
+      if (!this.cancelPointerClick || (event as MouseEvent).detail === 0 || !event.composedPath().includes(button)) {
+        return;
+      }
+
+      this.cancelPointerClick = false;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+
+    // The click is composed, so the host needs the guard too
+    button.addEventListener('click', cancelOutsideRelease);
+    this.addEventListener('click', cancelOutsideRelease, { capture: true });
+  }
+
   // One pointer at a time; capture loss or blur mid-press still releases
-  wirePress (element: HTMLElement, { keyboard = true, disabled = () => this.hasAttribute('disabled') }: WirePressOptions = {}): void {
+  wirePress (element: HTMLElement, { keyboard = true, disabled = () => this.hasAttribute('disabled'), native = true }: WirePressOptions = {}): void {
     this.pressPointerId = null;
 
     element.addEventListener('pointerdown', (event) => {
@@ -2541,10 +2763,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
       this.pressPointerId = event.pointerId;
 
-      try {
-        element.setPointerCapture(event.pointerId);
-      } catch {
-        // Pointer already gone
+      if (native || !this.pressStartsOnControl(event, element)) {
+        try {
+          element.setPointerCapture(event.pointerId);
+        } catch {
+          // Pointer already gone
+        }
       }
 
       this.pressAt(event.clientX, event.clientY);
@@ -2570,6 +2794,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     element.addEventListener('pointercancel', endPress);
     element.addEventListener('lostpointercapture', endPress);
 
+    // An uncaptured press has no capture to lose
+    if (!native) {
+      element.addEventListener('pointerleave', endPress);
+    }
+
     if (!keyboard) {
       return;
     }
@@ -2577,6 +2806,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     element.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' && event.key !== ' ') {
         return;
+      }
+
+      if (!native) {
+        if (event.target !== element || disabled()) {
+          return;
+        }
+
+        event.preventDefault();
       }
 
       if (this.keyboardActive || event.repeat || disabled()) {
@@ -2589,8 +2826,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       triggerHaptic();
     });
 
+    // release() kicks the body, so a keyup with nothing held skips it
     element.addEventListener('keyup', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') {
+      if ((event.key !== 'Enter' && event.key !== ' ') || !this.keyboardActive) {
         return;
       }
 
@@ -2599,9 +2837,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     });
 
     element.addEventListener('blur', () => {
+      const held = this.keyboardActive || this.pressPointerId !== null;
+
       this.keyboardActive  = false;
       this.pressPointerId  = null;
-      this.releaseBody();
+
+      if (native || held) {
+        this.releaseBody();
+      }
     });
   }
 

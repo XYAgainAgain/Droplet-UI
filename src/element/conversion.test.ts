@@ -18,7 +18,7 @@ const isCanvas = (value: unknown): boolean =>
 const canvas = Object.values(Register).filter(isCanvas) as unknown as Array<typeof DropletElement>;
 
 test('every canvas component opts into the resolver and observes the axis attributes', () => {
-  expect(canvas).toHaveLength(19);
+  expect(canvas).toHaveLength(20);
 
   for (const ctor of canvas) {
     expect(ctor.usesResolver, ctor.name).toBe(true);

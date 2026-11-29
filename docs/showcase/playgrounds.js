@@ -190,6 +190,12 @@ export const PLAYGROUNDS = {
     note: 'Set key and hold that key anywhere on the page - the cap depresses with it.',
   },
 
+  'droplet-snippet': {
+    slot: 'npm i droplet-ui',
+    controls: [variant(), size(), bool('multiline'), bool('disabled'), text('value', 'Copy this instead'), text('label', 'Button name')],
+    note: 'Copying needs a secure page and a click or key press; the copied event fires after the clipboard accepts the text.',
+  },
+
   'droplet-divider': {
     inner: 'or',
     wrap: 'block',

@@ -11,10 +11,12 @@ const manifest = JSON.parse(readFileSync(join(ROOT, 'custom-elements.json'), 'ut
 const elements = manifest.modules.flatMap((m) => m.declarations ?? []).filter((d) => d.customElement && d.tagName);
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
-test('the manifest names all 40 canonical tags once, each with its registry legacy alias', async () => {
+test('the manifest names all 41 canonical tags once, each of the 40 from Jelly UI with its registry legacy alias', async () => {
   const { TAGS, LEGACY_TAGS } = await load('dist/esm/registry/tags.js');
   const legacyOf = new Map(Object.keys(TAGS).map((key) => [TAGS[key], LEGACY_TAGS[key]]));
   const tags = elements.map((d) => d.tagName);
+  assert.equal(tags.length, 41);
+  assert.equal(Object.keys(LEGACY_TAGS).length, 40);
   assert.equal(new Set(tags).size, tags.length);
   assert.deepEqual(new Set(tags), new Set(Object.values(TAGS)));
   for (const element of elements) {

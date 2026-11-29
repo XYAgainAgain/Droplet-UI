@@ -1,5 +1,6 @@
 import { readScopedAxis } from '../cascade/index.js';
 import { sameLights } from './signature.js';
+import { prefersReducedMotion } from '../utilities/motion.js';
 
 export type LightKind = 'point' | 'directional' | 'ambient';
 
@@ -223,23 +224,6 @@ export function totalLight (lights: readonly Light[]): number {
   return sum;
 }
 
-// The scope's document decides, so an iframe's motion setting governs its lights
-function reducedMotion (doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
-  if (!doc) {
-    return false;
-  }
-
-  const root = doc.documentElement;
-  const forced = root.getAttribute('data-droplet-motion') ?? root.getAttribute('data-jelly-motion');
-
-  if (forced === 'reduce') return true;
-  if (forced === 'no-preference') return false;
-
-  const view = doc.defaultView;
-
-  return typeof view?.matchMedia === 'function' && view.matchMedia('(prefers-reduced-motion: reduce)').matches;
-}
-
 const glow = (light: Light): number => light.intensity * (0.2126 * light.rgb[0] + 0.7152 * light.rgb[1] + 0.0722 * light.rgb[2]);
 
 function atGlow (light: Light, target: number): Light {
@@ -296,7 +280,7 @@ function admit (state: ScopeState, next: readonly Light[], doc: Document): { lig
   }
 
   const now     = performance.now();
-  const reduced = reducedMotion(doc);
+  const reduced = prefersReducedMotion(doc);
   const limit   = reduced ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
 
   if (fresh || !ramp) {
@@ -474,7 +458,7 @@ export function surfaceGate (control: object, surface: object, at: ReadonlyArray
   const blocked = (state: Received, value: number): number => {
     if (value <= state.shown || state.counted || value - state.trough < FLASH_STEP || state.trough >= FLASH_DARK) return 0;
 
-    limit ??= reducedMotion(doc) ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
+    limit ??= prefersReducedMotion(doc) ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
     state.history = state.history.filter((time) => now - time < WINDOW_MS);
 
     return state.history.length < limit ? 0 : Math.max(1, WINDOW_MS - (now - state.history[0]!));
@@ -874,7 +858,7 @@ function release (target: Element | Document, state: ScopeState, safe: boolean):
 
   if (safe && rises(state.applied, underneath(target))) {
     const now   = performance.now();
-    const limit = reducedMotion(isDocument(target) ? target : target.ownerDocument) ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
+    const limit = prefersReducedMotion(isDocument(target) ? target : target.ownerDocument) ? MAX_TRANSITIONS_REDUCED : MAX_TRANSITIONS;
 
     state.history = state.history.filter((time) => now - time < WINDOW_MS);
 

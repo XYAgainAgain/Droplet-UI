@@ -55,6 +55,12 @@ test('a liquid card idles while it is on screen and leaves the engine for every 
       resume();
       expect(await until(() => awake(liquid) && !liquid.body!.isResting()), `${reason} never resumed`).toBe(true);
     }
+
+    liquid.ripple();
+    expect(liquid.body!.waveActive).toBe(true);
+    document.documentElement.setAttribute('data-droplet-motion', 'reduce');
+    await settle(2);
+    expect(liquid.body!.waveActive, 'reduced motion left a wave traveling').toBe(false);
   } finally {
     delete (document as { hidden?: boolean }).hidden;
     host.remove();

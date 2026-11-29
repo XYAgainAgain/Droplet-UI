@@ -85,7 +85,7 @@
     "test:firefox": "vitest run --browser.name=firefox",
     "test:webkit": "vitest run --browser.name=webkit",
     "test:watch": "vitest",
-    "docs:manifest": "cem analyze",
+    "docs:manifest": "cem analyze && node scripts/check-manifest.mjs",
     "docs:data": "node scripts/build-docs-data.mjs",
     "docs": "npm run docs:manifest && npm run docs:data",
     "prepublishOnly": "npm run build && npm run docs:manifest"

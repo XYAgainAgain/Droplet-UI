@@ -4,7 +4,7 @@ import { prefersReducedMotion } from '../utilities/index.js';
 export function springIn (el: HTMLElement, origin = 'center'): void {
   el.style.transformOrigin = origin;
 
-  if (prefersReducedMotion() || !el.animate) {
+  if (prefersReducedMotion(el.ownerDocument) || !el.animate) {
     return;
   }
 
@@ -21,7 +21,7 @@ export function springIn (el: HTMLElement, origin = 'center'): void {
 
 // `done` always runs: after the exit, on cancel, or at once under reduced motion
 export function springOut (el: HTMLElement, done: () => void): void {
-  if (prefersReducedMotion() || !el.animate) {
+  if (prefersReducedMotion(el.ownerDocument) || !el.animate) {
     done();
     return;
   }
@@ -45,7 +45,7 @@ export function toastIn (el: HTMLElement): void {
 
   el.style.transformOrigin = rtl ? 'left center' : 'right center';
 
-  if (prefersReducedMotion() || !el.animate) {
+  if (prefersReducedMotion(el.ownerDocument) || !el.animate) {
     return;
   }
 
@@ -65,7 +65,7 @@ export function toastOut (el: HTMLElement, done: () => void): void {
 
   el.style.transformOrigin = rtl ? 'left center' : 'right center';
 
-  if (prefersReducedMotion() || !el.animate) {
+  if (prefersReducedMotion(el.ownerDocument) || !el.animate) {
     done();
     return;
   }

@@ -140,7 +140,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "variant",
@@ -419,7 +419,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "label",
@@ -647,8 +647,8 @@ export const COMPONENTS = [
       {
         "name": "idle",
         "type": "\"none\"",
-        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "default": "unset (this control has no resting motion)",
+        "description": "Accepted so markup and scopes shared with other controls stay valid; this control never steps its main surface at rest, so it has no resting ripple, flare, or drift under any feel and \"none\" changes nothing."
       },
       {
         "name": "checked",
@@ -913,7 +913,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -1488,8 +1488,8 @@ export const COMPONENTS = [
       {
         "name": "idle",
         "type": "\"none\"",
-        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "default": "unset (this control has no resting motion)",
+        "description": "Accepted so markup and scopes shared with other controls stay valid; this control never steps its main surface at rest, so it has no resting ripple, flare, or drift under any feel and \"none\" changes nothing."
       },
       {
         "name": "name",
@@ -1836,8 +1836,8 @@ export const COMPONENTS = [
       {
         "name": "idle",
         "type": "\"none\"",
-        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "default": "unset (this control has no resting motion)",
+        "description": "Accepted so markup and scopes shared with other controls stay valid; the thumb carries waves from ripple() but has no resting ripple, flare, or drift under any feel, so \"none\" changes nothing."
       },
       {
         "name": "min",
@@ -2175,7 +2175,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2387,7 +2387,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2680,8 +2680,8 @@ export const COMPONENTS = [
       {
         "name": "idle",
         "type": "\"none\"",
-        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "default": "unset (this control has no resting motion)",
+        "description": "Accepted so markup and scopes shared with other controls stay valid; the thumb carries waves from ripple() but has no resting ripple, flare, or drift under any feel, so \"none\" changes nothing."
       },
       {
         "name": "value",
@@ -2955,7 +2955,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "checked",
@@ -3213,7 +3213,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -3495,7 +3495,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "tone",
@@ -3682,7 +3682,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "variant",
@@ -3726,6 +3726,11 @@ export const COMPONENTS = [
         "name": "live",
         "type": "boolean",
         "description": "Adds role=\"status\" + aria-live=\"polite\" so count changes are announced."
+      },
+      {
+        "name": "squish",
+        "type": "boolean",
+        "description": "Springs on a pointer press like droplet-button, and on Enter or Space while the badge has focus (give it a tabindex); Space never scrolls the page and a held key doesn't retrigger. It adds no role and fires no click, since a badge isn't a button: a press on a slotted link or button still reaches it. Also a squish property."
       }
     ],
     "properties": [],
@@ -3849,7 +3854,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -4008,7 +4013,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "shape",
@@ -4113,8 +4118,8 @@ export const COMPONENTS = [
       {
         "name": "idle",
         "type": "\"none\"",
-        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "default": "unset (the feel decides; a liquid, plasma, or gas blob ripples at rest, dots never do)",
+        "description": "Resting motion. \"none\" stills the resting ripple of a type=\"blob\" spinner (the dots have no resting motion); unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "type",
@@ -4371,7 +4376,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "squish",
@@ -4531,7 +4536,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "selectable",
@@ -4913,7 +4918,7 @@ export const COMPONENTS = [
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
       },
       {
         "name": "key",
@@ -4995,6 +5000,267 @@ export const COMPONENTS = [
     "examples": [
       {
         "code": "<droplet-kbd key=\"Meta\">⌘</droplet-kbd><droplet-kbd key=\"Meta+k\">K</droplet-kbd>"
+      }
+    ]
+  },
+  {
+    "tag": "droplet-snippet",
+    "group": "Surfaces",
+    "summary": "Short copyable text (a command, a key, a color value, a link) in a soft-body box with a built-in copy button.",
+    "attributes": [
+      {
+        "name": "value",
+        "type": "string",
+        "description": "The text a copy writes when it should differ from what is shown. Unset, the snippet copies its shown text: trimmed with runs of whitespace collapsed on one line, exactly as authored under multiline."
+      },
+      {
+        "name": "multiline",
+        "type": "boolean",
+        "description": "Keeps line breaks and spacing as authored, and lets long content scroll both ways up to --droplet-snippet-max-height. Without it the text is one line that scrolls sideways when it overflows."
+      },
+      {
+        "name": "disabled",
+        "type": "boolean",
+        "description": "Disables the copy button and copy(), dimming only the button; the text stays readable and selectable."
+      },
+      {
+        "name": "label",
+        "type": "string",
+        "default": "\"Copy\"",
+        "description": "Accessible name of the copy button; wins over a host aria-label, which is forwarded to the button otherwise."
+      },
+      {
+        "name": "copied-label",
+        "type": "string",
+        "default": "\"Copied\"",
+        "description": "Announced to screen readers after a successful copy, through a polite status region. Set it and failed-label to translate the snippet."
+      },
+      {
+        "name": "failed-label",
+        "type": "string",
+        "default": "\"Couldn’t copy\"",
+        "description": "Announced when the clipboard refuses the write; the button shows an error mark for the moment instead of the check mark."
+      },
+      {
+        "name": "text-label",
+        "type": "string",
+        "default": "the start of the text",
+        "description": "Accessible name of the text area while its content overflows, when it becomes a scrollable region with a Tab stop. Unset, the region is named by its first 80 characters; set it to translate or shorten that."
+      },
+      {
+        "name": "dir",
+        "type": "\"ltr\" | \"rtl\" | \"auto\"",
+        "description": "The global HTML attribute, observed so a direction change on the snippet itself moves the painted button with the real one. The button always sits at the inline end, and the text keeps whatever direction its content has."
+      },
+      {
+        "name": "size",
+        "type": "\"small\" | \"medium\" | \"large\"",
+        "default": "medium",
+        "description": "Text size, padding, radius, and button size (12.5 / 14 / 15.5px text)."
+      },
+      {
+        "name": "variant",
+        "type": "\"azure\" | \"white\" | \"rose\" | \"amber\" | \"mint\" | \"platinum\" | \"graphite\"",
+        "default": "theme surface",
+        "description": "Fill/label color pair through the theme tokens. Omitting variant, intent, and color paints the theme surface with the default text color, like a card."
+      },
+      {
+        "name": "intent",
+        "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
+        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+      },
+      {
+        "name": "color",
+        "type": "string (any CSS color)",
+        "description": "Fills the card with any CSS color the browser understands (#beef69, oklch(), named colors). Text on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+      },
+      {
+        "name": "feel",
+        "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
+        "default": "gel, or the nearest data-droplet-feel scope",
+        "description": "Physics preset driving the soft body. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+      },
+      {
+        "name": "quality",
+        "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
+        "default": "medium, or the nearest data-droplet-quality scope",
+        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+      },
+      {
+        "name": "material",
+        "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
+        "default": "matte, or the nearest data-droplet-material scope",
+        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+      },
+      {
+        "name": "gloss",
+        "type": "number (0–1)",
+        "default": "the material's sharpness (0.6 for gloss)",
+        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+      },
+      {
+        "name": "softness",
+        "type": "number (0–1)",
+        "default": "unset (the feel preset's setting, else neutral)",
+        "description": "Feel knob. How far the surface gives under a press or a passing rim wave. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "bounce",
+        "type": "number (0–1)",
+        "default": "unset (the feel preset's setting, else neutral)",
+        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "viscosity",
+        "type": "number (0–1)",
+        "default": "unset (the feel preset's setting, else neutral)",
+        "description": "Feel knob. How thick and slow it moves; a thick rim wave travels slower and dies sooner. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "spread",
+        "type": "number (0–1)",
+        "default": "unset (the feel preset's setting, else neutral)",
+        "description": "Feel knob. How far a dent travels around the edge, how wide a rim wave’s fronts run, and how far they carry. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "depth",
+        "type": "number (0–1)",
+        "default": "unset (the feel preset's setting, else neutral)",
+        "description": "Feel knob. How far it presses in and tilts. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "intensity",
+        "type": "number (0–1)",
+        "default": "unset (the feel preset's setting, else neutral)",
+        "description": "Feel knob. Master gain on every push the surface takes, the resting ripple and rim waves included; 0 stills the resting ripple. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; 0.5 is neutral, and setting it replaces whatever the feel preset's bundle chose for that dial. Damping is re-solved whenever stiffness moves."
+      },
+      {
+        "name": "idle",
+        "type": "\"none\"",
+        "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
+        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+      }
+    ],
+    "properties": [
+      {
+        "name": "value",
+        "type": "string",
+        "description": "What a copy writes: the value attribute, else the shown text. Setting it reflects to the attribute; setting null removes the override."
+      },
+      {
+        "name": "disabled",
+        "type": "boolean",
+        "description": "Reflects the disabled attribute."
+      },
+      {
+        "name": "multiline",
+        "type": "boolean",
+        "description": "Reflects the multiline attribute."
+      },
+      {
+        "name": "button",
+        "type": "HTMLButtonElement",
+        "description": "The inner native copy button (available after first connect)."
+      }
+    ],
+    "methods": [
+      {
+        "signature": "copy()",
+        "description": "Writes value to the clipboard and resolves true on success, false when the clipboard refuses or the snippet is disabled; it never throws. Browsers allow the write only in a secure context and, outside Chromium with the clipboard-write permission, during a user activation such as a click, so call it from an event handler. A plain-http page falls back to a selection copy."
+      },
+      {
+        "signature": "focus(options?)",
+        "description": "Focuses the copy button."
+      },
+      {
+        "signature": "ripple(at?, strength?)",
+        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. No-op under reduced motion."
+      }
+    ],
+    "events": [
+      {
+        "name": "copied",
+        "detail": "{ text: string }",
+        "description": "After a successful copy, with the text written; bubbles and is composed, so a page can show a toast. Not cancelable, and never fired for a failed copy. The name stays clear of the native copy event the browser fires for its own clipboard actions."
+      }
+    ],
+    "slots": [
+      {
+        "name": "(default)",
+        "description": "The text to show and copy. A slotted <code>, <pre>, <kbd>, or <samp> takes the snippet’s font."
+      }
+    ],
+    "parts": [
+      {
+        "name": "text",
+        "description": "The scrolling text area; it takes a Tab stop only while its content overflows."
+      },
+      {
+        "name": "button",
+        "description": "The inner native copy button."
+      },
+      {
+        "name": "droplet",
+        "description": "The canvas (from the DropletElement base)."
+      }
+    ],
+    "cssProperties": [
+      {
+        "name": "--droplet-snippet-font",
+        "default": "var(--droplet-font-mono)",
+        "description": "Font family of the text."
+      },
+      {
+        "name": "--droplet-snippet-font-size",
+        "default": "14px",
+        "description": "Text size."
+      },
+      {
+        "name": "--droplet-snippet-padding-block",
+        "default": "10px",
+        "description": "Space above and below the text."
+      },
+      {
+        "name": "--droplet-snippet-padding-inline",
+        "default": "14px",
+        "description": "Space before the text; half of it follows the button."
+      },
+      {
+        "name": "--droplet-snippet-radius",
+        "default": "14px",
+        "description": "Corner radius of the painted box (also shapes the membrane); the button takes 0.7 of it."
+      },
+      {
+        "name": "--droplet-snippet-max-height",
+        "default": "18lh",
+        "description": "Height past which multiline content scrolls."
+      }
+    ],
+    "keyboard": [
+      {
+        "keys": "Tab / Shift+Tab",
+        "description": "Moves to the copy button, and to the text first when it overflows, so the keyboard can scroll it."
+      },
+      {
+        "keys": "Enter / Space",
+        "description": "On the button: squishes it and copies (native button activation)."
+      },
+      {
+        "keys": "Arrow keys",
+        "description": "On an overflowing text area: scrolls it."
+      }
+    ],
+    "examples": [
+      {
+        "code": "<droplet-snippet>&lt;script type=\"module\" src=\"/droplet.js\"&gt;&lt;/script&gt;</droplet-snippet>"
+      },
+      {
+        "title": "Copy something else",
+        "code": "<droplet-snippet value=\"#7C3AED\">Accent: #7C3AED</droplet-snippet>"
+      },
+      {
+        "title": "Multiline",
+        "code": "<droplet-snippet multiline>npm i droplet-ui\nnpm run build</droplet-snippet>"
       }
     ]
   },

@@ -1,0 +1,136 @@
+:host {
+  --droplet-snippet-font: var(--jelly-font-mono, var(--droplet-font-mono));
+  --droplet-snippet-font-size: 14px;
+  --droplet-snippet-padding-block: 10px;
+  --droplet-snippet-padding-inline: 14px;
+  --droplet-snippet-radius: 14px;
+  --droplet-snippet-max-height: 18lh;
+  --droplet-snippet-button-size: 32px;
+
+  max-inline-size: 100%;
+  color: var(--jelly-label, var(--droplet-label));
+  font: 500 var(--droplet-snippet-font-size)/1.5 var(--droplet-snippet-font);
+}
+
+/* After variants.css: an unstyled snippet is a surface, like a card */
+:host(:not([variant], [intent], [data-droplet-pick])) {
+  --droplet-fill: var(--jelly-color-background-surface, var(--droplet-color-background-surface));
+  --droplet-label: var(--jelly-color-foreground-default, var(--droplet-color-foreground-default));
+}
+
+:host([size="small"]) {
+  --droplet-snippet-font-size: 12.5px;
+  --droplet-snippet-padding-block: 7px;
+  --droplet-snippet-padding-inline: 11px;
+  --droplet-snippet-radius: 11px;
+  --droplet-snippet-button-size: 26px;
+}
+
+:host([size="large"]) {
+  --droplet-snippet-font-size: 15.5px;
+  --droplet-snippet-padding-block: 13px;
+  --droplet-snippet-padding-inline: 18px;
+  --droplet-snippet-radius: 17px;
+  --droplet-snippet-button-size: 38px;
+}
+
+.snippet {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  min-block-size: 100%;
+  padding-block: var(--droplet-snippet-padding-block);
+  padding-inline: var(--droplet-snippet-padding-inline) calc(var(--droplet-snippet-padding-inline) / 2);
+}
+
+:host([multiline]) .snippet {
+  align-items: flex-start;
+}
+
+.text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  -webkit-user-select: text;
+  user-select: text;
+  cursor: text;
+  scrollbar-width: thin;
+  outline: none;
+  border-radius: 4px;
+}
+
+:host([multiline]) .text {
+  overflow: auto;
+  white-space: pre;
+  max-block-size: var(--droplet-snippet-max-height);
+}
+
+::slotted(:is(code, pre, kbd, samp)) {
+  margin: 0;
+  font: inherit;
+  white-space: inherit;
+}
+
+.copy {
+  appearance: none;
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: var(--droplet-snippet-button-size);
+  block-size: var(--droplet-snippet-button-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--droplet-snippet-radius) * 0.7);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+  outline: none;
+}
+
+.copy:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.icon {
+  display: contents;
+}
+
+.status {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+:host([data-droplet-nocanvas]) .snippet {
+  border: 1px solid var(--jelly-color-border-default, var(--droplet-color-border-default));
+  border-radius: var(--droplet-snippet-radius);
+  background: var(--jelly-fill, var(--droplet-fill));
+}
+
+@media (forced-colors: active) {
+  .snippet {
+    border: 1px solid CanvasText;
+    border-radius: var(--droplet-snippet-radius);
+  }
+
+  .copy {
+    border: 1px solid ButtonText;
+    color: ButtonText;
+  }
+
+  .copy:disabled {
+    border-color: GrayText;
+    color: GrayText;
+  }
+}

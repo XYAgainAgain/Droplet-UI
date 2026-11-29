@@ -14,6 +14,8 @@ export const SAFETY_BOUNDS: Readonly<Partial<Record<keyof DropletConfig, readonl
   pokeWave: Object.freeze([0, 4]) as readonly [number, number],
   idleRipple: Object.freeze([0, 2]) as readonly [number, number],
   idleSpin: Object.freeze([0, 4]) as readonly [number, number],
+  idleFlare: Object.freeze([0, 2]) as readonly [number, number],
+  idleDrift: Object.freeze([0, 1]) as readonly [number, number],
 });
 
 export const CONFIG_KEYS = Object.keys(DEFAULT_CONFIG) as Array<keyof DropletConfig>;

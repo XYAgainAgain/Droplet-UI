@@ -39,6 +39,7 @@ export const TAGS = {
   select:      `${TAG_PREFIX}-select`,
   skeleton:    `${TAG_PREFIX}-skeleton`,
   slider:      `${TAG_PREFIX}-slider`,
+  snippet:     `${TAG_PREFIX}-snippet`,
   spinner:     `${TAG_PREFIX}-spinner`,
   switch:      `${TAG_PREFIX}-switch`,
   tabPanel:    `${TAG_PREFIX}-tab-panel`,
@@ -53,14 +54,27 @@ export type TagName = (typeof TAGS)[keyof typeof TAGS];
 
 export type TagKey = keyof typeof TAGS;
 
-// Jelly UI's tags, registered forever as thin subclasses (src/compat)
+// Jelly UI 1.1.0's elements, each with a jelly-* twin forever (src/compat); a newer element is canonical only
+const LEGACY_KEYS = [
+  'accordion', 'alert', 'badge', 'breadcrumbs', 'button', 'card', 'checkbox', 'chip', 'collapsible', 'dialog',
+  'divider', 'drawer', 'iconButton', 'input', 'kbd', 'label', 'menu', 'menuItem', 'option', 'otp',
+  'pagination', 'popover', 'progress', 'radio', 'radioGroup', 'range', 'resizable', 'segment', 'segmented', 'select',
+  'skeleton', 'slider', 'spinner', 'switch', 'tabPanel', 'tabs', 'textarea', 'theme', 'toaster', 'tooltip',
+] as const satisfies readonly TagKey[];
+
+export type LegacyTagKey = (typeof LEGACY_KEYS)[number];
+
 export const LEGACY_TAGS = Object.freeze(Object.fromEntries(
-  Object.entries(TAGS).map(([key, tag]) => [key, LEGACY_PREFIX + tag.slice(TAG_PREFIX.length)]),
-)) as { readonly [K in TagKey]: string };
+  LEGACY_KEYS.map((key) => [key, LEGACY_PREFIX + TAGS[key].slice(TAG_PREFIX.length)]),
+)) as { readonly [K in LegacyTagKey]: string };
+
+export function hasLegacyTag (key: TagKey): key is LegacyTagKey {
+  return Object.hasOwn(LEGACY_TAGS, key);
+}
 
 // Library children may be authored under either name, so lookups match both
 export function anyTag (key: TagKey): string {
-  return `${TAGS[key]}, ${LEGACY_TAGS[key]}`;
+  return hasLegacyTag(key) ? `${TAGS[key]}, ${LEGACY_TAGS[key]}` : TAGS[key];
 }
 
 const LIBRARY_TAGS: ReadonlySet<string> = new Set([...Object.values(TAGS), ...Object.values(LEGACY_TAGS)]);

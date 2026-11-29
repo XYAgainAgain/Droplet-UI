@@ -222,7 +222,7 @@ export class DropletDialog extends HTMLElementBase {
 
     this.syncLabel();
 
-    if (!prefersReducedMotion() && this.dialog.animate) {
+    if (!prefersReducedMotion(this.ownerDocument) && this.dialog.animate) {
       this.dialog.animate(
         [
           { opacity: 0, transform: 'translateY(12px) scale(0.97)' },

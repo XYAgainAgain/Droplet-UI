@@ -146,8 +146,13 @@ function notifyIfMotionChanged (doc: Document): void {
   }
 
   notifiedMotions.set(doc, motion);
-  ensureEventBridge(window);
-  window.dispatchEvent(new CustomEvent('droplet-motion-change'));
+
+  const view = doc.defaultView;
+
+  if (view) {
+    ensureEventBridge(view);
+    view.dispatchEvent(new CustomEvent('droplet-motion-change'));
+  }
 }
 
 interface TokenWatch {

@@ -28,7 +28,7 @@ after(() => rmSync(WORK, { recursive: true, force: true }));
 
 const ENTRIES = [
   'droplet-ui', 'droplet-ui/core', 'droplet-ui/register', 'droplet-ui/compat', 'droplet-ui/experimental',
-  'droplet-ui/button', 'droplet-ui/select', 'droplet-ui/tabs',
+  'droplet-ui/button', 'droplet-ui/select', 'droplet-ui/tabs', 'droplet-ui/snippet',
 ];
 
 test('every documented entry point evaluates in plain Node and registers nothing', () => {
@@ -68,9 +68,12 @@ test('a strict TypeScript consumer type-checks against the published declaration
     import { defineButton, TAGS } from 'droplet-ui/register';
     import { JellyButton, defineCompat } from 'droplet-ui/compat';
     import { DropletSelect } from 'droplet-ui/select';
+    import { DropletSnippet, defineSnippet } from 'droplet-ui/snippet';
     const config: Partial<DropletConfig> = { pressure: 1 };
     const tag: string = TAGS.button;
-    export const pieces = [DropletElement, JellyElement, defineAll, DropletBody, defineButton, JellyButton, defineCompat, DropletSelect, config, tag];
+    const snippetTag: 'droplet-snippet' = TAGS.snippet;
+    const copied = (el: DropletSnippet): Promise<boolean> => el.copy();
+    export const pieces = [DropletElement, JellyElement, defineAll, DropletBody, defineButton, JellyButton, defineCompat, DropletSelect, DropletSnippet, defineSnippet, copied, config, tag, snippetTag];
   `);
   writeFileSync(join(APP, 'tsconfig.json'), JSON.stringify({
     compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM', 'DOM.Iterable'], skipLibCheck: false },

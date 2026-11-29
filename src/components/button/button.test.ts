@@ -27,6 +27,28 @@ test('upgrades and renders a real inner <button>', async () => {
   host.remove();
 });
 
+test('a press held across a reparent releases once, and the key coming up later adds no second kick', async () => {
+  const host = mount('<droplet-button>Go</droplet-button>');
+  const el = host.querySelector('droplet-button') as DropletButton;
+  const key = (type: string): boolean => el.button.dispatchEvent(new KeyboardEvent(type, { key: 'Enter', bubbles: true, cancelable: true }));
+
+  await settle(3);
+  el.button.focus();
+  key('keydown');
+  expect(el.keyboardActive).toBe(true);
+  el.remove();
+  expect(el.body!.state.pointerActive).toBe(false);
+  expect(el.keyboardActive).toBe(false);
+  host.append(el);
+  el.button.focus();
+  const pressV = el.body!.state.pressV;
+  key('keyup');
+  expect(el.body!.state.pressV).toBe(pressV);
+  expect(el.keyboardActive).toBe(false);
+
+  host.remove();
+});
+
 test('disabled reflects onto the inner button and back', async () => {
   const host = mount('<droplet-button disabled>Go</droplet-button>');
   const el = host.querySelector('droplet-button') as DropletButton;
@@ -78,7 +100,7 @@ test('type="submit" drives the closest light-DOM form', async () => {
   host.remove();
 });
 
-test('does not activate when a pointer is released outside the button', async () => {
+test('does not activate when a pointer is released outside the button, and a release with no click spares the next activation', async () => {
   const host = mount('<droplet-button>Go</droplet-button>');
   const el = host.querySelector('droplet-button') as DropletButton;
   const onClick = vi.fn();
@@ -93,6 +115,23 @@ test('does not activate when a pointer is released outside the button', async ()
   button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
 
   expect(onClick).not.toHaveBeenCalled();
+
+  const releaseOutside = (pressed: number): void => {
+    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 2, button: pressed, clientX: 0, clientY: 0 }));
+    button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 2, button: pressed, clientX: -100, clientY: -100 }));
+  };
+
+  releaseOutside(1);
+  expect(el.cancelPointerClick).toBe(false);
+
+  releaseOutside(0);
+  el.click();
+  expect(onClick).toHaveBeenCalledTimes(1);
+
+  releaseOutside(0);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+  expect(onClick).toHaveBeenCalledTimes(2);
 
   host.remove();
 });

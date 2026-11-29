@@ -22,6 +22,7 @@ import variantStyles    from '../../styles/variants.css?inline';
  * @attr {boolean} outline - Render a hollow pill with a colored rim.
  * @attr {boolean} instant - Skip the fill crossfade on a variant swap.
  * @attr {boolean} live - Announce content changes to assistive technology.
+ * @attr {boolean} squish - Spring on a pointer press, and on Enter or Space while focused; it adds no role and fires no click, since a badge is no button.
  * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square.
  * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
  * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
@@ -49,10 +50,21 @@ export class DropletBadge extends DropletElement {
 
   static override delegatesFocus = false;
 
+  static override REPLAYED: readonly string[] = [...DropletElement.REPLAYED, 'squish'];
+
   mutationObserver: MutationObserver | null = null;
+  squishWired = false;
 
   static get observedAttributes (): string[] {
-    return ['live', 'shape', ...DropletElement.AXIS_ATTRIBUTES];
+    return ['live', 'shape', 'squish', ...DropletElement.AXIS_ATTRIBUTES];
+  }
+
+  get squish (): boolean {
+    return this.hasAttribute('squish');
+  }
+
+  set squish (value: boolean) {
+    this.toggleAttribute('squish', Boolean(value));
   }
 
   override styles (): string {
@@ -123,6 +135,30 @@ export class DropletBadge extends DropletElement {
 
     this.mutationObserver = new MutationObserver(() => this.centerPop(0.7));
     this.mutationObserver.observe(this, { childList: true, characterData: true, subtree: true });
+
+    this.syncSquish();
+  }
+
+  // Wired once, on first use; switching it off lets go of a press in progress
+  syncSquish (): void {
+    if (isLegacy(this)) {
+      return;
+    }
+
+    if (this.hasAttribute('squish')) {
+      if (!this.squishWired) {
+        this.squishWired = true;
+        this.wirePress(this, { native: false, disabled: () => !this.hasAttribute('squish') });
+      }
+
+      return;
+    }
+
+    if (this.keyboardActive || this.pressPointerId !== null) {
+      this.keyboardActive = false;
+      this.pressPointerId = null;
+      this.releaseBody();
+    }
   }
 
   // Re-arms the observer disconnectedCallback dropped
@@ -142,6 +178,11 @@ export class DropletBadge extends DropletElement {
 
     if (name === 'shape') {
       this.reshapeMembrane();
+      return;
+    }
+
+    if (name === 'squish') {
+      this.syncSquish();
       return;
     }
 

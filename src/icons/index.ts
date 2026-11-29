@@ -15,6 +15,8 @@ import heart           from './heart.svg?raw';
 import weatherMoon     from './weather-moon.svg?raw';
 import weatherSunny    from './weather-sunny.svg?raw';
 import themeAuto       from './theme-auto.svg?raw';
+import copy            from './copy.svg?raw';
+import checkmark       from './checkmark.svg?raw';
 import animalRabbitFilled from './animal-rabbit-filled.svg?raw';
 import animalRabbitOffFilled from './animal-rabbit-off-filled.svg?raw';
 import animalRabbitRegular from './animal-rabbit-regular.svg?raw';
@@ -33,6 +35,8 @@ export const ICONS = {
   'weather-moon':     weatherMoon,
   'weather-sunny':    weatherSunny,
   'theme-auto':       themeAuto,
+  'copy':             copy,
+  'checkmark':        checkmark,
   'animal-rabbit-filled':     animalRabbitFilled,
   'animal-rabbit-off-filled': animalRabbitOffFilled,
   'animal-rabbit-regular':    animalRabbitRegular,
