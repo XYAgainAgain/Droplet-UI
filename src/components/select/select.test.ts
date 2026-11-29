@@ -86,7 +86,6 @@ test('submits the selected value in a form', async () => {
 
 const OPTIONS = '<droplet-option value="a">Alpha</droplet-option><droplet-option value="b">Bravo</droplet-option><droplet-option value="c">Charlie</droplet-option>';
 
-// Short enough to clip an in-flow panel
 function scroller (): { host: HTMLDivElement; box: HTMLElement; el: DropletSelect } {
   const host = mount(`
     <div class="box" style="overflow: auto; height: 160px; width: 320px; margin-top: 40px">

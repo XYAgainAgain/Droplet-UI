@@ -18,7 +18,6 @@ import { readToken } from '../theme/token-read.js';
 
 export type FieldControl = HTMLInputElement | HTMLTextAreaElement;
 
-// Each component appends more
 export const FIELD_ATTRIBUTES: readonly string[] = [
   'id', 'value', 'placeholder', 'label', 'disabled', 'readonly',
   'autocomplete', 'no-autofill', 'size', ...FORWARDED_ARIA, ...DropletElement.AXIS_ATTRIBUTES,
@@ -43,7 +42,7 @@ const BLOCKING_TYPES = new Set([
 
 type LabelRefs = { ariaLabelledByElements: Element[] | null };
 
-// HTML "rules for parsing non-negative integers"; anything else is -1
+// HTML "rules for parsing non-negative integers"; -1 otherwise
 function readLength (el: Element, name: string): number {
   const n = parseInt(el.getAttribute(name) ?? '', 10);
 
@@ -140,15 +139,13 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   // HTML dirty value flag: once set, the value attribute stops driving the value
   dirty = false;
 
-  // Applied when the inner control is built
   pendingValue: string | null = null;
 
   customMessage = '';
 
-  // Set by formDisabledCallback
   formDisabled = false;
 
-  // Set once the user commits an edit or a submit finds the field invalid
+  // Set when the user commits an edit or a submit finds the field invalid
   userInteracted = false;
 
   ariaLink = new AriaLink(this, () => this.refreshAria());
@@ -162,11 +159,10 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     this.addEventListener('click', this);
   }
 
-  // Subclasses call this from onBuilt()
   attachControl (control: FieldControl): void {
     this.control = control;
 
-    // An ancestor <fieldset disabled> can precede its first formDisabledCallback
+    // Mirrors connectedCallback in form-control.ts
     if (!this.hasAttribute('disabled')) {
       this.formDisabled ||= this.matches(':disabled');
     }
@@ -379,7 +375,6 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     this.onValueApplied();
   }
 
-  // droplet-input's file type overrides this
   formValue (): string | FormData | null {
     return this.control!.value;
   }
@@ -445,7 +440,6 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     return this.internals.states.has('user-invalid') || (aria !== '' && aria !== 'false');
   }
 
-  // droplet-input overrides; a textarea never blocks implicit submission
   blocksImplicitSubmission (): boolean {
     return false;
   }
@@ -526,10 +520,9 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     this.requestFrame();
   }
 
-  // Subclasses ripple the membrane here
   handleInput (): void {}
 
-  // A <label> activating the host moves focus inside
+  // Mirrors onLabelActivation in form-control.ts
   handleHostClick (event: Event): void {
     const control = this.control;
 
@@ -573,7 +566,6 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   set value (v: string) {
     const next = v === null ? '' : String(v);
 
-    // Native file inputs refuse a scripted filename; only clearing is allowed
     if (next !== '' && this.fileField) {
       throw new DOMException('A file input may only be programmatically set to the empty string.', 'InvalidStateError');
     }
@@ -696,7 +688,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     if (this.control) {
       this.updateValidity();
     } else if (this.customMessage) {
-      // Before build there is no anchor yet; the form still has to see the error
+      // No anchor before build, but the form must see the error
       this.internals.setValidity({ customError: true }, this.customMessage);
     } else {
       this.internals.setValidity({});

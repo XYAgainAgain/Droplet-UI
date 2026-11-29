@@ -19,29 +19,29 @@ import chipStyles        from './chip.css?inline';
  *
  * @slot - The chip label.
  *
- * @attr {boolean} selectable - Make the chip a toggle button.
- * @attr {boolean} selected - Selected state (for selectable chips).
- * @attr {boolean} removable - Show a ✕ button that removes the chip.
- * @attr {boolean} disabled - Disable interaction.
+ * @attr {boolean} selectable - Makes the chip a toggle button.
+ * @attr {boolean} selected - Whether the chip is selected. Applies to selectable chips only.
+ * @attr {boolean} removable - Shows a ✕ button that removes the chip.
+ * @attr {boolean} disabled - Disables interaction.
  * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square.
  * @attr {"small"|"medium"|"large"} size - Chip size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Selected fill hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
  * @fires change - When a selectable chip toggles.
- * @fires remove - Cancelable; fires before a removable chip animates out.
+ * @fires remove - Before a removable chip animates out. Cancelable.
  *
  * @csspart chip - The capsule.
  * @csspart main - The label or toggle button.
@@ -107,7 +107,7 @@ export class DropletChip extends DropletElement {
     const h      = height - 6;
     const square = this.getAttribute('shape') === 'square';
 
-    // A px radius token wins; the 999px pill default takes the ratio
+    // Mirrors shape() in badge/index.ts
     const declared = parseFloat(readToken(getComputedStyle(this), 'chip-radius'));
     const radius   = Number.isFinite(declared) && declared < 900 ? Math.min(declared, h / 2) : (square ? h * 0.32 : h / 2);
 
@@ -129,7 +129,7 @@ export class DropletChip extends DropletElement {
     return this.mixFill(this.hasAttribute('selected') ? 1 : 0);
   }
 
-  // Resolved every paint so runtime token overrides recolor the chip; don't cache
+  // Not cached: runtime token overrides recolor the chip
   mixFill (t: number): string {
     return this.mixColor('var(--jelly-fill, var(--droplet-fill))', 'var(--jelly-on, var(--droplet-on))', t);
   }

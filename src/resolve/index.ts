@@ -6,11 +6,11 @@ import { CONFIG_KEYS, clampToBounds, isConfigKey } from './bounds.js';
 import { getPreset } from '../presets/index.js';
 // Registers the built-in feels, so every resolver consumer sees gel
 import '../presets/feel.js';
-import { applyKnobs } from './knobs.js';
+import { applyDerived, applyKnobs } from './knobs.js';
 import type { Knobs } from './knobs.js';
 
 export { SAFETY_BOUNDS, clampToBounds, isConfigKey, sameConfig } from './bounds.js';
-export { KNOBS, applyKnobs, readKnob } from './knobs.js';
+export { KNOBS, applyDerived, applyKnobs, motionGain, readKnob } from './knobs.js';
 export type { Knob, Knobs } from './knobs.js';
 
 export type Quality = 'low' | 'medium' | 'high';
@@ -23,6 +23,8 @@ export interface ResolveInputs {
   raw?: Partial<DropletConfig> | null;
   quality?: Quality;
   document?: Document;
+  /* A jelly-* tag naming no feel: no gel ring and no press depth, so with no dials set Jelly UI's record stands */
+  legacy?: boolean;
 }
 
 export interface Resolved {
@@ -30,9 +32,17 @@ export interface Resolved {
   readonly provenance: Readonly<Record<keyof DropletConfig, Source>>;
   readonly feel: string;
   readonly quality: Quality;
+  /* The feel's bundle with the element's knobs over it */
+  readonly knobs: Readonly<Knobs>;
+  readonly legacy: boolean;
 }
 
 export const DEFAULT_FEEL = 'gel';
+
+// Press depth for droplet-* tags; the depth dial scales the sink, and axisDepth the tilt
+const DROPLET_BASELINE: Partial<DropletConfig> = { pressSink: 3, pressTilt: 0.5 };
+// Gel's jiggle, matching bounce 0.85's loosening, so 0.5 on every dial is gel
+const DROPLET_RING = 2.2 ** 0.7;
 
 const QUALITY_CAPS: Readonly<Record<Quality, Readonly<Partial<Record<keyof DropletConfig, number>>>>> = Object.freeze({
   low: Object.freeze({ samples: 120, normalBlendPasses: 2 }),
@@ -72,6 +82,7 @@ export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
   const config: DropletConfig = { ...DEFAULT_CONFIG };
   const provenance = {} as Record<keyof DropletConfig, Source>;
   for (const key of CONFIG_KEYS) provenance[key] = 'baseline';
+  if (!inputs.legacy) Object.assign(config, DROPLET_BASELINE);
 
   applyLayer(config, provenance, inputs.profile, 'profile');
 
@@ -83,14 +94,30 @@ export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
   const preset = found ?? getPreset<Partial<DropletConfig> & { knobs?: Knobs }>('feel', DEFAULT_FEEL, inputs.document);
   applyLayer(config, provenance, preset, 'feel');
 
-  // A preset's knob bundle first, the element's knobs over it, both relative to the record so far
-  const knobs = { ...(preset as { knobs?: Knobs } | null)?.knobs, ...inputs.knobs };
-  for (const key of applyKnobs(config, knobs)) {
+  // The preset's knob bundle, then the element's finite dials over it
+  const knobs: Knobs = { ...(preset as { knobs?: Knobs } | null)?.knobs };
+  for (const [name, value] of Object.entries(inputs.knobs ?? {})) {
+    if (typeof value === 'number' && Number.isFinite(value)) knobs[name as keyof Knobs] = Math.min(1, Math.max(0, value));
+  }
+
+  // A jelly-* tag gets press depth only when its page sets the depth dial
+  if (inputs.legacy) {
+    config.pressSink = knobs.depth === undefined ? 0 : DROPLET_BASELINE.pressSink!;
+    config.pressTilt = knobs.depth === undefined ? 0 : DROPLET_BASELINE.pressTilt!;
+  }
+
+  for (const key of applyKnobs(config, knobs, inputs.legacy ? 1 : DROPLET_RING)) {
     config[key] = clampToBounds(key, config[key]);
     provenance[key] = 'knob';
   }
 
   applyLayer(config, provenance, inputs.raw, 'raw');
+
+  // A key the page set in raw wins over a derived setting from any layer
+  for (const [key, from] of applyDerived(config, new Set(CONFIG_KEYS.filter((key) => provenance[key] === 'raw')))) {
+    config[key] = clampToBounds(key, config[key]);
+    provenance[key] = provenance[from];
+  }
 
   const quality = parseQuality(inputs.quality);
   for (const [key, cap] of Object.entries(QUALITY_CAPS[quality])) {
@@ -106,5 +133,7 @@ export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
     provenance: Object.freeze(provenance),
     feel,
     quality,
+    knobs: Object.freeze(knobs),
+    legacy: inputs.legacy === true,
   });
 }

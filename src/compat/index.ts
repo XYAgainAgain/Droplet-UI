@@ -257,7 +257,7 @@ export class JellyTabPanel extends DropletTabPanel {
 export class JellyTabs extends DropletTabs {
   static readonly legacy = true;
   static override define (options?: DefineOptions): DefineResult {
-    return defineStrict([[LEGACY_TAGS.tabs, JellyTabs]], options);
+    return defineStrict([[LEGACY_TAGS.segmented, JellySegmented], [LEGACY_TAGS.segment, JellySegment], [LEGACY_TAGS.tabPanel, JellyTabPanel], [LEGACY_TAGS.tabs, JellyTabs]], options);
   }
 }
 
@@ -271,7 +271,7 @@ export class JellyBreadcrumbs extends DropletBreadcrumbs {
 export class JellyPagination extends DropletPagination {
   static readonly legacy = true;
   static override define (options?: DefineOptions): DefineResult {
-    return defineStrict([[LEGACY_TAGS.pagination, JellyPagination]], options);
+    return defineStrict([[LEGACY_TAGS.button, JellyButton], [LEGACY_TAGS.pagination, JellyPagination]], options);
   }
 }
 
@@ -367,8 +367,8 @@ const LEGACY_REGISTRATION: ReadonlyArray<DefineEntry> = [
   [LEGACY_TAGS.drawer, JellyDrawer],
 ];
 
-// The canonical batch comes too, since tabs, pagination, and the toaster create
-// canonical children; warns and skips a foreign owner like the root entry
+// The canonical batch comes too, since dropletToast() creates a canonical toaster;
+// warns and skips a foreign owner like the root entry
 export function defineCompat (options: DefineOptions = {}): DefineResult {
   return defineElements([...REGISTRATION, ...LEGACY_REGISTRATION], { ...options, strict: options.strict ?? false });
 }

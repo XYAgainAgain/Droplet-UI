@@ -21,6 +21,8 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import drawerStyles             from './drawer.css?inline';
 import { hostRelink } from '../../theme/relink.js';
+import { motionGain, readKnob } from '../../resolve/index.js';
+import { replayProperties } from '../../element/configure.js';
 
 interface SlideFrames {
   off: string;
@@ -37,7 +39,8 @@ interface SlideFrames {
  *
  * @attr {boolean} open - Whether the drawer is shown.
  * @attr {"end"|"start"|"right"|"left"|"bottom"} side - Which edge it slides from.
- * @attr {string} label - Accessible name (else the first heading is used).
+ * @attr {string} label - Accessible name. When unset, the control uses the first heading.
+ * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
  *
  * @fires open - When the drawer opens.
  * @fires close - When the drawer closes.
@@ -71,7 +74,17 @@ export class DropletDrawer extends HTMLElementBase {
     return ['open', 'label'];
   }
 
+  get intensity (): number | null {
+    return readKnob(this.getAttribute('intensity'));
+  }
+
+  set intensity (value: number | string | null | undefined) {
+    if (value === null || value === undefined) this.removeAttribute('intensity');
+    else this.setAttribute('intensity', String(value));
+  }
+
   connectedCallback (): void {
+    replayProperties(this, ['intensity']);
     ensureThemeTokens(this.ownerDocument);
 
     if (this.built) {
@@ -116,7 +129,7 @@ export class DropletDrawer extends HTMLElementBase {
   }
 
   disconnectedCallback (): void {
-    // Modal lifecycle mirrors DropletDialog, which explains this guard
+    // The modal lifecycle mirrors dialog/index.ts
     queueMicrotask(() => {
       if (this.isConnected || !this.modalActive) {
         return;
@@ -201,7 +214,6 @@ export class DropletDrawer extends HTMLElementBase {
 
     this.openers = captureOpeners();
 
-    // Stack slot taken before the move, as in dialog
     lockScroll();
     pushModal(this);
 
@@ -231,7 +243,6 @@ export class DropletDrawer extends HTMLElementBase {
     }
   }
 
-  // Mirrors reattach in dialog/index.ts
   reattach (): void {
     const closing   = this.closing;
     const openers   = this.openers;
@@ -263,7 +274,6 @@ export class DropletDrawer extends HTMLElementBase {
     const openers = this.openers;
     const wasTop  = this.teardownModal(this.isConnected);
 
-    // A reconnect during the restore reopened it; that session owns focus
     if (this.modalActive) {
       return;
     }
@@ -352,12 +362,13 @@ export class DropletDrawer extends HTMLElementBase {
       return;
     }
 
-    const m = this.frames();
+    const m    = this.frames();
+    const gain = motionGain(readKnob(this.getAttribute('intensity')));
 
     sheet.animate(
       [
         { transform: m.off, opacity: 0.5 },
-        { transform: m.over, opacity: 1, offset: 0.78 },
+        { transform: m.over.replace(/-?1%/, (over) => `${parseFloat(over) * gain}%`), opacity: 1, offset: 0.78 },
         { transform: m.rest },
       ],
       { duration: 560, easing: 'cubic-bezier(.18,.84,.26,1)' },

@@ -56,8 +56,7 @@ function parseChord (value: string): Chord {
   return { key: key.toLowerCase(), modifiers };
 }
 
-// Ctrl, Alt, and Meta must match exactly; Shift counts only when named, since it types characters.
-// AltGr reports Ctrl+Alt on Windows.
+// Ctrl, Alt, and Meta match exactly; Shift only when named. AltGr reports Ctrl+Alt on Windows.
 function modifiersMatch (event: KeyboardEvent, chord: Chord): boolean {
   const altGraph = event.getModifierState?.('AltGraph') ?? false;
 
@@ -72,7 +71,6 @@ function modifiersMatch (event: KeyboardEvent, chord: Chord): boolean {
   return !chord.modifiers.has('shiftKey') || event.shiftKey;
 }
 
-// The nearest data-droplet-shortcuts ancestor wins, crossing shadow roots like the cascade
 function shortcutsOff (el: Element): boolean {
   let node: Element | null = el;
 
@@ -90,32 +88,30 @@ function shortcutsOff (el: Element): boolean {
 }
 
 /**
- * A tactile keyboard key. With `key="…"` it mirrors that physical key
- * document-wide, depressing whenever the key is held.
+ * A tactile keyboard key. With `key="…"` it mirrors that physical key document-wide, and stays pressed while the key is held.
  *
- * The typing guard cannot see an editable control inside a closed shadow root; a component
- * with one should set `data-droplet-shortcuts="off"` on its host while editing.
+ * The typing guard cannot see an editable control inside a closed shadow root. A component with one should set `data-droplet-shortcuts="off"` on its host while the user edits.
  *
  * @element droplet-kbd
  *
- * @slot - The key label (a letter, symbol or icon).
+ * @slot - The key label (a letter, symbol, or icon).
  *
- * @attr {string} key - A `KeyboardEvent.key` value to mirror document-wide, optionally led by modifiers (`Meta+k`, `Control+Shift+p`). Skipped while typing in a field, with Ctrl, Alt, or Meta held that the value does not name, or inside a `data-droplet-shortcuts="off"` scope (WCAG 2.1.4).
- * @attr {boolean} decorative - A display-only hint: no role and no tab stop, so it can sit inside a button whose accessible name still includes the key text.
+ * @attr {string} key - A `KeyboardEvent.key` value to mirror document-wide, with optional leading modifiers (`Meta+k`, `Control+Shift+p`). The keycap ignores the key while the user types in a field. It also ignores the key when Ctrl, Alt, or Meta is held and the value does not name that modifier. Inside a `data-droplet-shortcuts="off"` scope it ignores every key (WCAG 2.1.4).
+ * @attr {boolean} decorative - Makes the key a visual hint only, with no role and no tab stop. It can then sit inside a button, and the button's accessible name still includes the key text.
  * @attr {"small"|"medium"|"large"} size - Keycap size.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
- * @fires click - When a non-decorative keycap is activated by keyboard: Enter on keydown, Space on keyup.
+ * @fires click - When the keyboard activates a non-decorative keycap: Enter on keydown, Space on keyup.
  *
  * @csspart cap - The keycap surface.
  */
@@ -183,7 +179,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
   }
 
   attributeChangedCallback (name: string): void {
-    // Fires synchronously on every write, same value included, so library writes set ownsTabIndex after
+    // Fires on every write, same value included, so library writes set ownsTabIndex after
     if (name === 'tabindex') {
       this.ownsTabIndex = false;
       return;
@@ -237,7 +233,6 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     }
   }
 
-  // Re-arms the mirror disconnectedCallback dropped
   override connectedCallback (): void {
     super.connectedCallback();
 
@@ -271,8 +266,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
       this.press();
     };
 
-    // Ungated, so a cap pressed before focus moved into a field still rises.
-    // Releasing a modifier releases too: macOS drops a key's keyup while Meta is held.
+    // Ungated, so a cap held as focus enters a field rises. A modifier keyup releases: macOS drops keyup under Meta.
     this.onDocumentKeyUp = (event) => {
       if (matches(event) || [...chord.modifiers].some((flag) => MODIFIER_KEYS[flag] === event.key)) {
         this.releaseMirror();
@@ -387,7 +381,6 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     }
   }
 
-  // Rises only once no press source still holds it
   release (): void {
     if (this.pointerPressed || this.keyboardActive || this.mirrorPressed || !this.classList.contains('pressed')) {
       return;

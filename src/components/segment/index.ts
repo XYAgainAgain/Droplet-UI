@@ -13,7 +13,7 @@ interface SegmentParent extends HTMLElement {
  *
  * @slot - The segment's visible label.
  *
- * @attr {string} value - Submitted value (defaults to the trimmed text).
+ * @attr {string} value - Submitted value. Default: the trimmed text.
  * @attr {boolean} selected - Whether this segment is initially selected.
  * @attr {boolean} disabled - Whether this segment cannot be selected.
  */

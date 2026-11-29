@@ -7,7 +7,7 @@ export type LightKind = 'point' | 'directional' | 'ambient';
 // A CSS color, or an [r, g, b] triple in 0–1 from a shader uniform
 export type LightColor = string | readonly [number, number, number];
 
-// Viewport CSS px; a missing edge is unbounded, so { top: y } means everything below y
+// Viewport CSS px; a missing edge is unbounded
 export interface LightRegion {
   top?: number;
   right?: number;
@@ -27,7 +27,7 @@ export interface DropletLight {
   intensity?: number;
   softness?: number;
   region?: LightRegion | null;
-  // 0–1: how strongly this light's caustic pattern shows, as when it arrives through moving water
+  // 0–1
   caustics?: number;
   id?: string;
 }
@@ -67,7 +67,7 @@ const DEFAULT_POINT_HEIGHT = 400;
 const DEFAULT_ELEVATION = 45;
 const DEFAULT_FEATHER = 3;
 
-// Far past anything a control shows, yet small enough that sums stay finite
+// Keeps sums finite
 const MAX_INTENSITY = 1000;
 
 // A change above this share of total light is a transition
@@ -88,7 +88,7 @@ export const LIGHT_CHANGE_EVENT = 'droplet-light-change';
 
 interface Ramp {
   start: number;
-  // Each rising light's glow when the ramp began, and the most it has shown since
+  // Each rising light's glow at ramp start, and its peak since
   from: Map<string, number>;
   top: Map<string, number>;
 }
@@ -101,11 +101,11 @@ interface ScopeState {
   flashSafety: boolean;
   clearing: boolean;
   ramp: Ramp | null;
-  // performance.now() when the queued continuation fires
+  // performance.now() ms
   due: number;
 }
 
-// Light sets from scopes that opted out of flash safety, which the per-control stage skips too
+// Sets from scopes with flash safety off; the per-control gate skips them too
 const unguarded = new WeakSet<readonly Light[]>();
 
 export function flashGuarded (lights: readonly Light[]): boolean {
@@ -114,10 +114,10 @@ export function flashGuarded (lights: readonly Light[]): boolean {
 
 const scopes = new WeakMap<Element | Document, ScopeState>();
 
-// Flash history outlives a cleared scope, so clearing and setting again stays in the envelope
+// Flash history outlives a clear, so clear-then-set can't reset the count
 const afterimages = new WeakMap<Element | Document, { history: number[]; at: number }>();
 
-// Scopes with anchored lights (point, region, or caustics), the only ones where position and scroll matter
+// Scopes with anchored() lights, the only ones where position and scroll matter
 const positionalScopes = new Set<Element | Document>();
 const colorCache = new Map<string, readonly [number, number, number]>();
 
@@ -213,7 +213,7 @@ export function normalizeLight (light: DropletLight, index = 0): Light {
   });
 }
 
-// Rec. 709 luma, a cheap stand-in for how bright a light set reads
+// Rec. 709 luma
 export function totalLight (lights: readonly Light[]): number {
   let sum = 0;
 
@@ -232,8 +232,7 @@ function atGlow (light: Light, target: number): Light {
   return Object.freeze({ ...light, intensity: own > 0 ? light.intensity * (target / own) : 0 });
 }
 
-// A flash is a rise and its fall, so this counts rises: three a second, two reduced (WCAG 2.2 SC 2.3.1). One rise
-// is one ramp, which the lights in it finish without another count; a light that falls mid-ramp leaves it.
+// Counts rises against WCAG 2.2 SC 2.3.1; a ramp's lights finish uncounted unless they fall mid-ramp
 function admit (state: ScopeState, next: readonly Light[], doc: Document): { lights: readonly Light[]; owed: boolean; wait: number } {
   const before = new Map(state.applied.map((light) => [light.id, glow(light)]));
   const total  = Math.max(totalLight(state.applied), totalLight(next), 0.05);
@@ -260,7 +259,6 @@ function admit (state: ScopeState, next: readonly Light[], doc: Document): { lig
     }
   }
 
-  // A light dropped from the set fell to nothing, so it leaves the ramp too
   if (ramp) {
     const present = new Set(next.map((light) => light.id));
 
@@ -305,7 +303,7 @@ function admit (state: ScopeState, next: readonly Light[], doc: Document): { lig
     state.ramp = { start: now, from: new Map(rising), top: new Map(rising) };
   }
 
-  // The first step grows a light by the rise factor (a new one by that share of the old total), then closes in linearly
+  // First step: × the rise factor (a new light: that share of the old total), then linear
   const { start, from } = state.ramp!;
   const rise  = reduced ? MAX_RISE_REDUCED : MAX_RISE;
   const floor = (rise - 1) * Math.max(totalLight(state.applied), 0.05);
@@ -339,7 +337,6 @@ const FLASH_DARK = 0.8;
 
 interface Received {
   shown: number;
-  // Low point before the current rise, high point after it
   trough: number;
   peak: number;
   counted: boolean;
@@ -347,7 +344,7 @@ interface Received {
 }
 
 interface Surface {
-  // Sample positions as fractions of the half-extents, parallel to points
+  // Fractions of the half-extents, parallel to points
   at: ReadonlyArray<readonly [number, number, number]>;
   points: Received[];
   gain: number;
@@ -356,7 +353,7 @@ interface Surface {
 
 interface ControlRecord {
   surfaces: WeakMap<object, Surface>;
-  // Surfaces whose last paint was lit or held short of plain, with when; one the control stops painting expires
+  // Surfaces whose last paint was lit or held short of plain, keyed to when
   pending: Map<object, number>;
   latest: number;
   // Whether every record of the open paint pass landed plain (null with none open), and of the last closed pass
@@ -368,7 +365,6 @@ interface ControlRecord {
 
 const records = new WeakMap<object, ControlRecord>();
 
-// Controls that painted (or resolved to paint) unlit
 const unlit = new WeakSet<object>();
 
 export function noteUnlit (control: object): void {
@@ -379,11 +375,10 @@ export function noteUnlit (control: object): void {
   unlit.add(control);
 }
 
-// Stands in for no lights while a control that was lit returns to its plain fill, so that change is gated too
+// Stands in for no lights while a lit control returns to its plain fill, so that change is gated too
 export const PLAIN_LIGHTS: readonly Light[] = Object.freeze([normalizeLight({ kind: 'ambient', intensity: 1, id: '~plain' })]);
 
-// Every surface must land plain; one skipped for WINDOW_MS has no live flash history, so it expires, timed by
-// the control's later paints, or by the clock once a whole pass landed plain without it
+// True until every surface lands plain; one unpainted for WINDOW_MS expires, timed by later paints or, once settled, the clock
 export function plainPending (control: object): boolean {
   const record = records.get(control);
 
@@ -405,8 +400,7 @@ export interface SurfaceGate {
   record (levels: readonly number[], gain: number, plain: boolean, held: boolean): void;
 }
 
-// One gate per painted surface (a body or a track), so a canvas only holds pixels admitted against what it last showed
-// seed gives the plain-fill levels, a start for a new surface and a baseline after unlit paints
+// One per painted surface (a body or a track); `seed` gives its plain-fill levels
 export function surfaceGate (control: object, surface: object, at: ReadonlyArray<readonly [number, number, number]>, doc: Document, now: number, seed: () => readonly number[]): SurfaceGate {
   let record = records.get(control);
 
@@ -418,7 +412,7 @@ export function surfaceGate (control: object, surface: object, at: ReadonlyArray
   const fresh = (value: number): Received => ({ shown: value, trough: value, peak: value, counted: false, history: [] });
   const far   = (p: readonly number[], q: readonly number[]): number => Math.hypot(p[0]! - q[0]!, p[1]! - q[1]!) + 10 * Math.abs(p[2]! - q[2]!);
 
-  // A new grid takes each point's history from the nearest old point of the same fill, so a resize never resets the envelope
+  // A new grid takes each point's history from the nearest old point of its fill, so a resize keeps the envelope
   const remap = (old: Surface): Received[] => at.map((point) => {
     let best = 0;
 
@@ -434,7 +428,7 @@ export function surfaceGate (control: object, surface: object, at: ReadonlyArray
   // A new surface of a control that painted unlit starts from its plain fill, so its first lit paint is checked
   let points = was ? (was.at === at ? was.points : remap(was)) : unlit.has(control) ? seed().map(fresh) : null;
 
-  // Unlit paints since the last record showed the plain fill, which may have changed; a point keeps its rise history,
+  // Unlit paints since the last record showed the plain fill; a point keeps its rise history,
   // and its trough while a rise is in the window, since the unlit move may be half of one
   if (was && points && was.epoch !== owner.epoch) {
     const plain = seed();
@@ -543,7 +537,7 @@ function commit (state: ScopeState, next: readonly Light[], target: Element | Do
 
     const due = performance.now() + Math.max(0, wait);
 
-    // A continuation keeps its place unless this admission is due sooner, as after reduced motion turns off
+    // The queued continuation keeps its place unless this one is due sooner
     if (state.timer === undefined || due < state.due) {
       clearTimeout(state.timer);
       state.due   = due;
@@ -560,7 +554,7 @@ function commit (state: ScopeState, next: readonly Light[], target: Element | Do
       }, Math.max(0, wait));
     }
   } else {
-    // Nothing owed: a queued continuation would only replay stale light
+    // A queued continuation would only replay stale light
     clearTimeout(state.timer);
     state.timer   = undefined;
     state.pending = null;
@@ -574,7 +568,6 @@ function isDocument (node: Element | Document | Node): node is Document {
   return node.nodeType === 9;
 }
 
-// Point lights, regions, and viewport-anchored caustics all depend on where a control sits
 export function anchored (light: Light): boolean {
   return light.kind === 'point' || light.region !== null || light.caustics > 0;
 }
@@ -611,7 +604,6 @@ export interface LightSubscriber {
   lightsChanged (): void;
 }
 
-// Across documents, for news that isn't about one document's light
 const everySubscriber = new Set<LightSubscriber>();
 
 export function forEachLightSubscriber (callback: (subscriber: LightSubscriber) => void): void {
@@ -807,7 +799,6 @@ export function setLights (lights: readonly DropletLight[] | null, options: Ligh
     return;
   }
 
-  // A set supersedes a clear still waiting for its turn
   if (state.clearing) {
     clearTimeout(state.timer);
     state.timer    = undefined;

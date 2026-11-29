@@ -1,5 +1,4 @@
-// Scope attributes become inline custom properties so shadow roots and later insertions
-// resolve through the cascade instead of closest() or per-element observers.
+// Scope attributes become inline custom properties, so shadow roots and late insertions resolve through the cascade
 
 export type Axis = 'feel' | 'light' | 'material' | 'palette' | 'quality' | 'substance';
 
@@ -63,8 +62,7 @@ function applyElements (elements: Iterable<Element>): boolean {
   return touched;
 }
 
-// The custom property is the authority once the bridge has run; closest() covers
-// the first connect, where a scope inserted with its children is still unbridged.
+// The custom property wins once bridged; closest() covers a first connect before the bridge runs
 export function readScopedAxis (el: Element, axis: Axis): string | null {
   const view = el.ownerDocument.defaultView;
   const value = view ? view.getComputedStyle(el).getPropertyValue(`--droplet-${axis}`).trim() : '';
@@ -107,7 +105,7 @@ export function installScopeBridge (doc: Document): void {
     generations.set(doc, generation);
     doc.dispatchEvent(new CustomEvent(SCOPE_CHANGE_EVENT, { detail: { generation } }));
   });
-  // childList too: attributeFilter misses elements that arrive already carrying a scope
+  // childList too: attributeFilter misses elements that arrive carrying a scope
   observer.observe(doc, { attributes: true, childList: true, subtree: true, attributeFilter: [...ATTRIBUTES] });
 }
 

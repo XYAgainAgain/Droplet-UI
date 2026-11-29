@@ -1,18 +1,21 @@
 import { isRTL }                from '../utilities/index.js';
 import { prefersReducedMotion } from '../utilities/index.js';
 
-export function springIn (el: HTMLElement, origin = 'center'): void {
+// gain 0–1 scales the overshoot only, never the scale-in
+export function springIn (el: HTMLElement, origin = 'center', gain = 1): void {
   el.style.transformOrigin = origin;
 
   if (prefersReducedMotion(el.ownerDocument) || !el.animate) {
     return;
   }
 
+  const over = (value: number): number => 1 + (value - 1) * Math.min(1, Math.max(0, gain));
+
   el.animate(
     [
       { opacity: 0, transform: 'scale(0.92, 0.96)' },
-      { opacity: 1, transform: 'scale(1.014, 0.997)', offset: 0.55 },
-      { transform: 'scale(0.998, 1.002)', offset: 0.8 },
+      { opacity: 1, transform: `scale(${over(1.014)}, ${over(0.997)})`, offset: 0.55 },
+      { transform: `scale(${over(0.998)}, ${over(1.002)})`, offset: 0.8 },
       { transform: 'scale(1)' },
     ],
     { duration: 420, easing: 'cubic-bezier(.16,.82,.28,1)' },

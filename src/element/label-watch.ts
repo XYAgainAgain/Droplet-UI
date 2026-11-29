@@ -43,7 +43,7 @@ function labelAround (node: Node): HTMLLabelElement | null {
   return el?.closest('label') ?? null;
 }
 
-// droplet-label names through its target's `label` attribute, so a late target needs the label to re-sync
+// droplet-label names through its target's `label` attribute, so a late target needs a re-sync
 function syncCustomLabels (root: Node, ids: Set<string>): void {
   for (const label of Array.from((root as ParentNode).querySelectorAll('droplet-label[for], jelly-label[for]'))) {
     if (ids.has(label.getAttribute('for')!)) {
@@ -52,7 +52,6 @@ function syncCustomLabels (root: Node, ids: Set<string>): void {
   }
 }
 
-// A label names its `for` target, or with no `for` its first labelable descendant (label.control)
 function onMutations (watcher: Watcher, records: MutationRecord[]): void {
   const dirty   = new Set<HTMLElement>();
   const targets = new Map<Set<HTMLElement>, Set<string>>();
@@ -73,7 +72,7 @@ function onMutations (watcher: Watcher, records: MutationRecord[]): void {
   // A detached node is its root, but its records from before removal belong to the tree it left
   const leftFrom = new Map<Node, Node>();
 
-  // A label's attribute record can land in the scope it moved to, so its moves carry the old `for` values too
+  // A label's attribute record can land in the scope it moved to, so its moves carry old `for` values too
   const pastFor = new Map<Node, string[]>();
 
   // Parent at first removal, which places a node where it sat before the batch
@@ -211,7 +210,7 @@ function onMutations (watcher: Watcher, records: MutationRecord[]): void {
   }
 }
 
-// One observer per document, observing each tree scope that holds a field, since <label for> never crosses scopes
+// One observer per document on each tree scope holding a field, since <label for> never crosses scopes
 export function watchLabels (el: HTMLElement, relink: Relink): void {
   unwatchLabels(el);
 

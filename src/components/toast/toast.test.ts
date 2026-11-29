@@ -205,7 +205,6 @@ describe('droplet-toaster timers', () => {
     const el   = dropletToast('bye', { duration: 100 });
     const rail = (document.querySelector('droplet-toaster') as DropletToaster).shadowRoot!.querySelector('.rail')!;
 
-    // A pointer crossing during the exit must not schedule an untracked timeout
     el.click();
     el.dispatchEvent(new PointerEvent('pointerenter', { bubbles: true }));
     el.dispatchEvent(new PointerEvent('pointerleave', { bubbles: true }));

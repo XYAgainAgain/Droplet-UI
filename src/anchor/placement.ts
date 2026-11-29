@@ -59,7 +59,7 @@ function landing (a: DOMRect, f: { width: number; height: number }, side: Physic
   return { resolved, left, top };
 }
 
-// Places a `position: fixed` float, flipping sides when the preferred one clips, then clamps to the viewport
+// For a `position: fixed` float: flips when the preferred side clips, then clamps to the viewport
 export function placeAnchored (
   anchorEl: HTMLElement,
   floatEl: HTMLElement,
@@ -89,8 +89,7 @@ function place (
   floatEl.style.left = `${Math.round(left)}px`;
   floatEl.style.top  = `${Math.round(top)}px`;
 
-  // A transformed, filtered, or will-change ancestor contains position:fixed; correct by the landing offset.
-  // A scaled block also scales the correction, so a miss is refined once by how far the float really moved.
+  // Correct for an ancestor that contains position:fixed; a scaled one scales the correction, so refine once by the real move
   const first = corner(floatEl.getBoundingClientRect());
   const dx    = left - first.left;
   const dy    = top - first.top;
@@ -126,8 +125,7 @@ function moveRatio (moved: number, applied: number): number {
   return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
 }
 
-// Repins on scroll and resize; returns a cleanup. `onHidden` fires while the anchor is
-// out of view, where returning focus to the trigger would scroll it back
+// `onHidden` fires while the anchor is out of view, where focusing the trigger would scroll it back
 export function trackAnchor (
   anchorEl: HTMLElement,
   floatEl: HTMLElement,
@@ -151,8 +149,7 @@ export function trackAnchor (
   return listenAround(anchorEl, reposition, reposition);
 }
 
-// Like trackAnchor, but scroll shifts the float with `translate` (no layout write); resize, a size change,
-// or a containing block that moves the float re-places it with left/top
+// trackAnchor, but scroll moves the float by `translate` (no layout write); resize, a size change, or a containing block re-place it
 export function followAnchor (
   anchorEl: HTMLElement,
   floatEl: HTMLElement,
@@ -191,7 +188,7 @@ export function followAnchor (
     floatEl.style.translate = `${dx}px ${dy}px`;
 
     // A transformed ancestor at zero offset passes place()'s check yet carries the float on scroll.
-    // The read follows a compositor-only write, so it forces no layout.
+    // This read follows a compositor-only write, so it forces no layout.
     const now = middle(floatEl);
 
     if (Math.abs(now.x - center.x - dx) > 1 || Math.abs(now.y - center.y - dy) > 1) {
@@ -221,8 +218,7 @@ export function followAnchor (
   };
 }
 
-// The fractional untransformed border box while an animation runs, so an entrance scale doesn't shift the landing;
-// else null, leaving the rect, authored transforms included, to measure
+// Untransformed border box while an animation runs, so an entrance scale can't shift the landing; null otherwise
 function layoutSize (el: HTMLElement): { width: number; height: number } | null {
   if (!el.getAnimations?.().some((animation) => animation.playState === 'running')) return null;
 
@@ -243,8 +239,7 @@ function middle (el: HTMLElement): { x: number; y: number } {
 }
 
 function listenAround (anchorEl: HTMLElement, onScroll: () => void, onResize: () => void): () => void {
-  // Capture catches nested scrollers; a scroll inside a shadow root isn't composed, so every
-  // shadow root on the anchor's flat-tree path listens too, slots included
+  // Capture catches nested scrollers; shadow-root scrolls aren't composed, so each shadow root on the flat-tree path listens
   const scrollTargets: EventTarget[] = [window];
 
   for (let node: Node | null = anchorEl; node; ) {

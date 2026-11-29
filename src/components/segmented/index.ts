@@ -14,6 +14,7 @@ import { isRTL }           from '../../utilities/index.js';
 import { listNavigate }    from '../../utilities/index.js';
 import { triggerHaptic }   from '../../utilities/index.js';
 import { integrateSpring } from '../../utilities/index.js';
+import { calmDamping }     from '../../utilities/index.js';
 
 import { PALETTE }         from '../../theme/index.js';
 
@@ -25,29 +26,29 @@ import { DropletSegment }       from '../segment/index.js';
 import segmentedStyles     from './segmented.css?inline';
 
 /**
- * A segmented control with a sliding soft-body pill (radiogroup, or tablist mode).
+ * A segmented control with a sliding soft-body pill. It works as a radiogroup or as a tablist.
  *
  * @element droplet-segmented
  *
  * @slot - The `<droplet-segment>` options.
  *
  * @attr {string} value - The selected segment's value.
- * @attr {boolean} disabled - Disable the whole control.
+ * @attr {boolean} disabled - Disables the whole control.
  * @attr {"radiogroup"|"tablist"} roles - ARIA presentation.
  * @attr {string} label - The group's accessible name.
  * @attr {string} name - Form field name submitted with the selected value.
  * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
  * @fires change - With `detail.value` when the selection changes.
  *
@@ -98,7 +99,6 @@ export class DropletSegmented extends FormControl(DropletElement) {
     return `<div class="wrap" part="wrap" role="radiogroup"></div>`;
   }
 
-  // Track capsule, inset 3px per side
   override shape (width: number, height: number): Shape {
     const w = width - 6;
     const h = height - 6;
@@ -129,7 +129,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
 
     super.connectedCallback();
 
-    // Removal disconnected the observer, and the segments may have changed since
+    // The observer stops on disconnect, so a return resyncs
     if (alreadyBuilt && this.mutationObserver) {
       this.mutationObserver.observe(this, { childList: true, subtree: true, characterData: true });
       this.sync();
@@ -159,7 +159,6 @@ export class DropletSegmented extends FormControl(DropletElement) {
     return this.isTablist ? 'aria-selected' : 'aria-checked';
   }
 
-  // Rebuilds the shadow buttons from the light-DOM segments
   sync (): void {
     if (!this.wrap) {
       return;
@@ -249,7 +248,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
     if (!this.pill) {
       this.pill = this.createBody({ width: pillW, height: pillH, radius: r });
     } else if (Math.abs(this.pill.width - pillW) > 1.5 || Math.abs(this.pill.height - pillH) > 1.5) {
-      // Only a real size change, not sub-pixel reflow
+      // Ignores sub-pixel reflow
       this.pill.resize(pillW, pillH, r);
     }
 
@@ -415,7 +414,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
       this.pillX         = this.pillTarget;
       this.pillXVelocity = 0;
     } else {
-      [this.pillX, this.pillXVelocity] = integrateSpring(this.pillX, this.pillXVelocity, this.pillTarget, 260, 32, dt);
+      [this.pillX, this.pillXVelocity] = integrateSpring(this.pillX, this.pillXVelocity, this.pillTarget, 260, calmDamping(260, 32, this.motionGain), dt);
     }
 
     // Zero outward velocity at the wall so overshoot settles instead of fighting the clamp
@@ -429,7 +428,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
       if (this.pillXVelocity < 0) this.pillXVelocity = 0;
     }
 
-    // Keep the lean subtle; more pulls the moving pill out of shape
+    // More lean pulls the moving pill out of shape
     const speed = Math.abs(this.pillXVelocity);
 
     if (speed > 6) {

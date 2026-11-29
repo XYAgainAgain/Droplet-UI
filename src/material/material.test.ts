@@ -340,7 +340,7 @@ describe('gloss', () => {
     const { host, el } = await button('material="gloss"', '--droplet-fill: #3a5f8f; --droplet-label: #ffffff');
     const at = sampler(el);
 
-    // Compares the sheen, up and inline-start of center, with its mirror point
+    // The sheen point (up and inline-start of center) against its mirror
     expect(el.litLights()).not.toBe(null);
     expect(brightness(at(100, 20))).toBeGreaterThan(brightness(at(140, 42)) + 15);
 

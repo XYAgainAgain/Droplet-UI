@@ -34,7 +34,6 @@ export class RegistrationError extends Error {
   }
 }
 
-// One warning per tag per registry
 const warnedTags = new WeakMap<CustomElementRegistry, Set<string>>();
 
 function warnOnce (registry: CustomElementRegistry, tag: string): void {
@@ -55,7 +54,7 @@ export function defineElements (entries: ReadonlyArray<DefineEntry>, options: De
 
   const pending: DefineEntry[] = [];
   // A tag repeated in one batch is classified against its earlier entry; a constructor
-  // reused under a second tag still throws NotSupportedError.
+  // reused under a second tag throws NotSupportedError.
   const claimed = new Map<string, CustomElementConstructor>();
   for (const [tag, ctor] of entries) {
     const existing = claimed.get(tag) ?? registry.get(tag);
@@ -93,7 +92,6 @@ export function defineStrict (entries: ReadonlyArray<DefineEntry>, options: Defi
   return defineElements(entries, { ...options, strict: options.strict ?? true });
 }
 
-/* True for the generated Jelly* classes in src/compat and anything subclassing them */
 export function isLegacy (element: object): boolean {
   return (element.constructor as { legacy?: unknown }).legacy === true;
 }

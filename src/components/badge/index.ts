@@ -16,25 +16,25 @@ import variantStyles    from '../../styles/variants.css?inline';
  * @slot - The badge content (text or a count).
  *
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
  * @attr {"small"|"medium"|"large"} size - Badge scale.
- * @attr {boolean} outline - Render a hollow pill with a colored rim.
- * @attr {boolean} instant - Skip the fill crossfade on a variant swap.
- * @attr {boolean} live - Announce content changes to assistive technology.
- * @attr {boolean} squish - Spring on a pointer press, and on Enter or Space while focused; it adds no role and fires no click, since a badge is no button.
+ * @attr {boolean} outline - Renders a hollow pill with a colored rim.
+ * @attr {boolean} instant - Skips the fill crossfade when the variant changes.
+ * @attr {boolean} live - Announces content changes to assistive technology.
+ * @attr {boolean} squish - Makes the badge spring on a pointer press, and on Enter or Space while focused. It adds no role and fires no click, because a badge is not a button.
  * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
  * @csspart badge - The inner pill.
  *
@@ -79,7 +79,7 @@ export class DropletBadge extends DropletElement {
     const h      = height - 2;
     const square = this.getAttribute('shape') === 'square';
 
-    // Under 900px paints as declared; the 999px pill default falls through to the height ratios
+    // 900px and up (the 999px default) falls through to the shape's height ratio
     const declared = parseFloat(readToken(getComputedStyle(this), 'badge-radius'));
     const radius   = Number.isFinite(declared) && declared < 900 ? Math.min(declared, h / 2) : (square ? h * 0.32 : h / 2);
 
@@ -139,7 +139,6 @@ export class DropletBadge extends DropletElement {
     this.syncSquish();
   }
 
-  // Wired once, on first use; switching it off lets go of a press in progress
   syncSquish (): void {
     if (isLegacy(this)) {
       return;
@@ -161,7 +160,6 @@ export class DropletBadge extends DropletElement {
     }
   }
 
-  // Re-arms the observer disconnectedCallback dropped
   override connectedCallback (): void {
     super.connectedCallback();
     this.mutationObserver?.observe(this, { childList: true, characterData: true, subtree: true });

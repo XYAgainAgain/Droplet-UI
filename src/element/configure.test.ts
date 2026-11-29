@@ -103,7 +103,6 @@ describe('replayProperties', () => {
       get () { return seen[seen.length - 1]; },
     });
 
-    // The pre-upgrade write: an own property shadowing the accessor
     Object.defineProperty(el, 'thing', { configurable: true, writable: true, value: 'early' });
 
     replayProperties(el, ['thing']);

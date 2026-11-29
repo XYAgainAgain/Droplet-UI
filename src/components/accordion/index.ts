@@ -21,7 +21,7 @@ import { hostRelink } from '../../theme/relink.js';
  * @attr {boolean} single - Opening one item closes the others.
  * @attr {"small"|"medium"|"large"} size - Size propagated to the items.
  *
- * @fires toggle - Bubbles up from a child collapsible when it opens or closes.
+ * @fires toggle - When a child collapsible opens or closes. The event bubbles from the child.
  */
 export class DropletAccordion extends HTMLElementBase {
 
@@ -88,7 +88,6 @@ export class DropletAccordion extends HTMLElementBase {
       propagateSize(this, anyTag('collapsible'));
     }
 
-    // Turning single on closes all but the first open item at once
     if (name === 'single' && this.built && this.hasAttribute('single')) {
       let keptOpen = false;
 

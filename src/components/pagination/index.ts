@@ -6,7 +6,7 @@ import { ensureThemeTokens } from '../../theme/index.js';
 
 import { DropletButton }          from '../button/index.js';
 import { HTMLElementBase }   from '../../element/base.js';
-import { defineStrict, TAGS } from '../../registry/index.js';
+import { defineStrict, isLegacy, LEGACY_TAGS, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import paginationStyles      from './pagination.css?inline';
@@ -24,7 +24,7 @@ interface PageButtonOptions {
  * @element droplet-pagination
  *
  * @attr {number} total - Total page count.
- * @attr {number} page - The current page (1-based).
+ * @attr {number} page - The current page. The first page is 1.
  * @attr {"small"|"medium"|"large"} size - Button size.
  *
  * @fires change - With `detail.page` when the page changes.
@@ -48,7 +48,7 @@ export class DropletPagination extends HTMLElementBase {
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
-    // Re-renders the direction-dependent arrows on a dir flip
+    // Re-renders the arrows on a dir flip
     window.addEventListener('droplet-theme-change', this.onDirectionChange);
 
     if (this.built) {
@@ -144,12 +144,17 @@ export class DropletPagination extends HTMLElementBase {
     emit(this, 'change', { page });
   }
 
+  // A jelly-pagination builds jelly-buttons, so nothing inside it takes the droplet-* gel ring or press depth
+  get buttonTag (): string {
+    return isLegacy(this) ? LEGACY_TAGS.button : TAGS.button;
+  }
+
   render (): void {
     const cur = this.page;
     const rtl = isRTL(this);
 
     const makeButton = (label: string, page: number, { current = false, disabled = false, name = null }: PageButtonOptions = {}): HTMLElement => {
-      const button = document.createElement(TAGS.button);
+      const button = document.createElement(this.buttonTag);
 
       button.setAttribute('size', this.buttonSize);
       button.textContent = label;
@@ -199,7 +204,7 @@ export class DropletPagination extends HTMLElementBase {
 
     // Rebuilding drops the focused button
     if (refocus !== null) {
-      const buttons = [...this.row.querySelectorAll<HTMLElement>(TAGS.button)];
+      const buttons = [...this.row.querySelectorAll<HTMLElement>(this.buttonTag)];
       const arrow   = refocus ? buttons.find((b) => b.getAttribute('label') === refocus && !b.hasAttribute('disabled')) : undefined;
 
       (arrow ?? this.row.querySelector<HTMLElement>('[aria-current]'))?.focus();
@@ -208,7 +213,7 @@ export class DropletPagination extends HTMLElementBase {
 
   override focus (options?: FocusOptions): void {
     const current = this.shadowRoot!.querySelector('[aria-current]') as HTMLElement | null;
-    const first   = [...this.shadowRoot!.querySelectorAll(TAGS.button)].find((b) => !b.hasAttribute('disabled'));
+    const first   = [...this.shadowRoot!.querySelectorAll<HTMLElement>(this.buttonTag)].find((b) => !b.hasAttribute('disabled'));
 
     (current || first)?.focus(options);
   }

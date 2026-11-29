@@ -21,6 +21,8 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import dialogStyles             from './dialog.css?inline';
 import { hostRelink } from '../../theme/relink.js';
+import { motionGain, readKnob } from '../../resolve/index.js';
+import { replayProperties } from '../../element/configure.js';
 
 /**
  * A modal dialog with scroll lock, focus trapping, and a spring-in entrance.
@@ -30,7 +32,8 @@ import { hostRelink } from '../../theme/relink.js';
  * @slot - The dialog's content.
  *
  * @attr {boolean} open - Whether the dialog is shown.
- * @attr {string} label - Accessible name (else the first heading is used).
+ * @attr {string} label - Accessible name. When unset, the control uses the first heading.
+ * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
  *
  * @fires open - When the dialog opens.
  * @fires close - When the dialog closes.
@@ -65,7 +68,18 @@ export class DropletDialog extends HTMLElementBase {
     return ['open', 'label'];
   }
 
+  /* 0–1; null when unset */
+  get intensity (): number | null {
+    return readKnob(this.getAttribute('intensity'));
+  }
+
+  set intensity (value: number | string | null | undefined) {
+    if (value === null || value === undefined) this.removeAttribute('intensity');
+    else this.setAttribute('intensity', String(value));
+  }
+
   connectedCallback (): void {
+    replayProperties(this, ['intensity']);
     ensureThemeTokens(this.ownerDocument);
 
     if (this.built) {
@@ -227,7 +241,7 @@ export class DropletDialog extends HTMLElementBase {
         [
           { opacity: 0, transform: 'translateY(12px) scale(0.97)' },
           { opacity: 1, offset: 0.55 },
-          { transform: 'translateY(0) scale(1.004)', offset: 0.78 },
+          { transform: `translateY(0) scale(${1 + 0.004 * motionGain(readKnob(this.getAttribute('intensity')))})`, offset: 0.78 },
           { transform: 'translateY(0) scale(1)' },
         ],
         { duration: 500, easing: 'cubic-bezier(.16,.82,.28,1)' },
@@ -302,7 +316,7 @@ export class DropletDialog extends HTMLElementBase {
     this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
   }
 
-  // True when it was the top modal; fields clear first because the restore move can start a new session
+  // True for the top modal; fields clear first because the restore move can start a new session
   teardownModal (restore = true): boolean {
     if (!this.modalActive) {
       return false;

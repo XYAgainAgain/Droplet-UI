@@ -244,7 +244,7 @@ describe('droplet-button contracts', () => {
     const elsewhere = document.implementation.createHTMLDocument('second page');
     const framed = document.createElement('droplet-button') as DropletButton;
 
-    // Still this document's, whose one warning is spent
+    // Not adopted yet, so this document's one warning is spent
     framed.setAttribute('feel', 'ghost-feel');
     expect(warn).toHaveBeenCalledTimes(1);
 

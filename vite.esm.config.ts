@@ -2,8 +2,7 @@ import { readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-// One ES module per source module, so every package entry shares one copy of each class;
-// preserveModules emits only reachable modules, so each component directory is an entry
+// Every package entry shares one copy of each class; preserveModules emits only reachable modules, so each component directory is an entry
 const components = Object.fromEntries(
   readdirSync('src/components', { withFileTypes: true })
     .filter((entry) => entry.isDirectory())

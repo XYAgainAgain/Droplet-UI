@@ -13,6 +13,7 @@ import { listNavigate }     from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
 import { uniqueId }         from '../../utilities/index.js';
 import { integrateSpring }  from '../../utilities/index.js';
+import { calmDamping }      from '../../utilities/index.js';
 
 import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
@@ -22,34 +23,33 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import radioStyles          from './radio.css?inline';
 
 /**
- * A soft-body radio button. Radios sharing a `name` under one root form a group
- * with roving-tabindex and arrow-key navigation.
+ * A soft-body radio button. Radios that share a `name` under one root form a group with a roving tabindex and arrow-key navigation.
  *
  * @element droplet-radio
  *
  * @slot - The label text shown beside the control.
  *
  * @attr {boolean} checked - Whether this radio is selected.
- * @attr {boolean} disabled - Disable the control and remove it from the group's tab order.
- * @attr {boolean} required - Makes the whole group invalid (valueMissing) until one radio in it is selected.
+ * @attr {boolean} disabled - Disables the control and removes it from the group's tab order.
+ * @attr {boolean} required - Makes the whole group invalid (`valueMissing`) until one of its radios is selected.
  * @attr {string} name - Groups radios that share the same value under one root.
  * @attr {string} label - Accessible name when there is no slotted label.
- * @attr {string} value - Form value submitted while selected (defaults to "on").
+ * @attr {string} value - Form value submitted while selected. Default: "on".
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Selected fill hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - Accepted for markup shared with other controls; this one has no resting motion under any feel, so it changes nothing.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
  * @fires change - When selection changes through user interaction.
  *
@@ -140,11 +140,11 @@ export class DropletRadio extends FormControl(DropletElement) {
       return;
     }
 
-    this.scaleVelocity += v;
+    this.scaleVelocity += v * this.motionGain;
     this.requestFrame();
   }
 
-  // Paints this.body without stepping it, so a wave would never move
+  // Paints this.body without stepping it, so a wave never moves
   override waveTargets (): [] {
     return [];
   }
@@ -156,7 +156,7 @@ export class DropletRadio extends FormControl(DropletElement) {
       return false;
     }
 
-    [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, 1, 260, 17, dt);
+    [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, 1, 260, calmDamping(260, 17, this.motionGain), dt);
 
     this.clearCanvas();
     this.paintBody(body, { fill: this.fill(), scaleX: this.scale, scaleY: this.scale, ring: this.focusRing() });
@@ -176,7 +176,7 @@ export class DropletRadio extends FormControl(DropletElement) {
     return DropletRadio.peers(root, name, this.internals?.form ?? null);
   }
 
-  // Tree, name, and form owner, as natively: two forms never share a group. Unupgraded matches are skipped.
+  // Same tree, name, and form owner, as natively; unupgraded matches are skipped
   static peers (root: Document | ShadowRoot | Node, name: string, form: HTMLFormElement | null): DropletRadio[] {
     if (!('querySelectorAll' in root)) {
       return [];
@@ -186,14 +186,13 @@ export class DropletRadio extends FormControl(DropletElement) {
       .filter((radio) => radio instanceof DropletRadio && (radio.internals?.form ?? null) === form);
   }
 
-  // Validity is group-wide, so every peer refreshes
   refreshGroup (radios: DropletRadio[] = this.group()): void {
     for (const radio of radios) {
       if (typeof radio.updateValidity === 'function') radio.updateValidity();
     }
   }
 
-  // Where it last grouped, so leaving can still refresh the peers left behind
+  // Where it last grouped, so leaving can refresh the peers left behind
   lastGroup: { root: Node; name: string; form: HTMLFormElement | null } | null = null;
 
   rememberGroup (): void {
@@ -213,7 +212,7 @@ export class DropletRadio extends FormControl(DropletElement) {
     }
   }
 
-  // Peers still connecting or upgrading settle the group themselves
+  // Peers mid-connect or mid-upgrade settle the group themselves
   joined = false;
 
   // Checked on joining or rechecking, it unchecks the rest, as natively
@@ -423,7 +422,7 @@ export class DropletRadio extends FormControl(DropletElement) {
     this.rememberGroup();
     this.joined = true;
 
-    // Connection runs in tree order, so a checked peer still to connect comes later and wins
+    // Connection runs in tree order, so a checked peer yet to connect comes later and wins
     if (this.checked && this.group().some((radio) => radio !== this && !radio.joined && radio.hasAttribute('checked'))) {
       this.checked = false;
     } else {

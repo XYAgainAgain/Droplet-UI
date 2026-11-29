@@ -14,8 +14,7 @@ import radioGroupStyles      from './radio-group.css?inline';
 import { hostRelink } from '../../theme/relink.js';
 
 /**
- * A labeled container that gives its `<droplet-radio>` children radiogroup
- * semantics, a legend, and shared sizing.
+ * A labeled container that gives its `<droplet-radio>` children radiogroup semantics, a legend, and shared sizing.
  *
  * @element droplet-radio-group
  *

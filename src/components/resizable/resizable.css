@@ -29,8 +29,7 @@
     minmax(0, var(--droplet-resizable-row-b, 1fr));
 }
 
-/* A display: contents slot ignores grid-area, so each slot is a flex box
-   pinned to its cell, clipped so a collapsed track can't spill */
+/* A display: contents slot ignores grid-area; a clipped flex slot pins each pane to its cell */
 :host([direction="both"]) slot {
   display:    flex;
   min-width:  0;

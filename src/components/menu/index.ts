@@ -14,6 +14,8 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import menuStyles            from './menu.css?inline';
 import { hostRelink } from '../../theme/relink.js';
+import { motionGain, readKnob } from '../../resolve/index.js';
+import { replayProperties } from '../../element/configure.js';
 
 /**
  * One declarative menu entry (value, disabled, danger). Rendered by the parent.
@@ -22,9 +24,9 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @slot - The item's label content.
  *
- * @attr {string} value - Value reported in the select event (defaults to the text).
+ * @attr {string} value - Value reported in the select event. Default: the text.
  * @attr {boolean} disabled - Whether this item cannot be picked.
- * @attr {boolean} danger - Style the item as a destructive action.
+ * @attr {boolean} danger - Styles the item as a destructive action.
  */
 export class DropletMenuItem extends HTMLElementBase {
 
@@ -52,6 +54,7 @@ export class DropletMenuItem extends HTMLElementBase {
  *
  * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
  * @attr {"small"|"medium"|"large"} size - Menu size.
+ * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
  *
  * @fires open - When the menu opens.
  * @fires close - When the menu closes.
@@ -85,7 +88,18 @@ export class DropletMenu extends HTMLElementBase {
     return ['placement', 'size'];
   }
 
+  /* 0–1 like the feel dials; null when unset */
+  get intensity (): number | null {
+    return readKnob(this.getAttribute('intensity'));
+  }
+
+  set intensity (value: number | string | null | undefined) {
+    if (value === null || value === undefined) this.removeAttribute('intensity');
+    else this.setAttribute('intensity', String(value));
+  }
+
   connectedCallback (): void {
+    replayProperties(this, ['intensity']);
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
@@ -198,7 +212,7 @@ export class DropletMenu extends HTMLElementBase {
     this.menu.setAttribute('data-open', '');
 
     this.place();
-    springIn(this.menu, 'top center');
+    springIn(this.menu, 'top center', motionGain(readKnob(this.getAttribute('intensity'))));
 
     document.addEventListener('pointerdown', this.onDocumentPointer, true);
 

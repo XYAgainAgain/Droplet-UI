@@ -170,8 +170,7 @@ function tokenSignature (view: Window, doc: Document): string {
   return PAINTED_TOKENS.map((name) => readToken(styles, name)).join('|');
 }
 
-// One check per frame; notify only for a style or class write that moved a painted token.
-// Other callers only refresh the baseline, since they notify for themselves.
+// One check per frame; only style or class writes notify, since other callers notify for themselves
 function scheduleTokenCheck (doc: Document, notify: boolean): void {
   const watch = tokenWatches.get(doc);
   const view  = doc.defaultView;
@@ -318,14 +317,14 @@ function installThemeWatchers (doc: Document): void {
 
     observeBody();
 
-    // The body may be missing at install or replaced later, so re-attach on child changes
+    // The body may be missing at install or replaced later
     new view.MutationObserver(observeBody).observe(doc.documentElement, { childList: true });
   }
 }
 
 // Called from connectedCallback with ownerDocument, so imports stay pure and adopted elements get themed
 export function ensureThemeTokens (doc: Document = globalThis.document): void {
-  // A headless document stays unmarked so a later call still installs
+  // A headless document stays unmarked so a later call installs
   if (!doc?.head || themedDocuments.has(doc)) {
     return;
   }

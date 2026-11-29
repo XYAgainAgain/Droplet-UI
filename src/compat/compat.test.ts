@@ -43,12 +43,14 @@ describe('legacy aliases', () => {
     }
   });
 
-  it('define only their own legacy tag through each static helper', () => {
+  it('define their own legacy tag through each static helper, after the legacy children a host builds', () => {
+    const children: Partial<Record<LegacyTagKey, LegacyTagKey[]>> = { pagination: ['button'], tabs: ['segmented', 'segment', 'tabPanel'] };
+
     for (const key of KEYS) {
       const ctor = customElements.get(LEGACY_TAGS[key]) as unknown as { define: (o: object) => unknown; name: string };
       const { registry, seen } = recorder();
       ctor.define({ registry });
-      expect(seen, ctor.name).toEqual([LEGACY_TAGS[key]]);
+      expect(seen, ctor.name).toEqual([...(children[key] ?? []), key].map((k) => LEGACY_TAGS[k]));
     }
   });
 

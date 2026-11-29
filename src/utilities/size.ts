@@ -8,8 +8,8 @@ const SIZE_ALIASES: Record<string, Size> = {
 
 const canonicalName = (size: string | null): string | null => (size && SIZE_ALIASES[size]) || size;
 
-// A child that declared a size keeps it; inherited copies clear when the host's size goes.
-// The marker holds the copied value, so a size the author wrote over it counts as declared.
+// A child's declared size stays; inherited copies clear with the host's. The marker holds
+// the copied value, so an author's write over it counts as declared.
 export function propagateSize (host: Element, selector: string): void {
   const size = host.getAttribute('size');
 
@@ -42,7 +42,6 @@ export function canonicalizeSize (element: Element): void {
   }
 }
 
-// Unlike canonicalizeSize, leaves the element untouched
 export function sizeName (element: Element, fallback: Size = 'medium'): Size {
   const raw = (element.getAttribute('size') || '').toLowerCase();
 

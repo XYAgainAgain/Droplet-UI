@@ -4,7 +4,6 @@ export function uniqueId (prefix = 'droplet'): string {
   return `${prefix}-${++uid}`;
 }
 
-// Composed and bubbling; returns false when a cancelable event was prevented
 export function emit (
   element: Element,
   type: string,
@@ -21,7 +20,6 @@ export function emit (
   return element.dispatchEvent(event);
 }
 
-// Idempotent: an unchanged value writes nothing
 export function reflectAttribute (element: Element, name: string, value: unknown): void {
   const next = String(value);
 

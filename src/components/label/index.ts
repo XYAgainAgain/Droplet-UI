@@ -9,15 +9,14 @@ import labelStyles           from './label.css?inline';
 import { hostRelink } from '../../theme/relink.js';
 
 /**
- * A form label that focuses its `for` target and gives it an accessible
- * name across shadow roots.
+ * A form label that focuses its `for` target and gives it an accessible name across shadow roots.
  *
  * @element droplet-label
  *
  * @slot - The label text.
  *
  * @attr {string} for - Id of the control this label names.
- * @attr {boolean} required - Show a required marker and set aria-required.
+ * @attr {boolean} required - Shows a required marker and sets `aria-required`.
  * @attr {"small"|"medium"|"large"} size - Label typography scale.
  *
  * @csspart label - The label element.

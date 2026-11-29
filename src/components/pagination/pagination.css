@@ -32,8 +32,8 @@
   font:        640 var(--jelly-pagination-font-size, var(--droplet-pagination-font-size))/1 var(--jelly-font-display, var(--droplet-font-display));
 }
 
-droplet-button {
-  /* Square controls; the button's 168–200px medium and large min-widths would make pills */
+:is(droplet-button, jelly-button) {
+  /* Square: the button's medium and large min-widths make pills */
   --droplet-button-height: var(--jelly-pagination-button, var(--droplet-pagination-button)); --jelly-button-height: var(--droplet-button-height);
   --droplet-button-min-width: var(--jelly-pagination-button, var(--droplet-pagination-button)); --jelly-button-min-width: var(--droplet-button-min-width);
   --droplet-button-padding-inline: var(--jelly-pagination-button-pad, var(--droplet-pagination-button-pad)); --jelly-button-padding-inline: var(--droplet-button-padding-inline);
@@ -42,7 +42,7 @@ droplet-button {
   --droplet-label: var(--jelly-color-foreground-on-neutral, var(--droplet-color-foreground-on-neutral)); --jelly-label: var(--droplet-label);
 }
 
-droplet-button[aria-current] {
+:is(droplet-button, jelly-button)[aria-current] {
   --droplet-fill: var(--jelly-color-background-accent, var(--droplet-color-background-accent)); --jelly-fill: var(--droplet-fill);
   --droplet-label: var(--jelly-color-foreground-on-accent, var(--droplet-color-foreground-on-accent)); --jelly-label: var(--droplet-label);
 }

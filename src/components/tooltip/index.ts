@@ -12,18 +12,19 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import tooltipStyles         from './tooltip.css?inline';
 import { hostRelink } from '../../theme/relink.js';
+import { motionGain, readKnob } from '../../resolve/index.js';
+import { replayProperties } from '../../element/configure.js';
 
 // ms; bridges the trigger-to-bubble gap for a pointer (WCAG 2.2 SC 1.4.13)
 const HOVER_CLOSE_DELAY = 200;
 
-// Open tooltips per document; showing one hides the rest except those held by keyboard focus, so a sweep across triggers doesn't stack bubbles
+// Open tooltips per document; showing one hides the rest except keyboard-held ones, so a pointer sweep never stacks bubbles
 const showing = new WeakMap<Document, Set<DropletTooltip>>();
 
 // Per document, whether the last input was a key rather than a pointer press; focusin snapshots it
 const keyboardLast = new WeakMap<Document, boolean>();
 
-// Where the last pointer press landed, until a Tab: focus arriving there is pointer focus even if
-// keys came first (Firefox delivers focusin late to a page without system focus)
+// Last pointer-press target until a Tab; focus there is pointer focus even after keys (Firefox delivers focusin late without system focus)
 const pressedAt = new WeakMap<Document, WeakRef<Node>>();
 
 function watchModality (doc: Document): void {
@@ -63,11 +64,12 @@ function pointerFocused (tooltip: Element): boolean {
  * @element droplet-tooltip
  *
  * @slot - The trigger element the tooltip describes.
- * @slot content - Rich tooltip content (an alternative to the text attribute).
+ * @slot content - Rich tooltip content. An alternative to the `text` attribute.
  *
  * @attr {string} text - The tooltip text.
  * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
  * @attr {"small"|"medium"|"large"} size - Bubble size.
+ * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
  */
 export class DropletTooltip extends HTMLElementBase {
 
@@ -101,7 +103,18 @@ export class DropletTooltip extends HTMLElementBase {
     return ['text', 'size'];
   }
 
+  /* 0–1 like the feel dials; null when unset */
+  get intensity (): number | null {
+    return readKnob(this.getAttribute('intensity'));
+  }
+
+  set intensity (value: number | string | null | undefined) {
+    if (value === null || value === undefined) this.removeAttribute('intensity');
+    else this.setAttribute('intensity', String(value));
+  }
+
   connectedCallback (): void {
+    replayProperties(this, ['intensity']);
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
     watchModality(this.ownerDocument);
@@ -212,7 +225,7 @@ export class DropletTooltip extends HTMLElementBase {
 
     document.addEventListener('keydown', this.onDocumentKey);
 
-    springIn(bubble, 'center');
+    springIn(bubble, 'center', motionGain(readKnob(this.getAttribute('intensity'))));
   }
 
   hide (): void {

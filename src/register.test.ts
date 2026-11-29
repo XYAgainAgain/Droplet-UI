@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import * as Register from './register.js';
 import { defineAll, defineMenu, defineSelect, defineTabs, TAGS } from './register.js';
 
-// Records the order tags are defined in without touching the real registry
 function recorder (): { registry: CustomElementRegistry; seen: string[] } {
   const seen: string[] = [];
   const registry = { get: () => undefined, define: (tag: string) => { seen.push(tag); } } as unknown as CustomElementRegistry;

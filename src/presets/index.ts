@@ -175,7 +175,7 @@ export function registerPreset (axis: PresetAxis, name: string, record: object, 
     throw new PresetError(`preset "${name}" must be a plain object`);
   }
   assertJsonSafe(record, name, new Set<object>());
-  // Palette and substance have no schema yet: any JSON-safe record passes
+  // Palette and substance have no schema: any JSON-safe record passes
   if (axis === 'feel') validateFeel(record);
   if (axis === 'material') validateMaterial(record);
 

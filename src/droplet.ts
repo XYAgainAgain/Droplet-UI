@@ -1,5 +1,4 @@
-// Importing this registers every component under its droplet-* tag and its Jelly UI alias;
-// to register only some, import ./register and call its define helpers
+// Registers every component under its droplet-* tag and Jelly UI alias; import ./register to pick some
 
 import { defineAll } from './register.js';
 import { defineCompat } from './compat/index.js';

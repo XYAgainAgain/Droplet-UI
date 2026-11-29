@@ -134,7 +134,6 @@ export {
 };
 
 
-// One batch, so preflight covers the whole library
 export function defineAll (options: DefineOptions = {}): DefineResult {
   return defineStrict(REGISTRATION, options);
 }

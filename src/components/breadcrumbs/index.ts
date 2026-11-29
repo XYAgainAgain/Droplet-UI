@@ -14,7 +14,7 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @element droplet-breadcrumbs
  *
- * @slot - The trail items (the last one is the current page).
+ * @slot - The trail items. The last item is the current page.
  *
  * @attr {"small"|"medium"|"large"} size - Typography scale.
  */

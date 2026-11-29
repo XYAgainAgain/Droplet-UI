@@ -67,18 +67,36 @@ export const DEFAULT_CONFIG = {
 
   perspective:                 390,
 
+  // Off at 0 (jelly-* tags): CSS px of full-press recess, and the share of full tilt toward the pointer
+  pressSink:                   0,
+  pressTilt:                   0,
+
   samples:                     240,
 
-  // Traveling rim wave: px/s on a rim of WAVE_FULL_RIM (body.ts) or more, amplitude kept per half lap, and front width in px before size scaling
+  // Rim wave: px/s on a rim ≥ WAVE_FULL_RIM (body.ts), amplitude kept per half lap, front px before size scaling
   waveSpeed:                   3880,
   waveDecay:                   0.372,
   waveWidth:                   17,
-  // Feel opt-ins, off at 0: press wave strength, resting ripple gain, flare strength, and drift in rev/s (idleSpin is the rev/s while drift is 0)
+  // Off at 0: press wave, resting ripple gain, flare strength, drift in rev/s; idleSpin is rev/s with no drift
   pokeWave:                    0,
   idleRipple:                  0,
   idleFlare:                   0,
   idleDrift:                   0,
   idleSpin:                    0.49,
+  // A flare's rise in s (0 lands at once) and the range, in s, its gaps are drawn from
+  idleFlareRise:               0,
+  idleFlareGapMin:             5,
+  idleFlareGapMax:             12,
+  // s between the drift's heading changes, drawn from the range
+  idleDriftTurnMin:            4,
+  idleDriftTurnMax:            10,
+
+  // Time scale on everything the body does; the body applies it, so it's cheap to change live
+  tempo:                       1,
+  // Applied by the resolver after every layer: one damping ratio for every spring pair (0: as set), push size, reach
+  ring:                        0,
+  pressSize:                   1,
+  reach:                       1,
 };
 
 export type DropletConfig = typeof DEFAULT_CONFIG;

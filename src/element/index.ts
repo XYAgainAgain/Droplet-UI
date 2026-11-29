@@ -6,6 +6,7 @@ import type { DropletComponent }  from '../core/index.js';
 import type { DropletConfig }     from '../core/index.js';
 import type { SurfacePoint }    from '../core/index.js';
 
+import { clamp }                from '../utilities/index.js';
 import { canonicalizeSize }     from '../utilities/index.js';
 import { isRTL }                from '../utilities/index.js';
 import { prefersReducedMotion } from '../utilities/index.js';
@@ -25,6 +26,7 @@ import { readScopedAxis }        from '../cascade/index.js';
 import { isConfigKey }           from '../resolve/index.js';
 import { KNOBS }                 from '../resolve/index.js';
 import { readKnob }              from '../resolve/index.js';
+import { motionGain }            from '../resolve/index.js';
 import type { Knob }             from '../resolve/index.js';
 import type { Knobs }            from '../resolve/index.js';
 import { resolveConfig }         from '../resolve/index.js';
@@ -106,12 +108,12 @@ export type { PainterFrame } from './painter.js';
 // Slotted content a press must not capture away from
 const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
 
-// Keyed by body so each membrane keeps its record (the slider's thumb resolves separately)
+// Per body, since a slider's thumb resolves separately
 const appliedRecords = new WeakMap<DropletBody, Resolved>();
 
 const warnedMaterials = new WeakMap<Document, Set<string>>();
 
-// A material registered or replaced after controls painted with its name repaints them
+// A material registered or replaced after use repaints the controls wearing it
 onPresetRegistered((axis) => {
   if (axis !== 'material') return;
 
@@ -123,14 +125,13 @@ onPresetRegistered((axis) => {
 // Pooled, never per paint: slot 0 isolates a lit surface, slot 1 renders a zone pass or alpha map
 const scratches: (HTMLCanvasElement | null)[] = [null, null];
 
-// ms an oversized scratch outlives its last large paint, so alternating big and small controls don't reallocate each frame
+// ms an oversized scratch outlives its last large paint, so mixed sizes don't reallocate each frame
 const SCRATCH_HOLD = 2000;
 const scratchUsed = [0, 0];
 const scratchTouched = [0, 0];
 
 let scratchSweep = 0;
 
-// Frees a scratch no paint has touched for SCRATCH_HOLD, checked once per hold rather than per frame
 function sweepScratches (): void {
   scratchSweep = 0;
 
@@ -198,8 +199,10 @@ interface Area {
 
 // CSS px around a surface's points: the traced curve and the shading's soft edges stay inside it
 const AREA_PAD = 4;
+// CSS px the cached sheen slides at full tilt
+const SHEEN_SHIFT = 3;
 
-// Device px a surface's lit paint can touch: its bounds through the transform, clamped to the canvas
+// Device px a surface's lit paint can touch, clamped to the canvas
 function deviceArea (m: DOMMatrix, b: Bounds, width: number, height: number): Area {
   const corners = [
     [b.x - AREA_PAD, b.y - AREA_PAD], [b.x + b.w + AREA_PAD, b.y - AREA_PAD],
@@ -227,8 +230,7 @@ function deviceArea (m: DOMMatrix, b: Bounds, width: number, height: number): Ar
   return { x, y, w: Math.min(width, Math.ceil(x1)) - x, h: Math.min(height, Math.ceil(y1)) - y };
 }
 
-// Two device px in eight directions puts some copy over 1.8 px inward along any straight edge's normal, past a
-// pixel's √2 span, so a capsule's edge pixels turn opaque; the original goes on last so colors inside stay exact
+// Eight 2 device px offsets turn a capsule's antialiased edge pixels opaque; [0, 0] goes last so inner colors stay exact
 const DILATE = [
   [2, 0], [1.414, 1.414], [0, 2], [-1.414, 1.414], [-2, 0], [-1.414, -1.414], [0, -2], [1.414, -1.414], [0, 0],
 ] as const;
@@ -239,7 +241,7 @@ interface Shaded {
   caustics: Caustic[];
 }
 
-// One per body: its steady-light shading, kept while the light, color, and material hold and the size stays within the stretch bounds
+// Per body: steady-light shading, kept while light, color, and material hold and the size stays within the stretch bounds
 interface ShadeEntry extends Shaded {
   key: string;
   canvas: HTMLCanvasElement;
@@ -259,7 +261,7 @@ interface ShadeEntry extends Shaded {
   changedAt: number;
 }
 
-// Live layers in use, released by the scratch sweep once no paint has touched them for SCRATCH_HOLD
+// Released by the scratch sweep after SCRATCH_HOLD untouched
 const liveLayers = new Set<ShadeEntry>();
 
 // Device px: a live layer past either bound falls back to the scratch path
@@ -286,7 +288,7 @@ const IDLE_HOVER = 1.25;
 // ms a grown overhang outlasts the motion, so back-to-back presses don't reallocate the canvas
 const OVERHANG_SHRINK_DELAY = 1500;
 
-// Freezes the bodies so update(0)'s volume pass and soft knee can't reshape the repaint; the returned function restores them, impulses included
+// Freezes bodies so update(0)'s volume pass and soft knee can't reshape the repaint; the undo restores impulses too
 function holdPhysics (bodies: Iterable<DropletBody>): () => void {
   const saved = [...bodies].map((body) => ({
     frozen:     body.frozen,
@@ -396,7 +398,7 @@ const MAX_ZONE_PASSES = 16;
 
 export class DropletElement extends HTMLElementBase implements DropletComponent {
 
-  // CSS px of canvas past the shape at rest; the overhang grows past it while an outline needs more
+  // CSS px of canvas past the shape at rest
   static PAD = 48;
 
   // False keeps the plain connect path, with no resolver
@@ -411,7 +413,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // Replayed through setters on upgrade; subclasses spread it so a new axis reaches every component
   static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', 'idle', ...KNOBS, 'config'];
 
-  // Spread into a converted component's observedAttributes
   static AXIS_ATTRIBUTES: readonly string[] = ['feel', 'quality', 'material', 'gloss', 'color', 'idle', ...KNOBS];
 
   // Text sits on the fill, so light must keep it readable
@@ -426,7 +427,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   cssW = 0;
   cssH = 0;
 
-  // CSS px; the overhang while a moving outline needs more than PAD, else 0
+  // CSS px; the grown overhang while a moving outline needs more than PAD, else 0
   grownPad = 0;
   shapeSize = { width: 0, height: 0 };
   boxOffset = { x: 0, y: 0 };
@@ -434,14 +435,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   overflows = new Map<CanvasRenderingContext2D, number>();
   paintedBodies = new Set<DropletBody>();
 
-  // Behind the config accessor; frozen once validated
   rawConfig: Partial<DropletConfig> | undefined = undefined;
 
   resolvedRecord: Resolved | undefined = undefined;
   configWarned: Set<string> | undefined = undefined;
   scopeUnsubscribe: (() => void) | null = null;
 
-  // Unknown names paint as matte and warn once per name per document
   refreshMaterial (): void {
     const name   = this.material;
     let record   = materialRecord(name, this.ownerDocument);
@@ -481,7 +480,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   extraBodies = new Map<DropletBody, Partial<DropletConfig>>();
 
-  // Read once per resolve
   materialRecordCache: Readonly<MaterialRecord> = MATTE;
   glossKnob = MATTE.sharpness;
 
@@ -578,6 +576,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   set depth (value: number | string | null) { this.setKnob('depth', value); }
   get intensity (): number | null { return this.knob('intensity'); }
   set intensity (value: number | string | null) { this.setKnob('intensity', value); }
+
+  /* Intensity's share of the motion outside the physics record (lean, travel overshoot); 1 at 0.5 and above */
+  get motionGain (): number {
+    return motionGain(this.resolvedRecord?.knobs.intensity);
+  }
 
   knob (name: Knob): number | null {
     return readKnob(this.getAttribute(name));
@@ -705,6 +708,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // Call on every body built outside createBody; jelly-* tags keep the fixed reach and the hard bulge and dent clamp
   adoptBody (body: DropletBody): DropletBody {
+    body.leanGain = this.motionGain;
+
     if (isLegacy(this)) {
       body.sizeAwareReach = false;
       body.softLimits     = false;
@@ -719,7 +724,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // Shared by every body, so a multi-membrane component can't drift between them
   axisInputs (): Omit<ResolveInputs, 'profile'> & { feel: string | null } {
-    const feel = this.getAttribute('feel');
+    const attribute = this.getAttribute('feel');
+    // Trimmed like the scope path, whose custom property the CSS engine trims
+    const feel = attribute === null ? readScopedAxis(this, 'feel') : attribute.trim();
 
     const knobs: Knobs = {};
 
@@ -729,30 +736,44 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       if (value !== null) knobs[knob] = value;
     }
 
-    // Trimmed like the scope path, whose custom property the CSS engine trims
     return {
-      feel:    feel === null ? readScopedAxis(this, 'feel') : feel.trim(),
+      feel,
       knobs,
       raw:      this.rawConfig,
       quality:  this.quality,
       document: this.ownerDocument,
+      // Provisional: a jelly-* tag that names a feel has opted into the fork, so it resolves as droplet-* does
+      legacy:   isLegacy(this) && !feel,
     };
   }
 
   resolveFor (profile: Partial<DropletConfig>): Resolved {
-    return resolveConfig({ profile, ...this.axisInputs() });
+    const inputs = this.axisInputs();
+
+    return resolveConfig({ profile: inputs.legacy ? this.legacyProfile(profile) : profile, ...inputs });
+  }
+
+  /* The profile a jelly-* record takes, for a component whose profile has moved off Jelly UI's */
+  legacyProfile (profile: Partial<DropletConfig>): Partial<DropletConfig> {
+    return profile;
   }
 
   // So the next applyResolved compares against it instead of rebuilding a matching membrane
   seedResolved (body: DropletBody, resolved: Resolved): void {
     appliedRecords.set(body, resolved);
+    body.sizeAwareReach = !resolved.legacy;
+    body.softLimits     = !resolved.legacy;
   }
 
-  // A membrane-shaping change rebuilds the ring from rest
   applyResolved (resolved: Resolved, body: DropletBody | null = this.body): void {
     if (!body) {
       return;
     }
+
+    body.leanGain = this.motionGain;
+    // A jelly-* tag that names a feel resolves as droplet-*, reach and clamp included
+    body.sizeAwareReach = !resolved.legacy;
+    body.softLimits     = !resolved.legacy;
 
     const next = resolved.config;
     // Not body.config, which the body rewrites as it stores, so that comparison never settles
@@ -811,7 +832,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   activationPointerId: number | null = null;
   cancelPointerClick = false;
   cancelExpiry = 0;
-  // Windows whose droplet-motion-change it hears, kept so a move to another document unsubscribes the right ones
+  // Windows it hears droplet-motion-change from, so a document move unsubscribes the right ones
   motionViews: Window[] = [];
 
   // Base listeners are bound fields, which leaves handleEvent to subclasses
@@ -884,7 +905,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // Once, after the shadow DOM and canvas exist; wire events here
   onBuilt (): void {}
 
-  // After every shape (re)build
   onShape (): void {}
 
   // Return true to keep animating
@@ -922,7 +942,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.observeResize();
 
-    // Unobserved host attributes still restyle (variant → --droplet-fill, inline tokens, state classes)
+    // Any host attribute can restyle, observed or not
     if (!this.attributeObserver) {
       this.attributeObserver = new MutationObserver((records) => {
         this.textColorCache = undefined;
@@ -976,6 +996,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   disconnectedCallback (): void {
+    if (this.body) this.body.flareRamp = null;
+
     // Capture loss lands on the document, so a press held at removal would block the next one after reinsertion
     if (this.pressPointerId !== null || this.keyboardActive || this.body?.state.pointerActive) {
       this.pressPointerId = null;
@@ -1014,12 +1036,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
   }
 
-  // Paint paths no-op without a context, so semantics and interaction survive
   get canPaint (): boolean {
     return this.hasContext && !this.contextLost;
   }
 
-  // Checked live, not cached
   get reducedMotion (): boolean {
     return prefersReducedMotion(this.ownerDocument);
   }
@@ -1063,11 +1083,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.applyShape();
   }
 
-  // Host-local px; an inner `data-droplet-box` element narrows it (a checkbox beside its label)
+  // Host-local px; an inner `data-droplet-box` element narrows it
   dropletBox (): { width: number; height: number; offsetX: number; offsetY: number; screenX: number; screenY: number } {
     const hostRect = this.getBoundingClientRect();
 
-    // Divides out ancestor transforms (a dialog's uneven open-scale), so a body built mid-animation keeps its aspect
+    // Divides out ancestor transforms, so a body built mid-animation keeps its aspect
     const sx   = this.offsetWidth > 0 ? hostRect.width / this.offsetWidth : 1;
     const sy   = this.offsetHeight > 0 ? hostRect.height / this.offsetHeight : 1;
     const invX = sx > 0.001 ? 1 / sx : 1;
@@ -1082,7 +1102,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       offsetX: (b.left + b.width / 2 - hostRect.left) * invX,
       offsetY: (b.top + b.height / 2 - hostRect.top) * invY,
 
-      // Screen space, for pointer → local mapping
       screenX: b.left + b.width / 2,
       screenY: b.top + b.height / 2,
     };
@@ -1109,7 +1128,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.shapeSize = { width: shape.width, height: shape.height };
     this.boxOffset = { x: box.offsetX, y: box.offsetY };
 
-    // Resizing clears the canvas and rebuilds the membrane, so a sub-pixel reflow (a tab label going bold) must not
+    // Resizing clears the canvas and rebuilds the membrane, so a sub-pixel reflow must not
     if (!this.sizeCanvas(Math.min(window.devicePixelRatio || 1, 3), !this.body)) {
       return;
     }
@@ -1134,7 +1153,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.onShape();
 
-    // The resize cleared the canvas, so repaint now or a fast size transition flashes blank
+    // Repaint in this frame, or a fast size transition flashes blank
     this.overflows.clear();
 
     try {
@@ -1147,12 +1166,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.requestFrame();
   }
 
-  // CSS px the canvas overhangs the shape on every side
   get pad (): number {
     return Math.max((this.constructor as typeof DropletElement).PAD, this.grownPad);
   }
 
-  // The largest pad, up to MAX_OVERHANG, that keeps a width × height shape's canvas side within MAX_CANVAS_PX device px at dpr
   padCeiling (width: number, height: number, dpr: number): number {
     return Math.min(MAX_OVERHANG, Math.floor((MAX_CANVAS_PX / dpr - Math.max(width, height)) / 2));
   }
@@ -1165,7 +1182,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return { pad: fit, scale: Math.min(dpr, MAX_CANVAS_PX / Math.max(1, side + fit * 2)) };
   }
 
-  // dpr is the display's; true when it reallocated (and so cleared) the canvas
+  // dpr is the display's; true when it reallocated the canvas
   sizeCanvas (dpr: number, force = false): boolean {
     const { width, height } = this.shapeSize;
     const { pad, scale }    = this.fitCanvas(width, height, this.pad, dpr);
@@ -1180,7 +1197,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const cssH    = height + pad * 2;
     const pxW     = Math.max(1, Math.round(cssW * scale));
     const pxH     = Math.max(1, Math.round(cssH * scale));
-    // The uncapped size, so a capped canvas still follows its shape while a sub-pixel reflow stays put
+    // The uncapped size, so a capped canvas follows its shape while a sub-pixel reflow stays put
     const wanted  = `${Math.round(cssW * dpr)}x${Math.round(cssH * dpr)}@${scale}`;
     const realloc = force || this.canvas.width !== pxW || this.canvas.height !== pxH || wanted !== this.canvasSize;
 
@@ -1232,7 +1249,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         for (const { body } of targets) body.stopWave();
       }
 
-      // A body nobody steps (a spinner switched to dots) holds its wave frozen until it's stopped
+      // A body nobody steps holds its wave frozen until it's stopped
       if (this.body?.waveActive && !targets.some(({ body }) => body === this.body)) {
         this.body.stopWave();
       }
@@ -1277,6 +1294,15 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // True while it holds the engine awake; its impulses land in the next step
   idleStep (dt: number, integrated: boolean): boolean {
+    const idling = this.idleAdvance(dt, integrated);
+
+    // A flare left rising when resting motion stops would hold the body awake with nothing to finish it
+    if (!idling && this.body) this.body.flareRamp = null;
+
+    return idling;
+  }
+
+  idleAdvance (dt: number, integrated: boolean): boolean {
     // A body parked by reduced motion stays watched, so restored motion wakes it; one never stepped is never watched
     if (!this.idleConfigured() || (!integrated && !(this.reducedMotion && this.stepsBody()))) {
       if (this.idleWatched) {
@@ -1356,7 +1382,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return this.sizeCanvas(this.deviceDpr);
   }
 
-  // At least 1.5× in 16 px steps, so a swelling press reallocates a few times, not every frame
+  // Geometric steps, so a swelling press reallocates a few times, not every frame
   nextOverhang (pad: number, need: number, ceiling = MAX_OVERHANG): number {
     return Math.min(ceiling, MAX_OVERHANG, Math.ceil(Math.max(pad + need + 16, pad * 1.5) / 16) * 16);
   }
@@ -1405,7 +1431,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
   }
 
-  // For a shape change that keeps the box size (a radius swap), where applyShape would early-return
+  // For a shape change that keeps the box size, where applyShape early-returns
   reshapeMembrane (): void {
     if (!this.built || !this.body) {
       return;
@@ -1433,7 +1459,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.ctx.clearRect(0, 0, this.cssW, this.cssH);
   }
 
-  // Centered in the canvas, offset by cx and cy px
   paintBody (body: DropletBody, options: PaintOptions = {}): void {
     if (!this.canPaint) {
       return;
@@ -1452,7 +1477,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       scaleY = 1,
       border = null,
 
-      // A post-projection deform the physics shouldn't carry (a slider thumb's tapered tail)
+      // A post-projection deform the physics shouldn't carry
       warp   = null,
 
       // Bodies painted in one frame pass distinct easeKeys so their colors don't share a track
@@ -1534,7 +1559,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     if (lights) {
-      const place = { centerX, centerY, cssW, cssH, rotation: body.state.rotateZ, scaleX, scaleY };
+      // The cached sheen slides with the press tilt, inside AREA_PAD so it covers the outline
+      const lean  = SHEEN_SHIFT * body.config.axisDepth / DEFAULT_CONFIG.axisDepth;
+      const sheen = { x: clamp(-body.state.tiltY * lean, 1 - AREA_PAD, AREA_PAD - 1), y: clamp(-body.state.tiltX * lean, 1 - AREA_PAD, AREA_PAD - 1) };
+      const place = { centerX, centerY, cssW, cssH, rotation: body.state.rotateZ, scaleX, scaleY, sheen };
 
       this.paintLit(ctx, frame.path, frame.points, lights, surface, place, (target) => {
         target.fillStyle = surface;
@@ -1570,7 +1598,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     ctx.restore();
   }
 
-  // points are in ctx's current space; records the CSS px the traced curve, half its stroke, and OVERHANG_MARGIN need past the canvas edge
+  // points are in ctx's current space; records the CSS px the curve, half its stroke, and OVERHANG_MARGIN need past the edge
   noteReach (ctx: CanvasRenderingContext2D, points: ReadonlyArray<{ x: number; y: number }>, stroke: number, cssW: number): void {
     const m    = ctx.getTransform();
     const w    = ctx.canvas.width;
@@ -1689,7 +1717,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return null;
     }
 
-    // The label token where a control sets one (button, select, badge), else the inherited text color
+    // The label token where a control sets one, else the inherited text color
     if (this.textColorCache === undefined) {
       this.textColorCache = this.shadowRoot ? rgbOf(this.resolveColor('var(--jelly-label, var(--droplet-label, currentColor))')) : null;
     }
@@ -1697,15 +1725,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return this.textColorCache;
   }
 
-  // With painted false, redraw draws the body; solid says it only fills path with surface. points are in
-  // ctx's current space: the canvas (cssW × cssH CSS px) translated to (centerX, centerY), rotated, then scaled.
+  // With painted false, redraw draws the body; solid says it only fills path with surface; points are in ctx's current space
   paintLit (
     ctx: CanvasRenderingContext2D,
     path: Path2D,
     points: ReadonlyArray<{ x: number; y: number }>,
     lights: readonly Light[],
     surface: string,
-    place: { centerX: number; centerY: number; cssW: number; cssH: number; rotation: number; scaleX: number; scaleY: number },
+    place: { centerX: number; centerY: number; cssW: number; cssH: number; rotation: number; scaleX: number; scaleY: number; sheen?: { x: number; y: number } },
     redraw: (target: CanvasRenderingContext2D) => void,
     painted = true,
     solid = false,
@@ -1762,7 +1789,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const ey    = (Math.abs(sin) * hw + Math.abs(cos) * hh) * unitY;
     const box   = { left: vx - ex, right: vx + ex, top: vy - ey, bottom: vy + ey };
 
-    // Lights everywhere on this surface, then one zone per region that only partly covers it
     const everywhere: Light[] = [];
     const zones = new Map<string, { region: ResolvedRegion; lights: Light[] }>();
 
@@ -1795,7 +1821,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       }
     }
 
-    // With easing off a raw token or keyword arrives (an outline badge's transparent), so its alpha is resolved
+    // With easing off a raw token or keyword arrives, so its alpha is resolved
     const opacity  = this.rgbaTuple(surface)[3];
     const fill     = rgbOf(surface);
     const material = this.materialRecordCache;
@@ -1930,8 +1956,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const faint = ctx.globalAlpha < 0.999 || opacity < 1;
     const plain = solid && !faint;
 
-    // A wobbling or sliding body under steady light reuses its shading, stretched to the new outline;
-    // only the live layers repaint. A body a region boundary crosses always repaints in full.
+    // A wobbling or sliding body under steady light reuses its shading, stretched; only the live layers repaint
     const cachedShade = (key: object, zoneLights: Light[]): ShadeEntry | null => {
       const scale = Math.hypot(device.a, device.b) || 1;
       const sig   = [
@@ -2020,7 +2045,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const cached     = plain && !painted && !zoned && owner && baseLights.length ? cachedShade(owner, baseLights) : null;
 
     // One opaque, pre-shaded draw through the outline's clip: no blend touches an edge pixel, and a second draw
-    // would apply the edge coverage twice. Not a pattern: one made per frame from the changing live canvas stalled Firefox 90–270 ms
+    // would apply the edge coverage twice. Not a pattern: a per-frame pattern from the live canvas stalls Firefox 90–270 ms
     if (cached) {
       const w     = cached.canvas.width;
       const h     = cached.canvas.height;
@@ -2036,10 +2061,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       const fitW  = Math.max(1, Math.ceil(boxW * scale));
       const fitH  = Math.max(1, Math.ceil(boxH * scale));
       const sizing = now - cached.changedAt < SHADE_SETTLE || cached.shadedW !== cached.seenW || cached.shadedH !== cached.seenH;
-      // Only a resize takes that route: a wobble keeps the cached size, which measured cheaper in Chromium and WebKit
+      // Only a resize takes that route: a wobble keeps the cached size, which measures cheaper in Chromium and WebKit
       const exact  = !sizing || (Math.abs(fitW / w - 1) < SHARP_STRETCH && Math.abs(fitH / h - 1) < SHARP_STRETCH);
       const liveW = exact ? w : fitW;
       const liveH = exact ? h : fitH;
+
+      const sheenX = place.sheen?.x ?? 0;
+      const sheenY = place.sheen?.y ?? 0;
 
       let block: HTMLCanvasElement | null = cached.canvas;
       let blockW = w;
@@ -2057,7 +2085,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
           points.filter((_, i) => i % Math.max(1, Math.floor(points.length / 12)) === 0).map((p) => `${Math.round(p.x * 4)},${Math.round(p.y * 4)}`).join(';'),
           `${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.w)},${Math.round(bounds.h)}`,
           cached.caustics.length ? `${Math.round(toViewport.e)},${Math.round(toViewport.f)},${still ? '' : Math.round(time * 30)}` : '',
-        ].join('#')) : null;
+          `${Math.round(sheenX * 4)},${Math.round(sheenY * 4)}`,
+        ].join('#'), sheenX * liveW / boxW, sheenY * liveH / boxH) : null;
 
         blockW = cached.liveW;
         blockH = cached.liveH;
@@ -2077,8 +2106,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
           ctx.imageSmoothingEnabled = false;
         }
 
-        // The live canvas can be larger than the block, hence the source rectangle
-        ctx.drawImage(block, 0, 0, blockW, blockH, bounds.x - AREA_PAD, bounds.y - AREA_PAD, boxW, boxH);
+        // A live layer took the sheen under its rim; the bare cache slides whole
+        const slide = block === cached.canvas;
+
+        ctx.drawImage(block, 0, 0, blockW, blockH, bounds.x - AREA_PAD + (slide ? sheenX : 0), bounds.y - AREA_PAD + (slide ? sheenY : 0), boxW, boxH);
         ctx.restore();
         return;
       }
@@ -2105,7 +2136,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         return;
       }
 
-      // Opaque but not plain (a two-tone track, a custom painter): dilate, then draw the original over it
+      // Opaque but not plain: dilate, then draw the original over it
       const m = target.getTransform();
 
       for (const [dx, dy] of DILATE) {
@@ -2223,7 +2254,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   // The live layer at liveW × liveH device px, redrawn only when tail or the size changes; null when it can't be made
-  liveLayer (entry: ShadeEntry, liveW: number, liveH: number, exact: boolean, settled: boolean, now: number, draw: (lc: CanvasRenderingContext2D) => void, tail: string): HTMLCanvasElement | null {
+  liveLayer (entry: ShadeEntry, liveW: number, liveH: number, exact: boolean, settled: boolean, now: number, draw: (lc: CanvasRenderingContext2D) => void, tail: string, shiftX = 0, shiftY = 0): HTMLCanvasElement | null {
     const live = (entry.live ??= this.ownerDocument.createElement('canvas'));
     const lc   = live.getContext('2d');
     const key  = `${entry.key}#${tail}#${liveW}x${liveH}`;
@@ -2241,8 +2272,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return live;
     }
 
-    // Mid-run it grows in steps and draws in its corner, so a run rarely reallocates it; once settled it's sized
-    // exactly, since WebKit draws an over-allocated layer out measurably slower
+    // Mid-run it grows in steps so a run rarely reallocates; settled, it's exact, since WebKit draws an oversized layer slower
     const step   = (need: number): number => Math.min(LIVE_SIDE, Math.ceil(need * 1.25 / 64) * 64);
     const grow   = (have: number, need: number): number => (have >= need ? have : exact ? need : step(need));
     const shrink = settled || live.width * live.height > 2 * step(liveW) * step(liveH);
@@ -2263,11 +2293,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     // paintLit caches only a fully opaque surface, so each copy replaces the last without a clear
     if (exact) {
-      lc.drawImage(entry.canvas, 0, 0);
+      lc.drawImage(entry.canvas, shiftX, shiftY);
     } else {
       // The fixed layer is smooth shading, so unfiltered resampling stays within half a cached pixel
       lc.imageSmoothingEnabled = false;
-      lc.drawImage(entry.canvas, 0, 0, liveW, liveH);
+      lc.drawImage(entry.canvas, shiftX, shiftY, liveW, liveH);
       lc.imageSmoothingEnabled = true;
     }
 
@@ -2279,8 +2309,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return live;
   }
 
-  // For a capsule track painted outside paintBody (slider, range)
-  // accents names the other colors redraw lays down, which flash safety measures too
+  // A capsule track painted outside paintBody (slider, range); accents are redraw's other colors, for flash safety
   shadeTrack (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, surface: string, redraw: (target: CanvasRenderingContext2D) => void, accents?: () => string[]): void {
     const lights = this.litLights();
 
@@ -2328,7 +2357,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // Focus ring
 
-  // Width and gap resolve from --droplet-ring-width and --droplet-ring-gap
   focusRing (): Ring | null {
     if (!this.focusVisible) {
       return null;
@@ -2416,7 +2444,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return this.rgbaTuple(expr).slice(0, 3);
   }
 
-  // Canvas-safe legacy syntax
   colorString ([r = 0, g = 0, b = 0, a = 1]: number[], { forceAlpha = false }: { forceAlpha?: boolean } = {}): string {
     const red   = Math.round(r);
     const green = Math.round(g);
@@ -2487,13 +2514,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     probes.set(expr, probe);
 
-    // Jelly UI 1.1.0 declared probe, so the span last read stays reachable there
+    // Jelly UI 1.1.0 declares probe, so the span last read stays reachable there
     this.probe = probe.span;
 
     return probe.style.color;
   }
 
-  // :focus-visible on an inner control drives the ring
   trackFocus (el: HTMLElement): void {
     el.addEventListener('focus', () => {
       this.focusVisible = el.matches(':focus-visible') || this.matches(':focus-visible');
@@ -2506,7 +2532,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     });
   }
 
-  // Route host.focus() into an inner shadow control
   useHostFocusTarget (el: HTMLElement | null): void {
     if (!el) {
       return;
@@ -2517,7 +2542,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     if (!this.hostFocusHandler) {
       this.hostFocusHandler = (event: FocusEvent): void => {
-        // An inner control already holding focus keeps it, or a chip's remove button would bounce to the primary
+        // An inner control holding focus keeps it, or a chip's remove button would bounce to the primary
         if (
           event.target !== this ||
           !this.hostFocusTarget ||
@@ -2545,8 +2570,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.syncHostFocusTarget();
   }
 
-  // The host attribute places the shadow scope in the page order, so the inner stop only opts in or out.
-  // jelly-* tags discard the host attribute instead.
+  // The host attribute places the shadow scope in page order, so the inner stop only opts in or out; jelly-* tags discard it
   innerTabIndex (disabled: boolean): number {
     if (isLegacy(this)) {
       this.removeAttribute('tabindex');
@@ -2569,7 +2593,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   toLocal (clientX: number, clientY: number, body: DropletBody | null = this.body): { x: number; y: number } {
     const box = this.jellyBox();
 
-    // Divides out ancestor scale like dropletBox, so a press in a dialog mid-pop lands under the finger
+    // Divides out ancestor scale like dropletBox
     const hostRect = this.getBoundingClientRect();
     const sx       = this.offsetWidth > 0 ? hostRect.width / this.offsetWidth : 1;
     const sy       = this.offsetHeight > 0 ? hostRect.height / this.offsetHeight : 1;
@@ -2603,16 +2627,17 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.requestFrame();
   }
 
-  /** Sends a rebounding wave round the rim from `at`: radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. A slider's or range's thumb carries it (a point picks the nearer thumb); a control with no stepped body (checkbox, radio, dots spinner) and reduced motion make it a no-op. */
-  ripple (at: number | { x: number; y: number } = -Math.PI / 2, strength = 1): void {
-    const targets = this.reducedMotion ? [] : this.waveTargets();
+  /** Sends a wave around the rim from `at`, and the wave rebounds. `at` is radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. On a slider or range the thumb carries the wave, and a point picks the nearer thumb. It does nothing under reduced motion, or on a control with no stepped body (checkbox, radio, dots spinner). A feel with no `pokeWave` (gel, solid, goo) needs a `strength`, as in `ripple(undefined, 1)`. */
+  ripple (at: number | { x: number; y: number } = -Math.PI / 2, strength?: number): void {
+    const given   = strength !== undefined;
+    const targets = this.reducedMotion || (given && !(Number.isFinite(strength) && strength > 0)) ? [] : this.waveTargets().filter((target) => given || target.body.config.pokeWave > 0);
 
     if (!targets.length) {
       return;
     }
 
     if (typeof at === 'number') {
-      for (const target of targets) target.body.wave(at, strength);
+      for (const target of targets) target.body.wave(at, strength ?? 1);
     } else {
       let nearest: { x: number; y: number; body: DropletBody } | null = null;
       let gap = Infinity;
@@ -2626,14 +2651,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         }
       }
 
-      nearest!.body.wave(nearest!, strength);
+      nearest!.body.wave(nearest!, strength ?? 1);
     }
 
     this.waving = true;
     this.requestFrame();
   }
 
-  // The bodies frame() steps, each with its x offset from the host's center in CSS px; a wave on any other body would never move
+  // The bodies frame() steps, with x offsets from the host center in CSS px; a wave on any other body never moves
   waveTargets (): Array<{ body: DropletBody; cx: number }> {
     return this.body ? [{ body: this.body, cx: 0 }] : [];
   }
@@ -2700,7 +2725,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return path.slice(0, path.indexOf(surface)).some((node) => (node as Node).nodeType === 1 && (node as Element).matches(INTERACTIVE));
   }
 
-  // wirePress's capture lets a release outside the button still click it, so that click is cancelled
+  // wirePress's capture lets a release outside the button click it, so that click is cancelled
   preventReleaseOutsideActivation (button: HTMLElement): void {
     // A middle or right press fires auxclick, never click, so only the primary button arms the guard
     button.addEventListener('pointerdown', (event) => {
@@ -2752,7 +2777,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.addEventListener('click', cancelOutsideRelease, { capture: true });
   }
 
-  // One pointer at a time; capture loss or blur mid-press still releases
+  // One pointer at a time; capture loss or blur mid-press releases
   wirePress (element: HTMLElement, { keyboard = true, disabled = () => this.hasAttribute('disabled'), native = true }: WirePressOptions = {}): void {
     this.pressPointerId = null;
 
@@ -2767,7 +2792,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
         try {
           element.setPointerCapture(event.pointerId);
         } catch {
-          // Pointer already gone
+          // Pointer gone
         }
       }
 

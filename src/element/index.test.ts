@@ -312,7 +312,6 @@ test('the overhang paints on screen outside the host box', async () => {
     return r! > 200 && g! < 60 && b! < 60;
   };
 
-  // Inside the host, then halfway into the overhang on each side, then past it
   expect(red(inner.left + 20, inner.top + 20)).toBe(true);
   expect(red(inner.left - 24, inner.top + 20)).toBe(true);
   expect(red(inner.right + 24, inner.top + 20)).toBe(true);

@@ -18,10 +18,10 @@ export interface MembranePoint {
   y: number;
   nx: number;
   ny: number;
-  d: number;   // outward displacement along the normal
-  v: number;   // velocity of d
-  z: number;   // depth displacement
-  zv: number;  // velocity of z
+  d: number;   // outward along the normal
+  v: number;
+  z: number;
+  zv: number;
 }
 
 // Deformed, before projection
@@ -72,41 +72,40 @@ export interface DropletBodyOptions {
   config?: Partial<DropletConfig>;
 }
 
-// Neighbor coupling makes explicit Euler stiff, so one long frame (a waking tab, a 30 Hz display) injects energy.
-// Just above the tuned 60 Hz delta: a 60 fps frame takes one step, slower frames subdivide back to it.
+// s, just over 1/60 so a 60 fps frame is one step; stiff neighbor coupling can't take a longer one
 const MAX_STEP = 1 / 58;
 
-// px between rim-wave samples, a ring apart from the membrane's, so a small body needs few steps
+// px between rim-wave samples
 const WAVE_SPACING = 6;
-// Courant number for its explicit step; at or under 1 a front never outruns one sample a step
+// At most 1, or the explicit step goes unstable
 const WAVE_CFL = 0.8;
 // Wave steps per update; time past them is dropped
 const MAX_WAVE_STEPS = 32;
-// s; a launch ramps in over at most this long, or a front's transit time over its width when shorter
+// s; launch ramp cap, or a front's transit over its width when shorter
 const WAVE_LAUNCH = 0.05;
-// px of launch per unit of strength and insideLocalBulgeImpulse, at full size-aware reach
-const WAVE_GAIN = 0.09;
-// px; a wave whose peak drops under it ends, so the body can sleep
+// px of launch per unit of strength × maxBulge, at full size-aware reach
+const WAVE_HEIGHT = 1.4625;
+// CSS px from center past which a body tilts less, so its rim moves as far as a button's
+const TILT_REACH = 90;
+// px
 const WAVE_REST = 0.15;
-// Rim px from which waveSpeed holds as set; a shorter rim's lap time follows sqrt(rim), as a gravity wave's does
+// Rim px from which waveSpeed holds as set; a shorter rim's lap time follows sqrt(rim)
 const WAVE_FULL_RIM = 4096;
 // Rim px under which a front narrows with the rim
 const WAVE_NARROW_RIM = 340;
-// Rim px under which no wave runs, so even 8000 px/s needs under MAX_WAVE_STEPS per update
+// Rim px under which no wave runs; keeps 8000 px/s under MAX_WAVE_STEPS
 const WAVE_MIN_RIM = 5;
 
-// The eel pond moon's resting ripple (XYAgain.dev): s per tick, breathing depth and rate, slosh per ripple unit
+// From XYAgain.dev's eel pond moon: s per tick, breath depth and rate, slosh per ripple unit
 const IDLE_TICK = 0.09;
+const MAX_IDLE_TICKS = 4;
 const IDLE_MOD = 0.5;
 const IDLE_BREATH = 0.9;
 const IDLE_SLOSH = 0.0412;
 // Hz
 const IDLE_SLOSH_RATE = 0.23;
 
-// s between flares and between drift turns, drawn evenly from each range
-const FLARE_GAP: readonly [number, number] = [5, 12];
-const DRIFT_TURN: readonly [number, number] = [4, 10];
-// Share of the gap to its new heading a drift closes per tick, about 2 s to turn
+// Share of the heading gap a drift closes per tick
 const DRIFT_EASE = 0.045;
 
 // Golden-ratio steps, so controls built together don't ripple in lockstep
@@ -132,7 +131,7 @@ function gaussian (distance: number, width: number): number {
   return Math.exp(-(distance * distance) / (2 * width * width));
 }
 
-// Periodic and linear, so every value is a blend of two neighbors and no peak grows
+// Linear, so no resampled peak exceeds the original
 function resampleRing (values: Float64Array, n: number): Float64Array {
   const m   = values.length;
   const out = new Float64Array(n);
@@ -163,7 +162,7 @@ function knee (excess: number, limit: number): number {
   return limit > 0 ? (limit / 2) * Math.tanh(excess / (limit / 2)) : 0;
 }
 
-// Identity within [-dent, bulge]; past an end a tanh knee tops out at 1.5× that limit, so no run of samples pins flat
+// Identity within [-dent, bulge]; past either end a tanh knee saturates at 1.5× the limit
 function softBound (d: number, dent: number, bulge: number): number {
   if (d > bulge) return bulge + knee(d - bulge, bulge);
   if (d < -dent) return -dent - knee(-dent - d, dent);
@@ -171,7 +170,7 @@ function softBound (d: number, dent: number, bulge: number): number {
   return d;
 }
 
-// Negative inside; capsules and circles fall out for free
+// Negative inside
 function roundedRectSDF (x: number, y: number, halfW: number, halfH: number, radius: number): number {
   const r  = Math.min(radius, halfW, halfH);
   const qx = Math.abs(x) - (halfW - r);
@@ -183,7 +182,6 @@ function roundedRectSDF (x: number, y: number, halfW: number, halfH: number, rad
   return outside + inside - r;
 }
 
-// radius = min(w, h) / 2 gives a capsule, or a circle on a square
 function createRoundedRectMembrane (width: number, height: number, radius: number, targetSamples: number, blendPasses: number): MembranePoint[] {
   const halfW = width / 2;
   const halfH = height / 2;
@@ -219,7 +217,6 @@ function createRoundedRectMembrane (width: number, height: number, radius: numbe
   line(-halfW, halfH - r, -halfW, -halfH + r, false);
   arc(-halfW + r, -halfH + r, Math.PI, Math.PI * 1.5);
 
-  // Cumulative arc length, for resampling at even spacing
   const cumulative: number[] = [0];
   let   perimeter = 0;
 
@@ -281,14 +278,13 @@ function outwardNormalFromNeighbors (points: MembranePoint[], index: number): No
   return { nx: ty / normalLength, ny: -tx / normalLength };
 }
 
-// The resolver's safety bound: 0–6 whole passes
+// Mirrors SAFETY_BOUNDS.normalBlendPasses
 function clampBlendPasses (passes: number): number {
   return Number.isFinite(passes)
     ? Math.round(clamp(passes, 0, 6))
     : DEFAULT_CONFIG.normalBlendPasses;
 }
 
-// So corners deform smoothly
 function softenNormals (points: MembranePoint[], passes: number): void {
   const length = points.length;
 
@@ -343,7 +339,7 @@ function polygonArea (points: readonly Point[]): number {
 export function traceSmoothPath (ctx: CanvasRenderingContext2D | Path2D, points: readonly Point[], tension = DEFAULT_CONFIG.curveTension): void {
   const length = points.length;
 
-  // Path2D implements CanvasPath but not beginPath; a fresh one starts empty
+  // Path2D has no beginPath; a fresh one starts empty
   if ('beginPath' in ctx) {
     ctx.beginPath();
   }
@@ -371,7 +367,6 @@ export function traceSmoothPath (ctx: CanvasRenderingContext2D | Path2D, points:
   ctx.closePath();
 }
 
-// Pure physics in local coordinates
 export class DropletBody {
 
   width: number;
@@ -380,22 +375,22 @@ export class DropletBody {
   config: DropletConfig;
   lean: number;
   leanAmount: number;
+  leanGain: number;
   membrane: MembranePoint[];
   state: DropletState;
   baseArea: number;
   sizeAwareReach = true;
-  // False keeps the hard maxBulge and maxDent clamp, which pins every sample that reaches it into a flat run
+  // False: a hard maxBulge and maxDent clamp, which flattens every sample that reaches it
   softLimits = true;
-  // update() returns at once, so a same-frame repaint paints the shape the last step left
+  // update() no-ops, so a repaint shows the last stepped shape
   frozen = false;
-  // Counts update() calls that stepped, so a caller can tell whether a frame integrated this body
   stepCount = 0;
 
-  // The rim wave's ring, null until the first wave(); outward px and px/s, apart from the membrane
+  // Rim-wave ring in outward px and px/s, null until the first wave()
   waveD: Float64Array | null = null;
   waveV: Float64Array | null = null;
   waveActive = false;
-  // Launch shapes ramping in, each with its ramp and the s of it left
+  // `ramp` and `left` in s
   waveLaunches: Array<{ shape: Float64Array; ramp: number; left: number }> = [];
   // waveD one fixed step ago; the s carried toward the next step and its share of waveStep; waveV's lap time
   wavePrev: Float64Array | null = null;
@@ -411,6 +406,8 @@ export class DropletBody {
   // mulberry32 state for flare and drift timing; set it to replay a sequence
   idleRandom = 0;
   flareNext = 0;
+  // Impulse left to spread over the coming ticks, then the flare's rim wave
+  flareRamp: { index: number; ticks: number; share: number; point: Point; strength: number } | null = null;
   driftNext = 0;
   driftHeading = 0;
   driftTarget = 0;
@@ -422,9 +419,10 @@ export class DropletBody {
     this.config = { ...DEFAULT_CONFIG, ...(config ?? {}) };
     this.config.normalBlendPasses = clampBlendPasses(this.config.normalBlendPasses);
 
-    // lean in [-1, 1] bulges one end and tucks in the other; leanAmount is that depth in px, 0 at rest
+    // lean in [-1, 1] bulges one end and tucks the other; leanAmount is its depth in px
     this.lean       = 0;
     this.leanAmount = 0;
+    this.leanGain   = 1;
 
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
 
@@ -468,11 +466,12 @@ export class DropletBody {
     idleSeed += 1;
     this.idlePhase = (idleSeed * 0.6180339887) % 1;
     this.idleClock = this.idlePhase * 7;
+    this.idleNext  = this.idleClock;
     this.idleRandom = Math.imul(idleSeed, 0x9e3779b1) >>> 0;
     this.driftTarget = this.nextRandom() < 0.5 ? -1 : 1;
   }
 
-  // Membrane motion is lost in the rebuild; the whole-body springs and a rim wave carry on
+  // Drops membrane motion; the whole-body springs and the rim wave carry over
   resize (width: number, height: number, radius?: number): void {
     const lap = this.waveLap || this.rimLength / this.waveTravel;
 
@@ -480,20 +479,21 @@ export class DropletBody {
     this.height = height;
     this.radius = radius ?? Math.min(width, height) / 2;
 
-    // config is publicly mutable, so re-bound the pass count instead of trusting it
     this.config.normalBlendPasses = clampBlendPasses(this.config.normalBlendPasses);
 
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
-    // The rest outline: getSurfacePoints() mid-press would bake the held bulge into the pressure target
+    // Not getSurfacePoints(): mid-press it bakes the held bulge into the pressure target
     this.baseArea  = polygonArea(this.membrane);
     this.rimLength = ringLength(this.membrane);
+
+    this.flareRamp = null;
 
     if (this.waveD) {
       this.remapWave(lap);
     }
   }
 
-  // Resamples the wave by rim fraction; v rescales with the lap rate, so a front keeps its height and heading
+  // v rescales with the lap rate, so a front keeps its height and heading
   remapWave (lap: number): void {
     const travel = this.waveTravel;
 
@@ -529,12 +529,12 @@ export class DropletBody {
     return Math.max(24, Math.min(this.membrane.length, Math.round(this.rimLength / WAVE_SPACING)));
   }
 
-  // sqrt of reach over its cap, so the resting ripple eases off on small bodies
+  // At most 1; eases the resting ripple off on small bodies
   get motionScale (): number {
     return Math.sqrt(this.reach / 6);
   }
 
-  /** Two fronts run both ways from `at` (radians from the center, 0 at the right and clockwise, or a shape-centered point), meet opposite, and rebound home. */
+  /** Fronts run both ways from `at` (radians clockwise from the right, or a shape-centered point) and rebound. */
   wave (at: number | Point, strength = 1): void {
     const c = this.config;
 
@@ -556,13 +556,12 @@ export class DropletBody {
       this.waveLap = this.rimLength / this.waveTravel;
     }
 
-    // A launch splits into two half-height fronts, so twice the bulge headroom keeps a burst of pokes under the limit
+    // A launch splits into two half-height fronts, so 2× the headroom keeps a burst of pokes under maxBulge
     let peak = 0;
     for (const value of this.waveD) peak = Math.max(peak, Math.abs(value));
     for (const launch of this.waveLaunches) peak += launch.left / launch.ramp * launch.shape.reduce((a, b) => Math.max(a, b), 0) / 2;
 
-    // Linear in reach, whose floor of 1 keeps a front legible on a body under 64 px
-    const amplitude = Math.min(strength * c.insideLocalBulgeImpulse * WAVE_GAIN * this.reach / 6, Math.max(0, 2 * (c.maxBulge - peak)));
+    const amplitude = Math.min(strength * c.maxBulge * WAVE_HEIGHT * this.reach / 6, Math.max(0, 2 * (c.maxBulge - peak)));
 
     if (!(amplitude > 0)) {
       return;
@@ -594,9 +593,10 @@ export class DropletBody {
     this.waveFrac     = 0;
     this.waveStep     = 0;
     this.waveLap      = 0;
+    this.flareRamp    = null;
   }
 
-  // The sample whose bearing from the center is nearest the angle, so a diagonal lands on the corner it points at
+  // By bearing from center, so a diagonal lands on the corner it points at
   angleIndex (angle: number): number {
     let nearest = 0;
     let best    = Infinity;
@@ -615,7 +615,7 @@ export class DropletBody {
     return nearest;
   }
 
-  // px at a membrane sample, linear between the ring's samples and between its last two steps, one step behind
+  // px; interpolated between samples and between the last two steps, so it lags one step
   waveAt (index: number): number {
     const w = this.waveD;
 
@@ -647,7 +647,7 @@ export class DropletBody {
       return;
     }
 
-    // A speed of 0 has no fronts to carry, and its undamped field would drift forever
+    // At speed 0 the field is undamped and never settles
     if (!Number.isFinite(this.config.waveSpeed) || this.config.waveSpeed <= 0) {
       this.stopWave();
       return;
@@ -657,7 +657,7 @@ export class DropletBody {
     const n       = w.length;
     const spacing = this.rimLength / n;
     const travel  = this.waveTravel;
-    // A fixed step, remainder carried: a step that changes frame to frame pumps the shortest wave
+    // Fixed, remainder carried: a step that varies frame to frame pumps the shortest wave
     const dt      = WAVE_CFL * spacing / travel;
 
     if (!(spacing > 0) || !(travel > 0) || !(dt > 0) || !Number.isFinite(dt) || !Number.isFinite(travel)) {
@@ -665,7 +665,7 @@ export class DropletBody {
       return;
     }
 
-    // A speed change rescales v by the lap rate as a resize does, so the step stays fixed in lap time
+    // A speed change rescales v by the lap rate, as remapWave() does
     const lap  = this.rimLength / travel;
     const rate = this.waveLap / lap;
 
@@ -675,7 +675,6 @@ export class DropletBody {
 
     this.waveLap = lap;
 
-    // The remainder is progress through a step, so it keeps its share when the step's length changes
     if (this.waveStep > 0 && dt !== this.waveStep) this.waveClock *= dt / this.waveStep;
 
     this.waveStep = dt;
@@ -688,7 +687,7 @@ export class DropletBody {
 
     this.waveClock = due > MAX_WAVE_STEPS ? 0 : this.waveClock - steps * dt;
     this.waveFrac  = clamp(this.waveClock / dt, 0, 1);
-    // Amplitude kept per half lap, so bounce reads as a rebound count on any size
+    // waveDecay is per half lap
     const gamma   = -Math.log(clamp(c.waveDecay, 1e-3, 0.999)) * 2 * speed / this.rimLength;
     const damp    = 1 / (1 + 2 * gamma * dt);
 
@@ -725,43 +724,56 @@ export class DropletBody {
     let peak  = 0;
     let swing = 0;
 
-    // waveAt() blends in the previous step, so that must be at rest too
+    // waveAt() blends in prev, so it must be at rest too
     for (let i = 0; i < n; i++) {
       peak  = Math.max(peak, Math.abs(w[i]!), Math.abs(prev[i]!));
       swing = Math.max(swing, Math.abs(v[i]!));
     }
 
     if (peak < WAVE_REST && swing < WAVE_REST * 60) {
+      // A rising flare launches a separate wave
+      const ramp = this.flareRamp;
+
       this.stopWave();
+      this.flareRamp = ramp;
     }
   }
 
-  /** Advances the resting ripple by `dt` s; `gain` multiplies `config.idleRipple`, and 0 does nothing. */
+  /** `dt` in s; `gain` multiplies `config.idleRipple`, and 0 does nothing. */
   idle (dt: number, gain = 1): void {
     const c      = this.config;
     const amount = c.idleRipple * gain;
 
-    // A frozen body integrates nothing, so impulses would bank up and land as one jolt
-    if (!(amount > 0) || !(dt > 0) || this.frozen) {
+    if (!(amount > 0)) {
+      this.flareRamp = null;
       return;
     }
 
-    this.idleClock += dt;
-
-    if (this.idleClock < this.idleNext) {
+    // A frozen body doesn't integrate, so impulses would bank into one jolt
+    if (!(dt > 0) || !Number.isFinite(dt) || this.frozen) {
       return;
     }
 
-    this.idleNext = this.idleClock + IDLE_TICK;
+    this.idleClock += dt * this.timeScale;
 
-    const t     = this.idleClock;
+    // Whole ticks of body time hold the cadence at any tempo or frame rate; a long stall re-bases
+    for (let due = 0; this.idleClock >= this.idleNext && due < MAX_IDLE_TICKS; due++) {
+      this.idleTick(this.idleNext, amount, gain);
+      this.idleNext += IDLE_TICK;
+    }
+
+    if (this.idleClock >= this.idleNext) this.idleNext = this.idleClock + IDLE_TICK;
+  }
+
+  idleTick (t: number, amount: number, gain: number): void {
+    const c     = this.config;
     const n     = this.membrane.length;
     const scale = amount * this.motionScale;
     const pulse = scale * (1 - IDLE_MOD / 2 + (IDLE_MOD / 2) * Math.sin(t * IDLE_BREATH));
     const unit  = c.insideLocalBulgeImpulse * 0.5;
 
     if (c.idleDrift > 0) {
-      this.drift();
+      this.drift(t);
     } else {
       this.idlePhase = (this.idlePhase + c.idleSpin * IDLE_TICK) % 1;
     }
@@ -775,7 +787,9 @@ export class DropletBody {
     this.stretchAlong(Math.cos(angle), Math.sin(angle), IDLE_SLOSH * scale);
 
     if (c.idleFlare > 0) {
-      this.flare(unit, c.idleFlare * gain);
+      this.flare(unit, c.idleFlare * gain, t);
+    } else {
+      this.flareRamp = null;
     }
   }
 
@@ -789,37 +803,72 @@ export class DropletBody {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   }
 
-  // The ripple's heading eases toward a target that flips sign at each turn
-  drift (): void {
-    if (this.idleClock >= this.driftNext) {
+  // now: the tick's time, which trails idleClock when one call fires several ticks
+  drift (now: number): void {
+    this.driftNext = Math.min(this.driftNext, now + this.config.idleDriftTurnMax);
+
+    if (now >= this.driftNext) {
       this.driftTarget = (this.driftTarget > 0 ? -1 : 1) * (0.35 + 0.65 * this.nextRandom());
-      this.driftNext   = this.idleClock + DRIFT_TURN[0] + (DRIFT_TURN[1] - DRIFT_TURN[0]) * this.nextRandom();
+      this.driftNext   = now + this.config.idleDriftTurnMin + Math.max(0, this.config.idleDriftTurnMax - this.config.idleDriftTurnMin) * this.nextRandom();
     }
 
     this.driftHeading += (this.driftTarget - this.driftHeading) * DRIFT_EASE;
     this.idlePhase = ((this.idlePhase + this.config.idleDrift * this.driftHeading * IDLE_TICK) % 1 + 1) % 1;
   }
 
-  // A bulge at one rim point that throws off a rim wave; the first is a random share of a gap away
-  flare (unit: number, strength: number): void {
-    const gap = (): number => FLARE_GAP[0] + (FLARE_GAP[1] - FLARE_GAP[0]) * this.nextRandom();
+  // The first flare comes a random share of one gap in
+  flare (unit: number, strength: number, now: number): void {
+    const c   = this.config;
+    const gap = (): number => c.idleFlareGapMin + Math.max(0, c.idleFlareGapMax - c.idleFlareGapMin) * this.nextRandom();
+    const ramp = this.flareRamp;
+
+    if (ramp) {
+      this.addMembraneImpulse(ramp.index, ramp.share, c.rippleWidth);
+      ramp.ticks -= 1;
+
+      if (ramp.ticks <= 0) {
+        this.flareRamp = null;
+        this.wave(ramp.point, ramp.strength);
+      }
+
+      return;
+    }
+
+    // Pulls in a timer set before the gap range shrank
+    if (this.flareNext > now + c.idleFlareGapMax) this.flareNext = now + c.idleFlareGapMax;
 
     if (this.flareNext === 0) {
-      this.flareNext = this.idleClock + gap() * this.nextRandom();
+      this.flareNext = now + gap() * this.nextRandom();
       return;
     }
 
-    if (this.idleClock < this.flareNext) {
+    if (now < this.flareNext) {
       return;
     }
 
-    this.flareNext = this.idleClock + gap();
+    this.flareNext = now + gap();
 
     const index = Math.floor(this.nextRandom() * this.membrane.length) % this.membrane.length;
     const point = this.membrane[index]!;
 
-    this.addMembraneImpulse(index, unit * strength * this.motionScale, this.config.rippleWidth);
+    const total = unit * strength * this.motionScale;
+
+    if (c.idleFlareRise > IDLE_TICK) {
+      const ticks = Math.ceil(c.idleFlareRise / IDLE_TICK);
+
+      this.flareRamp = { index, ticks, share: total / ticks, point: { x: point.x, y: point.y }, strength };
+      return;
+    }
+
+    this.addMembraneImpulse(index, total, c.rippleWidth);
     this.wave(point, strength);
+  }
+
+  get timeScale (): number {
+    const tempo = this.config.tempo;
+
+    // Mirrors SAFETY_BOUNDS.tempo, since config is publicly mutable
+    return Number.isFinite(tempo) ? clamp(tempo, 0.1, 4) : 1;
   }
 
   get reach (): number {
@@ -873,7 +922,6 @@ export class DropletBody {
     }
   }
 
-  // Bulge the membrane around the pointer with a softer counter-halo
   addInsidePointImpulse (amount: number): void {
     for (let i = 0; i < this.membrane.length; i++) {
       const influence = this.insidePointInfluence(i);
@@ -947,7 +995,7 @@ export class DropletBody {
     );
   }
 
-  // `offset` pushes every point out along its normal, so a focus ring follows the jiggle
+  // `offset` px out along each normal, so a focus ring follows the jiggle
   getSurfacePoints (offset = 0): SurfacePoint[] {
     const points: SurfacePoint[] = [];
     const length = this.membrane.length;
@@ -961,7 +1009,11 @@ export class DropletBody {
       totalZ[i] = this.smoothedMembraneValue(i, 'z') + held.z;
     }
 
-    // Skipped, not added as zeros, so a body that never waved stays bit-identical
+    const half  = Math.max(this.width, this.height) / 2 || 1;
+    const tip   = this.config.axisDepth * Math.min(1, TILT_REACH / half);
+    const sink  = this.config.pressSink > 0 ? -this.state.clickDepth * this.config.pressSink * this.config.perspective / half : 0;
+
+    // Skipped rather than adding zeros, so an unwaved body stays bit-identical
     if (this.waveActive && this.waveD) {
       for (let i = 0; i < length; i++) totalD[i]! += this.waveAt(i);
     }
@@ -983,7 +1035,7 @@ export class DropletBody {
       // Antisymmetric in x, so the area stays roughly constant
       const leanBias = this.leanAmount === 0
         ? 0
-        : this.lean * clamp(p.x / (this.width / 2 || 1), -1, 1) * this.leanAmount;
+        : this.lean * clamp(p.x / (this.width / 2 || 1), -1, 1) * this.leanAmount * this.leanGain;
 
       const x = p.x + p.nx * (smoothedD + offset + leanBias) + tx * tangentSlide;
       const y = p.y + p.ny * (smoothedD + offset + leanBias) + ty * tangentSlide;
@@ -991,7 +1043,7 @@ export class DropletBody {
       const xNorm = clamp(x / (this.width / 2 || 1), -1, 1);
       const yNorm = clamp(y / (this.height / 2 || 1), -1, 1);
 
-      const planeDepth = -(xNorm * this.state.tiltY + yNorm * this.state.tiltX) * this.config.axisDepth;
+      const planeDepth = -(xNorm * this.state.tiltY + yNorm * this.state.tiltX) * tip + sink;
 
       points.push({ x, y, z: planeDepth + smoothedZ });
     }
@@ -1000,7 +1052,8 @@ export class DropletBody {
   }
 
   projectPoint (point: SurfacePoint): SurfacePoint {
-    const perspective = this.config.perspective / (this.config.perspective - point.z);
+    // Floored so a deep tilt plus sink never crosses the eye and inverts the outline
+    const perspective = this.config.perspective / Math.max(this.config.perspective * 0.25, this.config.perspective - point.z);
 
     return { x: point.x * perspective, y: point.y * perspective, z: point.z };
   }
@@ -1018,10 +1071,20 @@ export class DropletBody {
     this.state.targetPress           = insideWeight * this.config.holdPressAmount;
     this.state.targetInsideCurveHold = insideWeight;
 
+    // Written at weight 0 too, so a press dragged off the body levels out
+    if (this.config.pressTilt > 0) {
+      const tilt = this.config.pressTilt * insideWeight;
+
+      this.state.targetTiltY = clamp(localX / (this.width / 2 || 1), -1, 1) * tilt;
+      this.state.targetTiltX = clamp(localY / (this.height / 2 || 1), -1, 1) * tilt;
+    } else {
+      this.state.targetTiltY = 0;
+      this.state.targetTiltX = 0;
+    }
+
     return { insideWeight };
   }
 
-  // Local means shape-centered
   pressAtLocal (localX: number, localY: number, strength = 1, influence = 1): void {
     const index = this.nearestMembraneIndex(localX, localY);
 
@@ -1042,24 +1105,21 @@ export class DropletBody {
     this.updatePressTargets(localX, localY, influence);
   }
 
-  // Keyboard activation
   centerPulse (strength = 1): void {
-    // Radial, like a pointer at center; one nearest sample would bulge a symmetric shape toward one side
+    // Radial like a pointer at center; a nearest-sample impulse pushes a symmetric shape sideways
     this.pressAtLocal(0, 0, strength);
   }
 
-  // Unlike centerPulse it sets no held target, so the body returns to rest and can sleep
+  // No held target, so the body returns to rest and can sleep
   centerPop (strength = 1): void {
     this.state.pointerLocalX = 0;
     this.state.pointerLocalY = 0;
 
-    // Radial, as in centerPulse
     this.addInsidePointImpulse(this.config.insideLocalBulgeImpulse * 0.5 * strength);
 
     this.state.pressV += 0.9 * strength;
   }
 
-  // One-shot: the leading edge bulges out and the trailing edge tucks in
   stretchAlong (dirX: number, dirY: number, strength = 1): void {
     const length = Math.hypot(dirX, dirY) || 1;
     const dx     = dirX / length;
@@ -1072,7 +1132,6 @@ export class DropletBody {
     }
   }
 
-  // One-shot, with no hold
   pulseAt (localX: number, localY: number, strength = 1): void {
     const index = this.nearestMembraneIndex(localX, localY);
 
@@ -1119,7 +1178,6 @@ export class DropletBody {
       s.insideCurveHold, s.insideCurveHoldV, s.targetInsideCurveHold,
       c.heldCurveSpring, c.heldCurveDamping, dt);
 
-    // rotateZ has no target; it springs back to zero
     [s.rotateZ, s.rotateZV] = integrateSpring(
       s.rotateZ, s.rotateZV, 0, c.zRotateSpring, c.zRotateDamping, dt);
 
@@ -1129,9 +1187,12 @@ export class DropletBody {
       s.tiltY, s.tiltYV, s.targetTiltY, c.axisSpring, c.axisDamping, dt);
 
     s.clickDepth      = clamp(s.clickDepth, 0, 1);
+    if ((s.clickDepth === 0 && s.clickDepthV < 0) || (s.clickDepth === 1 && s.clickDepthV > 0)) s.clickDepthV = 0;
     s.insidePress     = clamp(s.insidePress, 0, 1);
+    if ((s.insidePress === 0 && s.insidePressV < 0) || (s.insidePress === 1 && s.insidePressV > 0)) s.insidePressV = 0;
     s.press           = clamp(s.press, -0.025, 0.085);
     s.insideCurveHold = clamp(s.insideCurveHold, 0, 1);
+    if ((s.insideCurveHold === 0 && s.insideCurveHoldV < 0) || (s.insideCurveHold === 1 && s.insideCurveHoldV > 0)) s.insideCurveHoldV = 0;
     s.rotateZ         = clamp(s.rotateZ, -0.018, 0.018);
     s.tiltX           = clamp(s.tiltX, -1, 1);
     s.tiltY           = clamp(s.tiltY, -1, 1);
@@ -1191,7 +1252,6 @@ export class DropletBody {
       p.zv = clamp(p.zv, -600, 600);
     }
 
-    // Bleeds off net inflation so the blob keeps its size
     let average = 0;
     for (const p of this.membrane) {
       average += p.d;
@@ -1206,6 +1266,8 @@ export class DropletBody {
     if (this.frozen) {
       return;
     }
+
+    dt *= this.timeScale;
 
     this.stepCount += 1;
 
@@ -1224,7 +1286,7 @@ export class DropletBody {
     this.recoverIfUnstable();
   }
 
-  // Backstop: a non-finite value resets all motion, so the simulation never wedges the UI
+  // Backstop: any non-finite value resets all motion
   recoverIfUnstable (): void {
     const s = this.state;
 
@@ -1248,6 +1310,8 @@ export class DropletBody {
       return;
     }
 
+    this.flareRamp = null;
+
     this.stopWave();
 
     for (const p of this.membrane) {
@@ -1269,7 +1333,7 @@ export class DropletBody {
   isResting (): boolean {
     const s = this.state;
 
-    if (s.pointerActive || this.waveActive) {
+    if (s.pointerActive || this.waveActive || this.flareRamp) {
       return false;
     }
 
@@ -1279,7 +1343,13 @@ export class DropletBody {
       Math.abs(s.insideCurveHold) > 1e-3 ||
       Math.abs(s.rotateZ) > 1e-4 ||
       Math.abs(s.tiltX) > 1e-3 ||
-      Math.abs(s.tiltY) > 1e-3
+      Math.abs(s.tiltY) > 1e-3 ||
+      Math.abs(s.clickDepthV) > 1e-2 ||
+      Math.abs(s.insidePressV) > 1e-2 ||
+      Math.abs(s.insideCurveHoldV) > 1e-2 ||
+      Math.abs(s.rotateZV) > 1e-3 ||
+      Math.abs(s.tiltXV) > 1e-2 ||
+      Math.abs(s.tiltYV) > 1e-2
     ) {
       return false;
     }

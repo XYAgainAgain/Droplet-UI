@@ -52,7 +52,7 @@ export const LIGHT: Theme = {
   background: {
     default:         WHITE,
     surface:         WHITE,
-    muted:           'oklch(0.9906 0.0017 247.84)',  // #FBFCFD  field rest fill
+    muted:           'oklch(0.9906 0.0017 247.84)',  // #FBFCFD
     neutral:         'oklch(0.8884 0 0)',            // #DADADA
     neutralEmphasis: 'oklch(0.4676 0 0)',            // #5A5A5A
     white:           WHITE,

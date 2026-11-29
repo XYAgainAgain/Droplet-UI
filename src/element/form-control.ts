@@ -68,12 +68,10 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
     // Takes focus, anchors validity, and receives forwarded aria-*
     abstract formAnchor (): HTMLElement | null;
 
-    // False when the control has no notion of a missing value
     formValueMissing (): boolean {
       return false;
     }
 
-    // Radios answer for their whole group here
     formRequired (): boolean {
       return this.hasAttribute('required');
     }
@@ -83,7 +81,7 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
       return this.formAnchor();
     }
 
-    // Shadow elements that already name the control, kept beside any outer <label>
+    // Shadow elements naming the control, kept beside any outer <label>
     formOwnLabels (): Element[] {
       return [];
     }
@@ -103,7 +101,7 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
     override connectedCallback (): void {
       super.connectedCallback();
 
-      // A fieldset disabled before the first formDisabledCallback still disables
+      // Catches a fieldset disabled before the first formDisabledCallback
       this.formDisabled ||= this.matches(':disabled') && !this.hasAttribute('disabled');
 
       this.ariaLink.connect();
@@ -129,12 +127,11 @@ export function FormControl<TBase extends Ctor<DropletElement>> (Base: TBase): T
       this.formActivate();
     };
 
-    // Checkables override this to toggle
     formActivate (): void {
       this.formAnchor()?.focus();
     }
 
-    // Host <label>s name the roleless host, so they link by reference, as in syncName() in form-field.ts
+    // Host <label>s name the roleless host, so they link by reference; mirrors syncName() in form-field.ts
     refreshAria (): void {
       const anchor = this.formAriaTarget();
 

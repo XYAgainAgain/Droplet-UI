@@ -18,6 +18,7 @@ import { numberAttribute }  from '../../utilities/index.js';
 import type { Size }        from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
 import { integrateSpring }  from '../../utilities/index.js';
+import { calmDamping }      from '../../utilities/index.js';
 
 import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
@@ -48,7 +49,7 @@ const RANGE_SIZES: Record<Size, RangeSize> = {
   large:  { width: 320, height: 44, thumb: 34, track: 14 },
 };
 
-const THUMB_CONFIG: Partial<DropletConfig> = {
+const LEGACY_THUMB_CONFIG: Partial<DropletConfig> = {
   membraneSpring:          82,
   membraneDamping:         14,
   waveCoupling:            170,
@@ -58,39 +59,42 @@ const THUMB_CONFIG: Partial<DropletConfig> = {
   rippleWidth:             10,
 };
 
+// Mirrors THUMB_CONFIG in slider/index.ts
+const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, maxBulge: 20.31 };
+
 /**
- * A dual-thumb range slider that picks a low/high interval.
+ * A dual-thumb range slider that selects a low-to-high interval.
  *
  * @element droplet-range
  *
  * @attr {number} low - Lower bound of the selection.
  * @attr {number} high - Upper bound of the selection.
- * @attr {number} min - Minimum value (defaults to 0).
- * @attr {number} max - Maximum value (defaults to 100).
- * @attr {number} step - Step increment (defaults to 1).
+ * @attr {number} min - Minimum value. Default: 0.
+ * @attr {number} max - Maximum value. Default: 100.
+ * @attr {number} step - Step increment. Default: 1.
  * @attr {string} label - Accessible name for the control.
- * @attr {string} aria-valuetext - Spoken in place of the number on both thumbs; forwarded to each, so update it as the values change.
- * @attr {string} low-valuetext - Spoken in place of the minimum thumb's number; beats `aria-valuetext`. It names the thumb, so when low > high swaps the bounds, describe the sorted values.
- * @attr {string} high-valuetext - Spoken in place of the maximum thumb's number; beats `aria-valuetext`. Names the thumb, like `low-valuetext`.
+ * @attr {string} aria-valuetext - Spoken in place of the number on both thumbs. The control forwards it to each thumb, so update it when the values change.
+ * @attr {string} low-valuetext - Spoken in place of the minimum thumb's number. Overrides `aria-valuetext`. It names the thumb, so describe the sorted values when low > high swaps the bounds.
+ * @attr {string} high-valuetext - Spoken in place of the maximum thumb's number. Overrides `aria-valuetext`. It names the thumb, as `low-valuetext` does.
  * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disable the control and remove it from the tab order.
+ * @attr {boolean} disabled - Disables the control and removes it from the tab order.
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent fill hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - Accepted for markup shared with other controls; this one has no resting motion under any feel, so it changes nothing.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
- * @fires input - Continuously as a bound changes.
+ * @fires input - Continuously while a bound changes.
  * @fires change - When a bound is committed.
  *
  * @csspart wrap - The positioning wrapper.
@@ -99,7 +103,7 @@ const THUMB_CONFIG: Partial<DropletConfig> = {
  *
  * @cssprop [--droplet-accent] - Selected-interval fill and thumb color.
  * @cssprop [--droplet-track] - Empty-track color.
- * @cssprop [--droplet-range-width] - Host width, inherited from any ancestor; defaults to 220/260/320px by size.
+ * @cssprop [--droplet-range-width] - Host width, inherited from any ancestor. Default by size: 220px, 260px, or 320px.
  */
 export class DropletRange extends FormControl(DropletElement) implements EventListenerObject {
 
@@ -265,6 +269,10 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     return index === '0' ? 0 : index === '1' ? 1 : null;
   }
 
+  override legacyProfile (profile: Partial<DropletConfig>): Partial<DropletConfig> {
+    return profile === THUMB_CONFIG ? LEGACY_THUMB_CONFIG : profile;
+  }
+
   override onShape (): void {
     this.trackW = this.body ? this.body.width : this.getBoundingClientRect().width;
     this.trackH = this.body ? this.body.height : this.sizeConfig.track;
@@ -321,7 +329,6 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     return this.getAttribute('step')?.trim().toLowerCase() === 'any';
   }
 
-  // step="any" leaves values unsnapped, as a native range does
   snap (value: number): number {
     return this.stepAny ? clamp(value, this.min, this.max) : this.snapToGrid(value);
   }
@@ -358,7 +365,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     return last > 0 && this.gridValue(last) > this.max ? last - 1 : last;
   }
 
-  // The highest value on the step grid, which is where a native range stops
+  // Where a native range stops
   get topValue (): number {
     return this.stepAny ? Math.max(this.min, this.max) : this.onGrid(this.lastStep);
   }
@@ -599,7 +606,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     }
   }
 
-  // Ends a drag whose release never arrived, committing only a changed value
+  // For a drag whose release never arrived
   abandonDrag (): void {
     this.endDrag(this.value !== this.dragStart);
   }
@@ -686,7 +693,6 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.requestFrame();
   }
 
-  // The track body is shape only; the thumbs are what move
   override waveTargets (): Array<{ body: DropletBody; cx: number }> {
     return this.thumbs ? this.thumbs.map((body, i) => ({ body, cx: this.x[i]! })) : [];
   }
@@ -713,7 +719,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
         this.x[i]         = this.target[i];
         this.xVelocity[i] = 0;
       } else {
-        [this.x[i], this.xVelocity[i]] = integrateSpring(this.x[i], this.xVelocity[i], this.target[i], 310, 22, dt);
+        [this.x[i], this.xVelocity[i]] = integrateSpring(this.x[i], this.xVelocity[i], this.target[i], 310, calmDamping(310, 22, this.motionGain), dt);
       }
 
       const speed = Math.abs(this.xVelocity[i]);
@@ -753,8 +759,8 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     for (const i of [0, 1] as const) {
       const speed       = Math.abs(this.xVelocity[i]);
-      const drive       = this.reducedMotion ? 0 : Math.min(1, speed / 550);
-      const pressTarget = this.drag === i && !this.reducedMotion ? 1.12 : 1;
+      const drive       = this.reducedMotion ? 0 : Math.min(1, speed / 550) * this.motionGain;
+      const pressTarget = this.drag === i && !this.reducedMotion ? 1 + 0.12 * this.motionGain : 1;
       const pressAccel  = (pressTarget - this.pressScale[i]) * 420 - this.pressScaleVelocity[i] * 28;
 
       this.pressScaleVelocity[i] += pressAccel * dt;

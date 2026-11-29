@@ -1,12 +1,15 @@
 import { describe, it, expect } from 'vitest';
-import { resolveConfig, parseQuality, SAFETY_BOUNDS, clampToBounds, sameConfig } from './index.js';
+import { applyKnobs, resolveConfig, parseQuality, SAFETY_BOUNDS, clampToBounds, sameConfig } from './index.js';
 import { DEFAULT_CONFIG } from '../core/index.js';
 import { getPreset, listPresets, registerPreset } from '../presets/index.js';
 
 describe('resolveConfig', () => {
   it('returns the baseline when nothing is set', () => {
     const r = resolveConfig({});
-    expect(r.config).toEqual(DEFAULT_CONFIG);
+    const gel = { ...DEFAULT_CONFIG, pressSink: 3, pressTilt: 0.5 };
+    applyKnobs(gel, {}, 2.2 ** 0.7);
+    expect(r.config).toEqual(gel);
+    expect(r.knobs).toEqual({});
     expect(r.provenance.samples).toBe('baseline');
     expect(r.feel).toBe('gel');
   });
@@ -52,7 +55,7 @@ describe('resolveConfig', () => {
     try {
       const r = resolveConfig({ feel: 'nope-not-here' });
       expect(r.feel).toBe('gel');
-      expect(r.config).toEqual(DEFAULT_CONFIG);
+      expect(r.config).toEqual(resolveConfig({}).config);
     } finally {
       console.warn = warn;
     }

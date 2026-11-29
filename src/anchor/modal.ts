@@ -1,4 +1,3 @@
-// Inerts everything outside `el` and its ancestors; returns a restore function
 export function inertOutside (el: HTMLElement): () => void {
   const changed: HTMLElement[] = [];
 
@@ -23,7 +22,7 @@ export function inertOutside (el: HTMLElement): () => void {
   };
 }
 
-// Moves `el` to the end of body so no ancestor clips it and a later modal paints over an earlier one; returns an undo
+// End of body, so no ancestor clips it and a later modal paints over an earlier one
 export function portalToBody (el: HTMLElement): () => void {
   if (el.parentNode === document.body && document.body.lastElementChild === el) {
     return () => {};
@@ -73,7 +72,7 @@ const known = new WeakSet<StackedModal>();
 let stackInert = new Set<HTMLElement>();
 let inertWatch: MutationObserver | null = null;
 
-// An author write to `inert` on an element the stack inerted hands that element back to the author
+// An author's `inert` write on a stack-inerted element hands it back to the author
 function claimAuthorInert (records: MutationRecord[]): void {
   for (const record of records) {
     if ((record.target as HTMLElement).inert) stackInert.delete(record.target as HTMLElement);
@@ -84,7 +83,7 @@ export function topModal (): StackedModal | undefined {
   return stack.slice().reverse().find((modal) => modal.isConnected);
 }
 
-// Inerts everything outside the top modal, leaving author-set inert alone
+// Inerts everything outside the top modal; author-set inert stays
 export function syncModals (): void {
   if (inertWatch) claimAuthorInert(inertWatch.takeRecords());
 
@@ -129,7 +128,7 @@ export function syncModals (): void {
 // A modal mid-exit passes the key down, as a closed native dialog would
 function onStackKey (event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
-  // A native modal dialog sits in the top layer, above every droplet modal, and takes Escape itself
+  // A native modal dialog sits in the top layer above every droplet modal and takes Escape
   if (document.querySelector('dialog:modal')) return;
 
   for (const modal of stack.slice().reverse()) {

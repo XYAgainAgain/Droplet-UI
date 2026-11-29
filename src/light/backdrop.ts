@@ -73,7 +73,7 @@ async function readPixels (source: HTMLCanvasElement, w: number, h: number): Pro
   ctx.canvas.height = h;
   ctx.clearRect(0, 0, w, h);
 
-  // An engine that can't bitmap this context still scales it through drawImage
+  // An engine that can't bitmap this context scales it through drawImage
   if (bitmap) {
     ctx.drawImage(bitmap, 0, 0, w, h);
     bitmap.close();
@@ -143,7 +143,6 @@ export async function sampleBackdrop (source: HTMLCanvasElement, options: Backdr
       lights.push({
         kind:      'ambient',
         color,
-        // Coverage scales the light, so a nearly transparent cell barely tints
         intensity: value * gain * (a / (255 * detail * detail)),
         id:        `${prefix}-${col}-${row}`,
         region:    {
@@ -223,7 +222,6 @@ export function watchBackdrop (source: HTMLCanvasElement, options: WatchBackdrop
       return;
     }
 
-    // A canvas taken off the page ends its watch
     if (seen && !source.isConnected) {
       watch.stop();
       return;

@@ -1,5 +1,4 @@
-// custom-elements-manifest.config.mjs imports src/registry/tags.ts; on a Node without type stripping the
-// analyzer drops that config with only a log line, so a manifest missing Jelly UI's aliases fails here
+// A Node without type stripping drops the analyzer config (it imports tags.ts) with only a log line, so missing Jelly UI aliases fail here
 
 import { readFileSync } from 'node:fs';
 

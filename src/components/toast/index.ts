@@ -46,7 +46,7 @@ const TONES: Record<ToastTone, { color: string; spoken: string }> = {
  * @element droplet-toaster
  *
  * @attr {"top"|"bottom"} position - Which edge toasts stack from.
- * @attr {"low"|"medium"|"high"} quality - Rendering budget; inherited from `data-droplet-quality`.
+ * @attr {"low"|"medium"|"high"} quality - Rendering budget. Inherits from a `data-droplet-quality` scope.
  *
  * @csspart toast - A single toast.
  * @csspart dot - The tone indicator dot.
@@ -287,7 +287,6 @@ export function dropletToast (message: string, options?: ToastOptions): HTMLElem
 
 if (typeof window !== 'undefined') {
   window.dropletToast = dropletToast;
-  // Legacy Jelly UI alias
   window.jellyToast = dropletToast;
 }
 

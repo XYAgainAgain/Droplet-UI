@@ -344,7 +344,7 @@ export class DropletResizable extends HTMLElementBase {
     div.addEventListener('lostpointercapture', finish);
   }
 
-  // Home/End pass ±1; nudge floors each side at 0.08
+  // Home/End pass ±1, an overshoot the nudge floor clamps
   onDividerKey (event: KeyboardEvent, i: number): void {
     const step = 0.12;
     const axis = (event.currentTarget as HTMLElement | null)?.dataset.axis;

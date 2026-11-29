@@ -39,7 +39,6 @@ const track = (form: HTMLFormElement): { submits: number } => {
   return counts;
 };
 
-// Throws from every getter implicit submission might read
 class ThrowingProbe extends HTMLElement {
   static formAssociated = true;
 
@@ -247,7 +246,6 @@ test('a file-type field submits its selected files under its name and resets lik
   expect([...data.keys()].sort()).toEqual(['canon', 'native']);
   expect(data.getAll('canon').map(describeFile)).toEqual(data.getAll('native').map(describeFile));
 
-  // A string state can never reach the file-type value setter
   expect(() => el.formStateRestoreCallback('C:\\fakepath\\a.txt')).not.toThrow();
   el.formStateRestoreCallback(new FormData());
 

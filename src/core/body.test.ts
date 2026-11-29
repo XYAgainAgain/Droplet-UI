@@ -39,6 +39,8 @@ test('size-aware reach deepens a press inside a big body and leaves a 64 px body
 test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat run, and below it the two match', () => {
   const config = { ...DEFAULT_CONFIG };
   applyKnobs(config, { softness: 1, intensity: 1, bounce: 1, viscosity: 0, spread: 1, depth: 1 });
+  // Pushes past it, since the dials raise the cap with the push
+  config.maxBulge = 48;
 
   const flatRun = (body: DropletBody): number => {
     let run = 1;
@@ -135,7 +137,6 @@ test('normalBlendPasses clamps to the 0-6 safety bound at the constructor', () =
   expect(low.config.normalBlendPasses).toBe(0);
   expect(bogus.config.normalBlendPasses).toBe(DEFAULT_CONFIG.normalBlendPasses);
 
-  // The membrane must be built with the clamped count, not just store it
   expect(normalsOf(high)).toEqual(normalsOf(capped));
   expect(normalsOf(low)).toEqual(normalsOf(zero));
   expect(normalsOf(bogus)).toEqual(normalsOf(fallback));
@@ -248,7 +249,7 @@ test('a wave rides through resizes without gaining energy, keeps its timing, and
   for (let frame = 0; frame < 90; frame++) {
     const before = energy(eased);
 
-    // Out to 360 × 300 and back, which changes the ring's sample count
+    // Out to 360×300 and back, which changes the ring's sample count
     eased.resize(600 - 240 * Math.sin(frame / 90 * Math.PI), 300, 22);
     gained = Math.max(gained, energy(eased) / before);
     counts.add(eased.waveD!.length);
@@ -382,6 +383,27 @@ test('plasma flares on a replayable, staggered schedule, and gas drifts both way
   expect(headings.size).toBe(2);
   expect(centroid).toBeLessThan(1);
   expect(body.waveActive).toBe(false);
+
+  const rising = new DropletBody({ width: 600, height: 300, config: { ...plasma, waveDecay: 0.05, idleFlareRise: 60, idleFlareGapMin: 0.5, idleFlareGapMax: 0.5 } });
+  const tick = rising.idleTick.bind(rising);
+  let ticks = 0;
+  rising.idleTick = (...args): void => { ticks += 1; tick(...args); };
+  const run = (done: () => boolean): boolean => {
+    for (let frame = 0; frame < 60 * 20 && !done(); frame++) {
+      rising.idle(1 / 60);
+      rising.update(1 / 60);
+    }
+    return done();
+  };
+
+  rising.idle(1 / 60);
+  expect(ticks).toBe(1);
+  expect(run(() => rising.flareRamp !== null)).toBe(true);
+  rising.wave(0, 0.2);
+  expect(run(() => !rising.waveActive)).toBe(true);
+  expect(rising.flareRamp).not.toBeNull();
+  rising.config.idleFlare = 0;
+  expect(run(() => rising.flareRamp === null)).toBe(true);
 });
 
 test('a burst of waves stays under the bulge limit, and the resting ripple needs a gain', () => {

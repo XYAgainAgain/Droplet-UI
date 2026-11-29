@@ -45,7 +45,7 @@ const PANEL_OVERHANG = 16;
 const VIEWPORT_MARGIN = 8;
 
 /**
- * A dropdown select built on the combobox/listbox pattern.
+ * A dropdown select built on the combobox and listbox pattern.
  *
  * @element droplet-select
  *
@@ -55,24 +55,24 @@ const VIEWPORT_MARGIN = 8;
  * @attr {string} label - Accessible name for the trigger.
  * @attr {string} placeholder - Text shown when nothing is selected.
  * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} required - Invalid (valueMissing) until an option is chosen.
- * @attr {boolean} disabled - Disable the control.
- * @attr {boolean} open - Reflects whether the option panel is open (set by the control).
+ * @attr {boolean} required - The control is invalid (`valueMissing`) until an option is chosen.
+ * @attr {boolean} disabled - Disables the control.
+ * @attr {boolean} open - Reflects whether the option panel is open. The control sets it.
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
  * @fires change - When the selection changes.
  *
@@ -241,7 +241,7 @@ export class DropletSelect extends FormControl(DropletElement) {
   }
 
   handleEvent (event: Event): void {
-    // The capture-phase document listener: outside presses close the panel
+    // The capture-phase document listener
     if (event.currentTarget === document) {
       if (this.isOpen && !event.composedPath().includes(this)) {
         this.close();
@@ -446,7 +446,6 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.panelSide = clipsBelow && fitsAbove ? 'top' : 'bottom';
     this.panel.setAttribute('data-side', this.panelSide);
 
-    // The panel moved, so any cached rect is stale
     this.lightRects.delete(this.panelCanvas);
 
     // The top layer is viewport-fixed, so the panel needs real coordinates
@@ -659,7 +658,7 @@ export class DropletSelect extends FormControl(DropletElement) {
   setValue (value: string | null): void {
     const next = value == null ? '' : String(value);
 
-    // Before the first build there are no options to match, so the write waits for syncOptions
+    // Before the first build, the write waits for syncOptions
     if (!this.list) {
       this.pendingValue = next;
       return;

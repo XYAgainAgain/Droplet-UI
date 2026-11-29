@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import { AriaLink, FORWARDED_ARIA, forwardAria } from './aria.js';
 
-// Still parsing, so DOMContentLoaded fires without touching the page
+// A separate document, so a dispatched DOMContentLoaded leaves the page alone
 function loadingDocument (): Document {
   const doc = document.implementation.createHTMLDocument('');
 

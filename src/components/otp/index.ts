@@ -20,15 +20,15 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @element droplet-otp
  *
- * @attr {number} length - Number of digit boxes (defaults to 6).
+ * @attr {number} length - Number of digit boxes. Default: 6.
  * @attr {string} label - Accessible name for the group.
  * @attr {string} name - Form field name submitted with the joined code.
- * @attr {boolean} disabled - Disable all boxes.
- * @attr {boolean} required - Invalid (valueMissing) until every box is filled.
+ * @attr {boolean} disabled - Disables all boxes.
+ * @attr {boolean} required - The control is invalid (`valueMissing`) until every box is filled.
  * @attr {"small"|"medium"|"large"} size - Box size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
  *
  * @fires input - On every change.
  * @fires change - When the code becomes complete.
@@ -176,7 +176,7 @@ export class DropletOtp extends HTMLElementBase {
     return this.hasAttribute('disabled') || this.formDisabled;
   }
 
-  // Mirrors DropletElement.innerTabIndex: an authored negative host tabindex takes every box out of the Tab order
+  // Mirrors DropletElement.innerTabIndex: a negative host tabindex drops every box from the Tab order
   syncTabStops (): void {
     if (isLegacy(this)) {
       this.removeAttribute('tabindex');
@@ -230,7 +230,6 @@ export class DropletOtp extends HTMLElementBase {
 
   linkedLabels = false;
 
-  // A partial code is unusable, so required means every box is filled
   updateValidity (): void {
     const internals = this.internals;
 
@@ -424,7 +423,6 @@ export class DropletOtp extends HTMLElementBase {
     if (value.length === this.boxes.length) {
       this.completeReveal();
 
-      // 'change' is the shared commit event; 'complete' also carries the value
       emit(this, 'change');
       emit(this, 'complete', { value });
     }

@@ -177,7 +177,7 @@ export const PLAYGROUNDS = {
 
   'droplet-chip': {
     slot: 'Design',
-    // Variant and size first, while the chip is still selected (only then does it show its hue)
+    // Variant and size first: only a selected chip shows its hue
     controls: [variant(), size(), pick('shape', ['pill', 'square']), bool('selectable'), bool('selected'), bool('removable'), bool('disabled')],
     aliases: { shape: { attr: 'shape', off: 'pill' } },
     bind: [{ event: 'change', attr: 'selected', get: (el) => el.selected }],

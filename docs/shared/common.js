@@ -46,7 +46,7 @@ export function wireThemeToggle (button) {
     sync();
   });
 
-  // The OS can flip the resolved mode while in auto; keep the icon in step
+  // The OS can flip the resolved mode while in auto
   window.addEventListener('droplet-theme-change', sync);
 
   sync();

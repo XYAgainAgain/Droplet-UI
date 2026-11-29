@@ -67,7 +67,7 @@ test('a liquid card idles while it is on screen and leaves the engine for every 
   }
 });
 
-test('presses launch a rim wave on liquid only, ripple() works on any feel, and jelly-* tags keep their old behavior', async () => {
+test('presses launch a rim wave on liquid only, ripple() needs a strength on a feel with no pokeWave, and jelly-* tags keep their old behavior', async () => {
   defineCompat({ strict: false });
   const host = mount([
     '<droplet-button feel="liquid">Liquid</droplet-button>',
@@ -99,6 +99,8 @@ test('presses launch a rim wave on liquid only, ripple() works on any feel, and 
   expect(await until(() => !awake(legacy!))).toBe(true);
 
   gel!.ripple();
+  expect(gel!.body!.waveActive).toBe(false);
+  gel!.ripple(-Math.PI / 2, 1);
   expect(gel!.body!.waveActive).toBe(true);
 
   liquid!.body!.stopWave();
@@ -111,8 +113,22 @@ test('presses launch a rim wave on liquid only, ripple() works on any feel, and 
 
   document.documentElement.setAttribute('data-droplet-motion', 'reduce');
   gel!.body!.stopWave();
-  gel!.ripple(0);
+  gel!.ripple(0, 1);
   expect(gel!.body!.waveActive).toBe(false);
+
+  host.remove();
+});
+
+test('a flare rising when resting motion stops lets the control sleep', async () => {
+  const host = mount('<droplet-card feel="plasma" style="display:block;width:200px;height:80px"></droplet-card>');
+  const card = host.firstElementChild as DropletElement;
+
+  card.config = { idleFlareRise: 3, idleFlareGapMin: 0.5, idleFlareGapMax: 0.5 };
+  expect(await until(() => card.body!.flareRamp !== null)).toBe(true);
+
+  card.setAttribute('idle', 'none');
+  expect(await until(() => !awake(card))).toBe(true);
+  expect(card.body!.flareRamp).toBeNull();
 
   host.remove();
 });

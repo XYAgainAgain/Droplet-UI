@@ -29,9 +29,9 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  *
  * @slot - The button's label content (text, icons).
  *
- * @attr {boolean} disabled - Disables the button and removes it from the tab order; a disabled ancestor fieldset does the same.
- * @attr {string} label - Accessible name used when the button has no text label; wins over `aria-label`.
- * @attr {"button"|"submit"|"reset"} type - Native button behavior (default `button`); submit/reset drive the owner form.
+ * @attr {boolean} disabled - Disables the button and removes it from the tab order. A disabled ancestor fieldset does the same.
+ * @attr {string} label - Accessible name for a button with no text label. Overrides `aria-label`.
+ * @attr {"button"|"submit"|"reset"} type - Native button behavior. Default: `button`. `submit` and `reset` act on the owner form.
  * @attr {string} form - Id of the owner form, when the button sits outside it.
  * @attr {string} name - Submitted as `name=value` when this button submits the form.
  * @attr {string} value - Submitted as `name=value` when this button submits the form.
@@ -41,36 +41,36 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  * @attr {string} formtarget - Overrides the form's `target` for a submission from this button.
  * @attr {boolean} formnovalidate - Skips constraint validation for a submission from this button.
  * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square silhouette.
- * @attr {boolean} block - Stretch the button to the full width of its container.
- * @attr {"small"|"medium"|"large"} size - Control size (sm/md/lg aliases accepted).
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill/label color pair.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {boolean} block - Stretches the button to the full width of its container.
+ * @attr {"small"|"medium"|"large"} size - Control size. Accepts the aliases `sm`, `md`, and `lg`.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill and label color pair.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
- * @prop {boolean} disabled - Reflects the `disabled` attribute.
- * @prop {string} name - Reflects the `name` attribute.
+ * @prop {boolean} disabled - Reflects `disabled`.
+ * @prop {string} name - Reflects `name`.
  * @prop {string} value - Reflects the `value` attribute.
- * @prop {"button"|"submit"|"reset"} type - Reflects `type`; a missing or unknown value reads as `button`.
- * @prop {string} formAction - Reflects `formaction` as a resolved URL (the document URL when unset).
+ * @prop {"button"|"submit"|"reset"} type - Reflects `type`. A missing or unknown value reads as `button`.
+ * @prop {string} formAction - Reflects `formaction` as a resolved URL. When unset, it is the document URL.
  * @prop {string} formMethod - Reflects `formmethod`, limited to `get`, `post`, and `dialog`.
  * @prop {string} formEnctype - Reflects `formenctype`, limited to the three submittable encodings.
  * @prop {string} formTarget - Reflects `formtarget`.
  * @prop {boolean} formNoValidate - Reflects `formnovalidate`.
- * @prop {HTMLFormElement | null} form - The owner form (read-only).
- * @prop {NodeList} labels - The `<label>` elements associated with the button (read-only).
+ * @prop {HTMLFormElement | null} form - The form owner. Read-only.
+ * @prop {NodeList} labels - The `<label>` elements associated with the button. Read-only.
  *
- * @fires click - When the button is activated (native event, bubbles composed).
+ * @fires click - When the button is activated. This is the native event, which bubbles and is composed.
  *
  * @csspart button - The inner native <button>.
  * @csspart droplet - The canvas the soft body is painted on.
@@ -78,7 +78,7 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  *
  * @cssprop [--droplet-button-height=62px] - Control height.
  * @cssprop [--droplet-button-radius=999px] - Corner radius of the painted surface.
- * @cssprop [--droplet-fill] - Surface fill color (usually set by `variant`).
+ * @cssprop [--droplet-fill] - Surface fill color. `variant` usually sets it.
  * @cssprop [--droplet-label] - Label color.
  */
 export class DropletButton extends DropletElement {
@@ -146,7 +146,6 @@ export class DropletButton extends DropletElement {
     reflectAttribute(this, 'value', value);
   }
 
-  // Defaults to button, not native's submit
   get type (): ButtonType {
     const type = this.getAttribute('type')?.toLowerCase();
 
@@ -291,8 +290,7 @@ export class DropletButton extends DropletElement {
     });
   }
 
-  // Runs after dispatch so a canceled click stays canceled: the window is a bubbling click's
-  // last stop, and the macrotask covers stopPropagation() and windowless hosts
+  // Drives the form after dispatch (at the window, or a timeout past stopPropagation()) so a canceled click stays canceled
   activate (event: Event): void {
     if (this.activations.has(event)) {
       return;
@@ -431,8 +429,8 @@ export class DropletButton extends DropletElement {
     return submitter;
   }
 
-  // A form-associated custom element can't be a submitter, so a native stand-in joins for the call.
-  // Prototype calls, since a control named `reset` or `append` shadows the form's method.
+  // A custom element can't be a submitter, so a native stand-in joins for the call
+  // Prototype calls: a control named `reset` or `append` shadows the form's method
   driveForm (): void {
     const type = this.type;
     const form = this.internals.form;

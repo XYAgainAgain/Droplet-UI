@@ -24,7 +24,7 @@ import { hostRelink } from '../../theme/relink.js';
 const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
 
 /**
- * A bouncy disclosure section with a springy expand/collapse.
+ * A disclosure section that expands and collapses with a spring.
  *
  * @element droplet-collapsible
  *
@@ -33,9 +33,9 @@ const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
  *
  * @attr {boolean} open - Whether the panel is expanded.
  * @attr {"small"|"medium"|"large"} size - Padding and typography scale.
- * @attr {"low"|"medium"|"high"} quality - Rendering budget; inherited from `data-droplet-quality`.
+ * @attr {"low"|"medium"|"high"} quality - Rendering budget. Inherits from a `data-droplet-quality` scope.
  *
- * @fires toggle - Every time the panel actually opens or closes.
+ * @fires toggle - Each time the panel's open state changes.
  *
  * @csspart header - The header button.
  */

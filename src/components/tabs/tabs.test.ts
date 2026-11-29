@@ -29,7 +29,6 @@ test('builds a tablist from panels and shows the active one', async () => {
 });
 
 test('switches panels when the markup is set through a connected innerHTML', async () => {
-  // Tabs connects before its panels upgrade, which resets any cached panel value
   const stage = document.createElement('div');
   document.body.appendChild(stage);
 

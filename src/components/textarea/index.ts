@@ -22,51 +22,51 @@ const MIRRORED_STYLES = [
  *
  * @element droplet-textarea
  *
- * @attr {string} value - The default value; the `value` property holds the live value.
+ * @attr {string} value - The default value. The `value` property holds the live value.
  * @attr {string} placeholder - Placeholder text.
  * @attr {number} rows - Initial visible rows.
  * @attr {string} label - Accessible name for the field.
  * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disable the field and remove it from the tab order.
- * @attr {boolean} readonly - Make the field read-only.
+ * @attr {boolean} disabled - Disables the field and removes it from the tab order.
+ * @attr {boolean} readonly - Makes the field read-only.
  * @attr {boolean} required - The field must have a value to submit.
  * @attr {number} minlength - Minimum length of a user-entered value.
  * @attr {number} maxlength - Maximum length of a user-entered value.
  * @attr {string} inputmode - Virtual keyboard hint.
  * @attr {string} enterkeyhint - Label hint for the virtual keyboard's Enter key.
  * @attr {string} autocomplete - Native autocomplete hint.
- * @attr {boolean} no-autofill - Opt out of browser and password-manager autofill.
+ * @attr {boolean} no-autofill - Disables browser and password-manager autofill for the field.
  * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
- * @prop {string} value - The live value; setting it marks the value dirty and fires no event.
+ * @prop {string} value - The live value. Setting it marks the value dirty and fires no event.
  * @prop {string} defaultValue - Reflects the `value` attribute.
  * @prop {string} name - Reflects `name`.
  * @prop {boolean} disabled - Reflects `disabled`.
  * @prop {boolean} required - Reflects `required`.
  * @prop {boolean} readOnly - Reflects `readonly`.
  * @prop {string} placeholder - Reflects `placeholder`.
- * @prop {number} minLength - Reflects `minlength` (-1 when absent).
- * @prop {number} maxLength - Reflects `maxlength` (-1 when absent).
+ * @prop {number} minLength - Reflects `minlength`. The value is -1 when the attribute is absent.
+ * @prop {number} maxLength - Reflects `maxlength`. The value is -1 when the attribute is absent.
  * @prop {string} autocomplete - Reflects `autocomplete`.
- * @prop {HTMLFormElement | null} form - The form owner (read-only).
- * @prop {NodeList} labels - The labels associated with the field (read-only).
- * @prop {ValidityState} validity - Constraint validation state (read-only).
- * @prop {string} validationMessage - The current validation message (read-only).
- * @prop {boolean} willValidate - Whether the field takes part in constraint validation (read-only).
+ * @prop {HTMLFormElement | null} form - The form owner. Read-only.
+ * @prop {NodeList} labels - The labels associated with the field. Read-only.
+ * @prop {ValidityState} validity - Constraint validation state. Read-only.
+ * @prop {string} validationMessage - The current validation message. Read-only.
+ * @prop {boolean} willValidate - Whether the field takes part in constraint validation. Read-only.
  *
- * @fires change - When the value is committed (native change).
- * @fires input - On every keystroke (native input, bubbles composed).
+ * @fires change - When the value is committed. This is the native `change` event.
+ * @fires input - On every keystroke. This is the native `input` event, which bubbles and is composed.
  *
  * @csspart textarea - The native textarea element.
  * @csspart ring - The forced-colors focus-ring fallback.
@@ -149,8 +149,6 @@ export class DropletTextarea extends DropletFormField {
       this.body.pulseAt(x, y, 0.5);
       this.requestFrame();
     }
-
-    // No re-emit: the native composed input event already reaches consumers
   }
 
   override onValueApplied (): void {
@@ -215,9 +213,9 @@ export class DropletTextarea extends DropletFormField {
     marker.textContent = ta.value.slice(caret) || '.';
     div.appendChild(marker);
 
-    // In RTL, scrollLeft runs from 0 down to negative
     this.shadowRoot!.appendChild(div);
 
+    // In RTL, scrollLeft runs from 0 down to negative
     const maxScrollX = ta.scrollWidth - ta.clientWidth;
     const scrollX    = isRTL(this) ? ta.scrollLeft + maxScrollX : ta.scrollLeft;
     const caretX     = marker.offsetLeft - scrollX;

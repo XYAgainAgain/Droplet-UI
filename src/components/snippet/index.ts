@@ -18,8 +18,15 @@ import { readToken } from '../../theme/token-read.js';
 import snippetStyles from './snippet.css?inline';
 import variantStyles from '../../styles/variants.css?inline';
 
-// ms the check mark or failure mark holds before the copy icon returns
+// ms the result icon holds
 const RESULT_MS = 1600;
+
+// Overlapping pulses stack, so each is well under a keystroke's 0.34
+const SWEEP_STRENGTH = 0.1;
+const SWEEP_SPEED = 1800; // px/s
+const SWEEP_STEP = 24;    // px between pulses
+const SWEEP_INSET = 12;   // px short of each end
+const SWEEP_MIN = 48;     // px of run; shorter gets one center pulse
 
 // matches() throws on a selector it can't parse, and :dir() is Baseline only from 2023
 let dirSelector: boolean | undefined;
@@ -31,41 +38,41 @@ const DIR_SELECTOR = (): boolean => (dirSelector ??= typeof CSS !== 'undefined' 
  *
  * @element droplet-snippet
  *
- * @slot - The text to show and copy; a slotted `<code>` is fine.
+ * @slot - The text to show and copy. A slotted `<code>` element is fine.
  *
- * @attr {string} value - Text to copy when it should differ from what's shown; unset copies the shown text.
- * @attr {boolean} multiline - Keep line breaks and spacing as authored, scrolling long content; otherwise one trimmed line that scrolls sideways.
- * @attr {boolean} disabled - Disable the copy button; the text stays readable and selectable.
- * @attr {string} label - The copy button's accessible name (default "Copy"); wins over `aria-label`.
- * @attr {string} copied-label - Announced after a copy (default "Copied").
- * @attr {string} failed-label - Announced when the clipboard refuses (default "Couldn’t copy").
- * @attr {string} text-label - Accessible name of the text area while it overflows and scrolls; unset uses the start of the text.
+ * @attr {string} value - Text to copy when it must differ from the shown text. When unset, the snippet copies the shown text.
+ * @attr {boolean} multiline - Keeps line breaks and spacing as authored, and scrolls long content. Without it, the text is one trimmed line that scrolls sideways.
+ * @attr {boolean} disabled - Disables the copy button. The text stays readable and selectable.
+ * @attr {string} label - Accessible name of the copy button. Default: "Copy". Overrides `aria-label`.
+ * @attr {string} copied-label - Announced after a copy. Default: "Copied".
+ * @attr {string} failed-label - Announced when the clipboard refuses. Default: "Couldn’t copy".
+ * @attr {string} text-label - Accessible name of the text area while it overflows and scrolls. When unset, the snippet uses the start of the text.
  * @attr {"small"|"medium"|"large"} size - Text size, padding, and radius.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue; unset paints the theme surface.
- * @attr {string} color - Any CSS color for the fill (beats intent and variant); text on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - "none" stills the feel's resting ripple (liquid, plasma, and gas ripple at rest); unset leaves the feel in charge.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue. When unset, the control paints the theme surface.
+ * @attr {string} color - Any CSS color for the fill. Overrides `intent` and `variant`. Text on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
  *
- * @prop {string} value - The text a copy writes: the `value` attribute, else the shown text; setting null clears the override.
- * @prop {boolean} disabled - Reflects the `disabled` attribute.
- * @prop {boolean} multiline - Reflects the `multiline` attribute.
+ * @prop {string} value - The text that a copy writes: the `value` attribute, or the shown text when there is none. Setting null clears the override.
+ * @prop {boolean} disabled - Reflects `disabled`.
+ * @prop {boolean} multiline - Reflects `multiline`.
  *
- * @fires copied - After a successful copy; `detail.text` is what was written. Bubbles, composed, not cancelable.
+ * @fires copied - After a successful copy. `detail.text` is the copied text. The event bubbles, is composed, and is not cancelable.
  *
  * @csspart text - The scrolling text area.
  * @csspart button - The inner native copy <button>.
  *
- * @cssprop [--droplet-snippet-font] - Font family, the theme's mono stack by default.
+ * @cssprop [--droplet-snippet-font] - Font family. Default: the theme's mono stack.
  * @cssprop [--droplet-snippet-font-size=14px] - Text size.
  * @cssprop [--droplet-snippet-padding-block=10px] - Space above and below the text.
  * @cssprop [--droplet-snippet-padding-inline=14px] - Space before the text and after the button.
@@ -98,6 +105,8 @@ export class DropletSnippet extends DropletElement {
   buttonRing = false;
   textRing = false;
   resultTimer = 0;
+  // head is a fraction of the run, so a resize or dir change keeps its place; gap is px since the last pulse
+  sweep: { head: number; gap: number } | null = null;
   // Bumped per copy() and on disconnect, so only the latest call shows its result
   copySeq = 0;
   announceFrame = 0;
@@ -166,7 +175,7 @@ export class DropletSnippet extends DropletElement {
     return this.hasAttribute('disabled');
   }
 
-  /** Writes `value` to the clipboard; resolves true on success and false when the clipboard refuses or the snippet is disabled, never throwing. */
+  /** Writes `value` to the clipboard. Resolves true on success, and false when the clipboard refuses or the snippet is disabled. It never throws. It resolves when the clipboard answers, while the bulge from a successful copy still travels along the box. */
   async copy (): Promise<boolean> {
     if (this.effectivelyDisabled) {
       return false;
@@ -251,13 +260,92 @@ export class DropletSnippet extends DropletElement {
     this.status.textContent = '';
     this.announceFrame = requestAnimationFrame(() => { this.status.textContent = message; });
 
-    if (ok && this.body && this.body.config.pokeWave > 0) {
-      const rect = this.button.getBoundingClientRect();
-
-      this.ripple({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, 0.5);
+    if (ok) {
+      this.startSweep();
+    } else {
+      this.sweep = null;
     }
 
     this.resultTimer = window.setTimeout(() => this.clearResult(), RESULT_MS);
+  }
+
+  startSweep (): void {
+    const body     = this.body;
+    const strength = this.sweepStrength();
+
+    this.sweep = null;
+
+    if (this.reducedMotion || !body || strength <= 0 || !this.measureButton()) {
+      return;
+    }
+
+    const { from, to, edges } = this.sweepRun(body);
+
+    if (Math.abs(to - from) < SWEEP_MIN) {
+      for (const y of edges) body.pulseAt(0, y, strength * 2);
+    } else {
+      this.sweep = { head: 0, gap: SWEEP_STEP };
+    }
+
+    this.requestFrame();
+  }
+
+  // Below 0.5, intensity fades it to nothing, the resting ripple's rule
+  sweepStrength (): number {
+    return SWEEP_STRENGTH * Math.min(1, (this.intensity ?? 0.5) * 2);
+  }
+
+  sweepRun (body: DropletBody): { from: number; to: number; edges: number[] } {
+    const half = Math.max(0, body.width / 2 - SWEEP_INSET);
+    const from = Math.max(-half, Math.min(half, this.buttonAt.x));
+    const h    = body.height / 2;
+
+    return { from, to: this.buttonAt.x > 0 ? -half : half, edges: this.multiline ? [-h] : [-h, h] };
+  }
+
+  advanceSweep (dt: number): void {
+    const sweep    = this.sweep;
+    const body     = this.body;
+    const strength = this.sweepStrength();
+
+    if (!sweep || !body || this.reducedMotion || strength <= 0) {
+      this.sweep = null;
+      return;
+    }
+
+    // A repaint steps at 0 and then restores the membrane, so a pulse fired then would vanish
+    if (!(dt > 0)) {
+      return;
+    }
+
+    const { from, to, edges } = this.sweepRun(body);
+    const length = Math.abs(to - from);
+
+    if (length < 1) {
+      this.sweep = null;
+      return;
+    }
+
+    // px, so a resize mid-sweep keeps the spacing
+    let left = SWEEP_SPEED * dt;
+
+    while (sweep.head < 1) {
+      if (sweep.gap >= SWEEP_STEP) {
+        for (const y of edges) body.pulseAt(from + Math.sign(to - from) * sweep.head * length, y, strength);
+        sweep.gap = 0;
+      }
+
+      const step = Math.min(left, SWEEP_STEP - sweep.gap, (1 - sweep.head) * length);
+
+      if (!(step > 0)) break;
+      sweep.head += step / length;
+      sweep.gap  += step;
+      left       -= step;
+    }
+
+    if (sweep.head >= 1) {
+      this.sweep = null;
+    }
   }
 
   clearResult (): void {
@@ -315,6 +403,7 @@ export class DropletSnippet extends DropletElement {
     this.copySeq += 1;
     this.buttonRing = false;
     this.textRing = false;
+    this.sweep = null;
     this.clearResult();
   }
 
@@ -365,7 +454,7 @@ export class DropletSnippet extends DropletElement {
     this.preventReleaseOutsideActivation(this.button);
     this.wirePress(this.button, { disabled: () => this.effectivelyDisabled });
     this.button.addEventListener('click', () => { void this.copy(); });
-    // An inherited dir flip moves the button with no resize to observe, so a resting snippet re-measures on approach
+    // An inherited dir flip moves the button without a resize, so re-measure on approach
     this.addEventListener('pointerenter', () => this.remeasure());
     this.addEventListener('focusin', () => this.remeasure());
     this.button.addEventListener('pointerenter', () => this.requestFrame());
@@ -405,7 +494,7 @@ export class DropletSnippet extends DropletElement {
     if (overflows) {
       text.tabIndex = this.innerTabIndex(false);
       text.setAttribute('role', 'region');
-      // A blank label and blank text would leave the region unnamed, so the button's translatable label stands in
+      // With no text-label or text, the button's label names the region
       const name = this.getAttribute('text-label')?.trim() || this.shownText().trim().slice(0, 80) || this.getAttribute('label')?.trim() || 'Copy';
 
       reflectAttribute(text, 'aria-label', name);
@@ -438,8 +527,13 @@ export class DropletSnippet extends DropletElement {
   }
 
   override onShape (): void {
+    this.measureButton();
+  }
+
+  /* False when the button has no box to measure */
+  measureButton (): boolean {
     if (!this.button || !this.body) {
-      return;
+      return false;
     }
 
     const hostRect = this.getBoundingClientRect();
@@ -450,7 +544,7 @@ export class DropletSnippet extends DropletElement {
     const height   = rect.height * invY;
 
     if (width < 1 || height < 1) {
-      return;
+      return false;
     }
 
     this.buttonAt = {
@@ -460,13 +554,18 @@ export class DropletSnippet extends DropletElement {
 
     const radius = Math.min(parseFloat(readToken(getComputedStyle(this), 'snippet-radius')) || 14, Math.min(width, height) / 2) * 0.7;
 
+    // resize() rebuilds the ring at rest, so an unchanged box keeps the wobble a press just gave it
     if (this.buttonBody) {
-      this.buttonBody.resize(width, height, radius);
+      const button = this.buttonBody;
+
+      if (button.width !== width || button.height !== height || button.radius !== radius) button.resize(width, height, radius);
     } else {
       this.buttonBody = this.createBody({ width, height, radius });
     }
 
     this.syncOverflow();
+
+    return true;
   }
 
   override frame (dt: number): boolean {
@@ -478,6 +577,7 @@ export class DropletSnippet extends DropletElement {
 
     const button = this.buttonBody;
 
+    this.advanceSweep(dt);
     body.update(dt);
     button?.update(dt);
     this.clearCanvas();
@@ -506,10 +606,9 @@ export class DropletSnippet extends DropletElement {
       this.measuredRtl = rtl;
     }
 
-    return !body.isResting() || (!!button && !button.isResting());
+    return !!this.sweep || !body.isResting() || (!!button && !button.isResting());
   }
 
-  // The label color thinned over the box, so the button reads on any fill
   buttonFill (): string {
     const [r, g, b] = this.rgbaTuple('var(--jelly-label, var(--droplet-label))');
     const alpha = this.effectivelyDisabled ? 0.06 : this.button.matches(':hover') ? 0.2 : 0.12;

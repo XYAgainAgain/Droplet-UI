@@ -48,7 +48,7 @@ const channel = (c: number): number => {
   return Math.sign(c) * (m <= 0.04045 ? m / 12.92 : ((m + 0.055) / 1.055) ** 2.4);
 };
 
-// Pass the fill as seen, already composited
+// Pass the fill as seen, composited
 export function onColorFor (rgb: readonly [number, number, number]): string {
   const lum = 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
 

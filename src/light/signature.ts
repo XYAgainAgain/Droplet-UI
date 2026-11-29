@@ -23,7 +23,7 @@ export function sameLights (a: readonly Light[], b: readonly Light[]): boolean {
 const SCALARS = ['kind', 'x', 'y', 'height', 'angle', 'elevation', 'intensity', 'softness', 'caustics', 'id'] as const;
 const EDGES   = ['top', 'right', 'bottom', 'left', 'feather'] as const;
 
-// Object.is, since a point light's "from height" elevation is NaN
+// Object.is, since elevation can be NaN
 function sameLight (a: Light, b: Light): boolean {
   return SCALARS.every((key) => Object.is(a[key], b[key]))
     && a.rgb.every((channel, i) => Object.is(channel, b.rgb[i]))

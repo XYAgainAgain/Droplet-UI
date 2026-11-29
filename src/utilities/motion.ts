@@ -2,7 +2,7 @@ export function clamp (value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
-// Returns [position, velocity]; semi-implicit Euler, since a plain Euler step buzzes at the target
+// [position, velocity]; semi-implicit Euler, since plain Euler buzzes at the target
 export function integrateSpring (
   position: number,
   velocity: number,
@@ -15,6 +15,13 @@ export function integrateSpring (
   const nextVelocity = velocity + acceleration * dt;
 
   return [position + nextVelocity * dt, nextVelocity];
+}
+
+// Damping eases toward critical as gain falls, so the travel completes and only its overshoot fades
+export function calmDamping (stiffness: number, damping: number, gain: number): number {
+  const critical = 2 * Math.sqrt(stiffness);
+
+  return damping >= critical ? damping : damping + (critical - damping) * (1 - clamp(gain, 0, 1));
 }
 
 const motionQueries = new WeakMap<Window, MediaQueryList>();

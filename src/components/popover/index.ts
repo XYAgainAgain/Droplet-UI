@@ -14,6 +14,8 @@ import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import popoverStyles         from './popover.css?inline';
 import { hostRelink } from '../../theme/relink.js';
+import { motionGain, readKnob } from '../../resolve/index.js';
+import { replayProperties } from '../../element/configure.js';
 
 function insideInert (el: Element): boolean {
   for (let node: Node | null = el; node; node = node.parentNode ?? (node as ShadowRoot).host ?? null) {
@@ -33,6 +35,7 @@ function insideInert (el: Element): boolean {
  * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
  * @attr {"small"|"medium"|"large"} size - Panel size.
  * @attr {string} label - Accessible name for the panel.
+ * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
  *
  * @fires open - When the panel opens.
  * @fires close - When the panel closes.
@@ -67,7 +70,7 @@ export class DropletPopover extends HTMLElementBase {
     }
   };
 
-  // Enclosing modals defer to this so both agree on who owns Escape; under a higher modal it is inert and declines
+  // Enclosing modals defer to this for Escape; under a higher modal it is inert and declines
   takesEscape (): boolean {
     return this.isOpen && !insideInert(this);
   }
@@ -76,7 +79,18 @@ export class DropletPopover extends HTMLElementBase {
     return ['placement', 'size', 'label'];
   }
 
+  /* Mirrors intensity in menu/index.ts */
+  get intensity (): number | null {
+    return readKnob(this.getAttribute('intensity'));
+  }
+
+  set intensity (value: number | string | null | undefined) {
+    if (value === null || value === undefined) this.removeAttribute('intensity');
+    else this.setAttribute('intensity', String(value));
+  }
+
   connectedCallback (): void {
+    replayProperties(this, ['intensity']);
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
@@ -188,7 +202,7 @@ export class DropletPopover extends HTMLElementBase {
     this.panel.setAttribute('data-open', '');
     this.place();
 
-    springIn(this.panel, 'top center');
+    springIn(this.panel, 'top center', motionGain(readKnob(this.getAttribute('intensity'))));
 
     document.addEventListener('pointerdown', this.onDocumentPointer, true);
     document.addEventListener('keydown', this.onDocumentKey);

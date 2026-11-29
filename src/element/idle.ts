@@ -1,6 +1,4 @@
-// One IntersectionObserver, visibility listener, and idle budget per document, all created on first use
-
-// Idling controls repaint every frame, so past this many on screen the rest wait for a slot
+// Idling controls repaint every frame; past this many on screen, the rest queue for a slot
 export const MAX_IDLING = 12;
 
 interface Idler {

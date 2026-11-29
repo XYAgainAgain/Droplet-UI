@@ -21,7 +21,6 @@ export interface FrameInput {
   height: number;
 }
 
-// The surface fill and the border stroke share one Path2D
 export function buildFrame ({ ctx, points, resting, dpr, width, height }: FrameInput): PainterFrame {
   const path = new Path2D();
 
@@ -30,7 +29,7 @@ export function buildFrame ({ ctx, points, resting, dpr, width, height }: FrameI
   const frame: PainterFrame = {
     ctx,
     path,
-    // Copied so freezing never locks a buffer the caller still writes to
+    // Copied so freezing never locks the caller's live buffer
     points: Object.freeze(points.slice()),
     resting,
     dpr,

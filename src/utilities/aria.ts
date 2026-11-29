@@ -1,5 +1,5 @@
-// IDREFs can't reach light-DOM ids from the shadow tree, so they cross as element references.
-// The aria-controls="" that leaves on the inner element is platform behavior.
+// IDREFs can't reach light-DOM ids from the shadow tree, so they cross as element references;
+// the inner element's resulting aria-controls="" is platform behavior
 const ELEMENT_REFS: Record<string, string> = {
   'aria-activedescendant': 'ariaActiveDescendantElement',
   'aria-controls':         'ariaControlsElements',

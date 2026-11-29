@@ -1,7 +1,7 @@
 let scrollLocks = 0;
 let savedStyles: Array<[name: string, value: string, priority: string]> = [];
 
-// Ref-counted so stacked modals share one lock; padding-inline-end fills the scrollbar gap in LTR and RTL
+// Ref-counted for stacked modals; padding-inline-end fills the scrollbar gap in either direction
 export function lockScroll (): void {
   if (scrollLocks++ > 0) {
     return;

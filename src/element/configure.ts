@@ -6,10 +6,10 @@ import { LOG_PREFIX }      from '../registry/tags.js';
 // Only these spellings canonicalize; anything else stays as written so a typo shows
 const QUALITY_SPELLINGS = new Set(['lo', 'low', 'md', 'med', 'medium', 'hi', 'high']);
 
-// One warning per unknown feel per document, so an iframe warns separately
+// Per document, so an iframe warns separately
 const warnedFeels = new WeakMap<Document, Set<string>>();
 
-// Mirrors canonicalizeSize()
+// Mirrors canonicalizeSize() in utilities/size.ts
 export function canonicalizeQualityAttribute (el: Element): void {
   const raw = el.getAttribute('quality');
 
@@ -43,7 +43,7 @@ export function writeQuality (el: Element, value: Quality | string | null | unde
 
   const canonical = parseQuality(String(value));
 
-  // A same-value write still re-enters attributeChangedCallback
+  // A same-value setAttribute re-enters attributeChangedCallback
   if (el.getAttribute('quality') !== canonical) {
     el.setAttribute('quality', canonical);
   }

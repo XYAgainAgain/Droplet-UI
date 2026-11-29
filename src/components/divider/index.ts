@@ -14,10 +14,10 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @element droplet-divider
  *
- * @slot - Optional label, text or markup, shown in the middle of the rule; the `content` attribute replaces it.
+ * @slot - Optional label, text or markup, shown in the middle of the rule. The `content` attribute replaces it.
  *
  * @attr {"horizontal"|"vertical"} direction - Orientation of the rule.
- * @attr {string} content - Label text (alternative to slotted text).
+ * @attr {string} content - Label text. An alternative to slotted text.
  * @attr {"small"|"medium"|"large"} size - Label typography scale.
  *
  * @cssprop [--droplet-divider] - Line color.
@@ -94,7 +94,6 @@ export class DropletDivider extends HTMLElementBase {
       this.removeAttribute('aria-orientation');
     }
 
-    // The content attribute beats slotted children, so it renders without a slot
     this.shadowRoot!.innerHTML = `
       <style>${hostRelink(this.ownerDocument)}${dividerStyles}</style>
 

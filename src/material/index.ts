@@ -42,7 +42,7 @@ export interface Caustic {
   amount: number;
 }
 
-// points are in the painting space, toViewport maps that space to viewport px, time is seconds (0 under reduced motion)
+// points in painting space, which toViewport maps to viewport px; time in s (0 under reduced motion)
 export interface SurfaceExtras {
   points: ReadonlyArray<{ x: number; y: number }>;
   fill: RGB;
@@ -60,8 +60,7 @@ export interface Shading {
   darkScale: number;
 }
 
-// MAX_DARKEN and MAX_BRIGHTEN cap how far light may move a fill, whatever the contrast allows
-// FLOOR is the WCAG AA contrast ratio the label keeps
+// MAX_DARKEN and MAX_BRIGHTEN cap light's pull on a fill whatever the contrast allows; FLOOR is WCAG AA
 const MAX_DARKEN = 0.6;
 const MAX_BRIGHTEN = 0.5;
 const SHADOW = 0.5;
@@ -79,7 +78,7 @@ export function materialRecord (name: string, doc?: Document): Readonly<Material
 const order = (a: number | string, b: number | string): number => (a < b ? -1 : a > b ? 1 : 0);
 const bare  = (id: string): string => id.replace(/(~\d+)+$/, '');
 
-// NaN elevation (from height) sorts as -1, since NaN compares unequal to everything
+// NaN sorts as -1, since NaN compares unequal to everything
 const fieldsOf = (light: Light): Array<number | string> => {
   const r = light.region;
 
@@ -89,8 +88,7 @@ const fieldsOf = (light: Light): Array<number | string> => {
   ];
 };
 
-// Ties fall to the id, so the painters and capKey see one order whatever order the lights arrive in; setLights
-// suffixes a repeated id in input order, so lights sharing one compare their fields first
+// Ties fall to the id, so painters and capKey see one order; lights sharing an id compare fields first
 const brighter = (a: Light, b: Light): number => {
   const by = b.intensity * luma(b.rgb) - a.intensity * luma(a.rgb) || order(bare(a.id), bare(b.id));
 
@@ -108,7 +106,7 @@ const brighter = (a: Light, b: Light): number => {
   return order(a.id, b.id);
 };
 
-// Every ambient light (position-free, so their sum is exact), then the strongest positional lights by intensity × luma
+// Every ambient light (position-free, so their sum is exact), then the strongest positional ones
 export function strongest (lights: readonly Light[]): Light[] {
   const ambient: Light[] = [];
   const positional: Light[] = [];
@@ -183,7 +181,7 @@ export function incidences (lights: readonly Light[], cx: number, cy: number, ro
   return { ambient, lights: out };
 }
 
-// WCAG 2 relative luminance of an sRGB color in 0–1
+// WCAG 2 relative luminance
 export function luminance (rgb: RGB): number {
   const channel = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 
@@ -199,7 +197,7 @@ export function contrast (a: RGB, b: RGB): number {
 
 const screen = (a: number, b: number): number => 1 - (1 - a) * (1 - b);
 
-// OKLCH hue degrees a tinted light may turn a chromatic fill; a fill below CHROMA_FREE takes any tint, full cap from CHROMA_CAPPED
+// Max OKLCH hue turn in degrees; fills under CHROMA_FREE take any tint, the full cap applies from CHROMA_CAPPED
 const HUE_CAP = 8;
 const CHROMA_FREE = 0.02;
 const CHROMA_CAPPED = 0.08;
@@ -244,7 +242,7 @@ function keepHue (fill: RGB, multiply: RGB, over: RGB): [RGB, RGB] {
 
   if (turn(m, o) <= cap) return [m, o];
 
-  // A neutral screen or multiply still turns some hues (blue toward violet), so the screen shrinks first, then the multiply
+  // Even a neutral screen or multiply turns some hues (blue toward violet): shrink the screen, then the multiply
   const scaled = (k: number): RGB => o.map((v) => v * k) as unknown as RGB;
   const k      = bisect((x) => turn(m, scaled(x)) <= cap);
 
@@ -266,7 +264,6 @@ function exposureOf (ambient: RGB, lights: readonly Incidence[]): RGB {
   return exposure;
 }
 
-// Exposure 1 leaves colors unchanged; below 1 the fill multiplies toward it, above 1 the excess screens on
 function flatLayers (fill: RGB, exposure: RGB, material: Readonly<MaterialRecord>): [RGB, RGB] {
   const blend = (e: number): number => 1 + material.diffuse * (e - 1);
 
@@ -286,8 +283,8 @@ export type SampleGrid = ReadonlyArray<readonly [x: number, y: number, fill: num
 
 const grids = new Map<string, SampleGrid>();
 
-// Fractions of the half-extents, sized from the canvas so a wobbling body never changes the grid; one layer per fill,
-// since a painter's fills cover parts of the surface this can't see, and a bright one must not hide a dim one's flash
+// Fractions of the half-extents, sized from the canvas so a wobble never changes the grid;
+// one layer per fill, so a bright fill can't hide a dim one's flash
 export function sampleGrid (width: number, height: number, fills = 1): SampleGrid {
   const nx  = Math.min(SAMPLE_MAX, Math.max(3, Math.ceil((0.9 * width) / SAMPLE_STEP) + 1));
   const ny  = Math.min(SAMPLE_MAX, Math.max(3, Math.ceil((0.9 * height) / SAMPLE_STEP) + 1));
@@ -330,8 +327,7 @@ export interface SampleBox {
   toView?: readonly [number, number, number, number];
 }
 
-// WCAG luminance at each grid point of a box for its layer's fill, lit by the lights whose regions hold it,
-// through shade() against the label and paintShading's flat, side-light, and sheen layers
+// WCAG luminance at each grid point for its layer's fill, lit by the lights whose regions hold it
 export function surfaceSampler (fills: readonly RGB[], text: RGB | null, lights: readonly Light[], material: Readonly<MaterialRecord>, gloss: number, box: SampleBox, grid: SampleGrid): Sampler {
   const [m0, m1, m2, m3] = box.toView ?? [1, 0, 0, 1];
 
@@ -429,8 +425,8 @@ function pointLevel (fill: RGB, { multiply, screen: over, lights, lightScale, da
   return luminance(color as unknown as RGB);
 }
 
-// Keys the lights the cap keeps and the sheen pair, ignoring order so near-equal lights swapping places don't change it.
-// zoned is for positional lights some of which reach only part of the control: each zone caps its subset, so the whole order counts.
+// Order-free key of the kept lights and sheen pair, so near-equal lights trading places don't change it;
+// `zoned` (lights reaching only part of the control) keys the whole order, since each zone caps its subset
 export function capKey (lights: readonly Light[], zoned = false): string {
   let positional = 0;
 
@@ -447,8 +443,7 @@ export function capKey (lights: readonly Light[], zoned = false): string {
   return positional > MAX_LIGHTS_PER_CONTROL ? `${[...kept].sort().join(',')}/${pair}` : pair;
 }
 
-// Light and shadow budgets bisect separately until the label holds WCAG AA against the brightest
-// and darkest painted colors, or never worsens if it started below
+// Bisects light and shadow budgets until the label holds WCAG AA (or no worse than it started) at both extremes
 export function shade (fill: RGB, text: RGB | null, ambient: RGB, lights: Incidence[], material: Readonly<MaterialRecord>): Shading {
   const [multiply, over] = flatLayers(fill, exposureOf(ambient, lights), material);
 
@@ -500,7 +495,7 @@ export function shade (fill: RGB, text: RGB | null, ambient: RGB, lights: Incide
   };
 }
 
-// The largest k in 0–1 that still passes; passing at 0 is guaranteed by the floor
+// The largest k in 0–1 that passes; passing at 0 is guaranteed by the floor
 function bisect (passes: (k: number) => boolean): number {
   let lo = 0;
   let hi = 1;
@@ -519,10 +514,11 @@ const css = (rgb: RGB, alpha = 1): string => `rgba(${Math.round(rgb[0] * 255)}, 
 
 // The caller masks the result to the surface, so a layer fills its box instead of re-tracing the outline
 function cover (ctx: CanvasRenderingContext2D, bounds: Bounds): void {
-  ctx.fillRect(bounds.x - 2, bounds.y - 2, bounds.w + 4, bounds.h + 4);
+  // AREA_PAD (element/index.ts) wide, so a cache slid for a tilted sheen shades the whole outline
+  ctx.fillRect(bounds.x - 4, bounds.y - 4, bounds.w + 8, bounds.h + 8);
 }
 
-// fixed is what a steady light paints and the shading cache can stretch; live follows the membrane or the clock (rim, caustics, water)
+// fixed: what a steady light paints, which the shading cache can stretch; live follows the membrane or the clock
 export type ShadePhase = 'all' | 'fixed' | 'live';
 
 // bounds is in ctx's current space; the caller restores ctx state and masks the result to the surface
@@ -594,7 +590,7 @@ export function paintShading (ctx: CanvasRenderingContext2D, path: Path2D, bound
   ctx.globalCompositeOperation = 'source-over';
 }
 
-// The sheen is fixed and stretches with the body; the rim strokes the outline, so it's live. pointLevel mirrors the sheen.
+// The sheen is fixed (it stretches with the body); the rim is live. pointLevel mirrors the sheen
 function paintGloss (ctx: CanvasRenderingContext2D, path: Path2D, bounds: Bounds, lights: Incidence[], material: Readonly<MaterialRecord>, gloss: number, lightScale: number, phase: ShadePhase): void {
   const cx      = bounds.x + bounds.w / 2;
   const cy      = bounds.y + bounds.h / 2;
@@ -655,7 +651,6 @@ interface Edge {
 // Soft weights, so a flat edge facing the light holds one steady spot instead of jumping along it
 const EDGE_WEIGHT = 12;
 
-// Where the outward normal best faces (dirX, dirY); it slides as the membrane wobbles
 function facingEdge (points: ReadonlyArray<{ x: number; y: number }>, bounds: Bounds, dirX: number, dirY: number): Edge {
   const cx = bounds.x + bounds.w / 2;
   const cy = bounds.y + bounds.h / 2;
@@ -720,8 +715,7 @@ function facingEdge (points: ReadonlyArray<{ x: number; y: number }>, bounds: Bo
   const nx = snx / nl;
   const ny = sny / nl;
 
-  // How far the facing stretch runs along the edge: long on a flat side, short on a curve.
-  // A sharper weight here, so a faintly facing side doesn't stretch a curve's glint.
+  // Spread along the edge, weighted sharper so a faintly facing side doesn't stretch a curve's glint
   let sv  = 0;
   let svw = 0;
 
@@ -768,7 +762,6 @@ function capsule (bounds: Bounds): { x: number; y: number }[] {
   return out;
 }
 
-// A soft ellipse, long axis along angle
 function glow (ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, rx: number, ry: number, rgb: RGB, falloff: number): void {
   ctx.save();
   ctx.translate(x, y);
@@ -786,7 +779,7 @@ function glow (ctx: CanvasRenderingContext2D, x: number, y: number, angle: numbe
   ctx.restore();
 }
 
-// With no strong key, water mirrors the bright sky above it; underwater that's the surface
+// With no strong key, the ambient stands in as a sky light from the top
 function waterLights (lights: Incidence[], ambient: RGB | undefined): Incidence[] {
   const shown = lights.slice(0, 2);
   const level = ambient ? luma(ambient) : 0;
@@ -825,7 +818,6 @@ function paintWater (ctx: CanvasRenderingContext2D, bounds: Bounds, lights: Inci
     const lit      = overhead ? null : facingEdge(points, bounds, light.dirX, light.dirY);
     const far      = overhead ? null : facingEdge(points, bounds, -light.dirX, -light.dirY);
 
-    // A band inward from the lit edge; that edge is the shape's extreme toward the light, so nothing lies past it
     if (material.meniscus > 0 && index === 0 && lit) {
       const depth = material.meniscus * 0.4 * (0.4 + 0.6 * light.raking);
       const band  = Math.max(2, minSide * 0.14);
@@ -859,7 +851,7 @@ function paintWater (ctx: CanvasRenderingContext2D, bounds: Bounds, lights: Inci
         const x      = lit.x - lit.nx * inset;
         const y      = lit.y - lit.ny * inset;
         const angle  = Math.atan2(lit.nx, -lit.ny);
-        // A flat stretch facing the main light (a track's top) draws its glint out into a streak
+        // A flat facing stretch (a track's top) lengthens the glint
         const length = index === 0 ? Math.max(size, lit.spread * 0.8) : size;
 
         glow(ctx, x, y, angle, length, size * 0.38, hot, 0.3);
@@ -871,7 +863,7 @@ function paintWater (ctx: CanvasRenderingContext2D, bounds: Bounds, lights: Inci
   });
 }
 
-// Caustics: a tileable loop after joltz0r's water caustic, generated lazily and cached per tint
+// Caustics: a tileable loop after joltz0r's water caustic, cached per tint
 
 const CAUSTIC_TILE   = 128;
 const CAUSTIC_FRAMES = 16;
@@ -976,8 +968,7 @@ function causticTile (doc: Document, index: number, rgb: RGB): HTMLCanvasElement
   return (set[index] = canvas);
 }
 
-// Two neighboring loop frames mixed in the tile itself, so one screen pass keeps the brightness exact;
-// every control in a frame shares the mix
+// Mixes two loop frames in the tile, so one screen pass keeps the brightness exact; a frame's controls share it
 function blendedTile (doc: Document, first: number, second: number, mix: number, rgb: RGB): HTMLCanvasElement | null {
   const tint  = rgb.map((c) => Math.round(c * 16)).join(',');
   const stamp = `${first}:${Math.round(mix * 32)}`;

@@ -87,7 +87,6 @@ function centerPainted (el: DropletElement): boolean {
   return (data[3] ?? 0) > 0;
 }
 
-// A strongly red pixel means the border stroke survived
 function hasRedStroke (el: DropletElement): boolean {
   const { data } = el.ctx.getImageData(0, 0, el.canvas.width, el.canvas.height);
 

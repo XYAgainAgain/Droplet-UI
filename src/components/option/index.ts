@@ -13,7 +13,7 @@ interface OptionParent extends HTMLElement {
  *
  * @slot - The option's visible label.
  *
- * @attr {string} value - Submitted value (defaults to the trimmed text).
+ * @attr {string} value - Submitted value. Default: the trimmed text.
  * @attr {boolean} selected - Whether this option is initially selected.
  * @attr {boolean} disabled - Whether this option cannot be selected.
  */

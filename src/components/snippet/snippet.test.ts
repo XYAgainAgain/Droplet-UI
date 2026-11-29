@@ -160,3 +160,39 @@ test('without navigator.clipboard it copies through a selection, cleans up, and 
     delete (navigator as { clipboard?: unknown }).clipboard;
   }
 });
+
+test('a copy runs a bulge from the button to the far end, follows a dir flip at once, and sends none under reduced motion', async () => {
+  stubClipboard().mockResolvedValue(undefined);
+  const { host, el } = await snippetIn('<div><droplet-snippet style="inline-size: 480px">npm i droplet-ui</droplet-snippet></div>');
+  const wrap  = host.firstElementChild as HTMLElement;
+  const pulse = vi.spyOn(el.body!, 'pulseAt');
+  const run = async (moving = true): Promise<number[]> => {
+    pulse.mockClear();
+    expect(await el.copy()).toBe(true);
+    if (moving) expect(el.sweep, 'the bulge travels over frames, not all at once').not.toBeNull();
+    await vi.waitFor(() => expect(el.sweep).toBeNull());
+
+    return pulse.mock.calls.filter(([, y]) => y < 0).map(([x]) => x);
+  };
+  const half = el.body!.width / 2;
+
+  const ltr = await run();
+  expect(ltr[0]).toBeGreaterThan(half / 2);
+  expect(ltr.at(-1)).toBeLessThan(-half / 2);
+  expect(ltr.every((x, i) => i === 0 || Math.abs(ltr[i - 1]! - x - 24) < 0.5)).toBe(true);
+
+  wrap.dir = 'rtl';
+  const rtl = await run();
+  expect(rtl[0]).toBeLessThan(-half / 2);
+  expect(rtl.at(-1)).toBeGreaterThan(half / 2);
+  expect(rtl.every((x, i) => i === 0 || Math.abs(x - rtl[i - 1]! - 24) < 0.5)).toBe(true);
+
+  document.documentElement.setAttribute('data-droplet-motion', 'reduce');
+  try {
+    expect(await run(false)).toEqual([]);
+  } finally {
+    document.documentElement.removeAttribute('data-droplet-motion');
+  }
+
+  host.remove();
+});

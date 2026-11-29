@@ -6,7 +6,7 @@ import { ensureThemeTokens }    from '../../theme/index.js';
 
 import '../segmented/index.js';
 import { HTMLElementBase }      from '../../element/base.js';
-import { anyTag, defineStrict, TAGS }   from '../../registry/index.js';
+import { anyTag, defineStrict, isLegacy, LEGACY_TAGS, TAGS }   from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { DropletSegment }         from '../segment/index.js';
 import { DropletSegmented }       from '../segmented/index.js';
@@ -26,7 +26,7 @@ interface TabBar extends HTMLElement {
  * @slot - The panel content.
  *
  * @attr {string} label - The tab label shown in the tab bar.
- * @attr {string} value - The panel's value (defaults to its index).
+ * @attr {string} value - The panel's value. Default: its index.
  * @attr {boolean} active - Whether this panel is initially active.
  */
 export class DropletTabPanel extends HTMLElementBase {
@@ -75,6 +75,10 @@ export class DropletTabPanel extends HTMLElementBase {
  * @csspart tabs - The inner segmented tab bar.
  */
 export class DropletTabs extends HTMLElementBase {
+  // A jelly-tabs builds jelly-segmented, so its bar takes neither the droplet-* gel ring nor press depth
+  get tags (): { segmented: string; segment: string } {
+    return isLegacy(this) ? LEGACY_TAGS : TAGS;
+  }
 
   static define (options?: DefineOptions): DefineResult {
     return defineTabs(options);
@@ -124,25 +128,24 @@ export class DropletTabs extends HTMLElementBase {
       <style>${hostRelink(this.ownerDocument)}${tabsStyles}</style>
 
       <div class="bar">
-        <${TAGS.segmented} part="tabs" roles="tablist"></${TAGS.segmented}>
+        <${this.tags.segmented} part="tabs" roles="tablist"></${this.tags.segmented}>
       </div>
 
       <div class="panels"><slot></slot></div>
     `;
 
-    this.segmented = this.shadowRoot!.querySelector(TAGS.segmented) as TabBar | null;
+    this.segmented = this.shadowRoot!.querySelector(this.tags.segmented) as TabBar | null;
     this.current   = null;
 
     this.syncSize();
 
-    // Stops the segmented's composed change so hosts see only the tabs' change
+    // Hosts see only the tabs' change, never the segmented's composed one
     this.segmented!.addEventListener('change', (event) => {
       event.stopPropagation();
       this.chosen = true;
       this.activate(this.segmented!.value, true);
     });
 
-    // Panels parsed after this element connects arrive here
     this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => this.renderBar());
 
     this.renderBar();
@@ -166,7 +169,7 @@ export class DropletTabs extends HTMLElementBase {
     }
 
     const bar = panels.map((panel, i) =>
-      `<${TAGS.segment} value="${escapeHTML(this.panelValue(panel, i))}">${escapeHTML(this.panelLabel(panel, i))}</${TAGS.segment}>`,
+      `<${this.tags.segment} value="${escapeHTML(this.panelValue(panel, i))}">${escapeHTML(this.panelLabel(panel, i))}</${this.tags.segment}>`,
     ).join('');
 
     const samePanels = panels.length === this.renderedPanels.length && panels.every((panel, i) => panel === this.renderedPanels[i]);

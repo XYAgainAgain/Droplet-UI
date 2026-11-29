@@ -37,8 +37,8 @@ function literal (fill: readonly number[]): string {
  *
  * @slot - The subtree the theme applies to.
  *
- * @attr {"light"|"dark"|"auto"} mode - Force a color scheme, or follow the OS.
- * @attr {string} accent - A named hue or any CSS color to re-tint the accent.
+ * @attr {"light"|"dark"|"auto"} mode - Forces a color scheme, or follows the OS.
+ * @attr {string} accent - A named hue or any CSS color that re-tints the accent.
  */
 export class DropletTheme extends HTMLElementBase {
 
@@ -214,7 +214,7 @@ export class DropletTheme extends HTMLElementBase {
 
     this.publishedPaint = paint;
 
-    // The theme-change listener re-enters here, so only a real change notifies and the loop settles
+    // The theme-change listener re-enters here, so only a real change notifies
     if (always || moved || text !== before) {
       notifyThemeChange();
     }

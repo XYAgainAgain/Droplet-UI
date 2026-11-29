@@ -27,6 +27,7 @@ import { isRTL }            from '../../utilities/index.js';
 import type { Size }        from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
 import { integrateSpring }  from '../../utilities/index.js';
+import { calmDamping }      from '../../utilities/index.js';
 
 import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
@@ -47,8 +48,7 @@ const SLIDER_SIZES: Record<Size, SliderSize> = {
   large:  { width: 300, height: 44, thumb: 34, track: 14 },
 };
 
-// Resolved through the same feel and quality axes as the track
-export const THUMB_CONFIG: Partial<DropletConfig> = {
+const LEGACY_THUMB_CONFIG: Partial<DropletConfig> = {
   membraneSpring:          82,
   membraneDamping:         14,
   waveCoupling:            170,
@@ -58,37 +58,40 @@ export const THUMB_CONFIG: Partial<DropletConfig> = {
   rippleWidth:             10,
 };
 
+// The cap is lowered with the impulse, since wave() sizes a ripple from it
+export const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, maxBulge: 20.31 };
+
 /**
  * A single-value range slider with a squishy soft-body thumb.
  *
  * @element droplet-slider
  *
- * @attr {number} value - Current value (defaults to 50).
- * @attr {number} min - Minimum value (defaults to 0).
- * @attr {number} max - Maximum value (defaults to 100).
- * @attr {number} step - Step increment (defaults to 1).
+ * @attr {number} value - Current value. Default: 50.
+ * @attr {number} min - Minimum value. Default: 0.
+ * @attr {number} max - Maximum value. Default: 100.
+ * @attr {number} step - Step increment. Default: 1.
  * @attr {string} label - Accessible name for the control.
- * @attr {string} aria-valuetext - Spoken in place of the number; forwarded to the inner input, so update it as the value changes.
+ * @attr {string} aria-valuetext - Spoken in place of the number. The control forwards it to the inner input, so update it when the value changes.
  * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disable the control and remove it from the tab order.
+ * @attr {boolean} disabled - Disables the control and removes it from the tab order.
  * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {string} origin - Where the accent fill starts: "start" (default), "center", "end", or a value between min and max.
+ * @attr {string} origin - Where the accent fill starts: "start", "center", "end", or a value between min and max. Default: "start".
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent fill hue.
- * @attr {string} color - Any CSS color for the fill or accent (beats intent and variant); text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role (never an ARIA role); beats variant.
- * @attr {string} feel - Registered feel preset driving the physics; inherits from a `data-droplet-feel` scope.
- * @attr {"low"|"medium"|"high"} quality - Caps physics cost (med/lo/hi aliases accepted); inherits from a `data-droplet-quality` scope.
- * @attr {string} material - Registered material preset: "matte" (the default) or "gloss" (Experimental); inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness 0–1 for a lit material (Experimental); defaults to the material's sharpness.
- * @attr {number} softness - Feel knob 0–1: how far the surface gives under a press; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} bounce - Feel knob 0–1: how long it keeps wobbling before it settles; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} viscosity - Feel knob 0–1: how thick and slow it moves; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} spread - Feel knob 0–1: how far a dent travels around the edge; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} depth - Feel knob 0–1: how far it presses in and tilts; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {number} intensity - Feel knob 0–1: master gain on every push the surface takes; unset keeps the feel preset's setting, and 0.5 is neutral.
- * @attr {"none"} idle - Accepted for markup shared with other controls; this one has no resting motion under any feel, so it changes nothing.
+ * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
+ * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
+ * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
+ * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
+ * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
+ * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
+ * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
+ * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
+ * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
+ * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
+ * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
- * @fires input - Continuously as the value changes (drag/arrow keys).
+ * @fires input - Continuously while the value changes, by drag or arrow keys.
  * @fires change - When the value is committed.
  *
  * @csspart wrap - The positioning wrapper.
@@ -97,7 +100,7 @@ export const THUMB_CONFIG: Partial<DropletConfig> = {
  *
  * @cssprop [--droplet-accent] - Filled-track and thumb color.
  * @cssprop [--droplet-track] - Empty-track color.
- * @cssprop [--droplet-slider-width] - Host width, inherited from any ancestor; defaults to 200/240/300px by size.
+ * @cssprop [--droplet-slider-width] - Host width, inherited from any ancestor. Default by size: 200px, 240px, or 300px.
  */
 export class DropletSlider extends FormControl(DropletElement) implements EventListenerObject {
 
@@ -107,7 +110,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
 
   static override textOnFill = false;
 
-  // Pre-upgrade writes survive to the first build
   static override REPLAYED: readonly string[] = ['value', 'origin', ...DropletElement.REPLAYED];
 
   override internals: ElementInternals;
@@ -118,10 +120,9 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
 
   thumbRecord: Resolved | undefined = undefined;
 
-  // The last-set value, so a write before build survives
+  // Survives a write before build
   storedValue: string | null = null;
 
-  // Last committed value, so a no-op commit stays silent
   committedValue: string | null = null;
 
   thumbX = 0;
@@ -138,7 +139,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   trackW = 0;
   trackH = 0;
 
-  // What the slider last wrote, so clearing the host never strips text authored on the input
+  // So clearing the host never strips text authored on the input
   forwardedValueText: string | null = null;
 
   static get observedAttributes (): string[] {
@@ -160,13 +161,16 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return (this.thumbRecord ?? this.resolveThumb()).config;
   }
 
-  // Re-resolve the thumb too, so it never keeps a stale record
   override resolve (): Resolved {
     const resolved = super.resolve();
 
     this.resolveThumb();
 
     return resolved;
+  }
+
+  override legacyProfile (profile: Partial<DropletConfig>): Partial<DropletConfig> {
+    return profile === THUMB_CONFIG ? LEGACY_THUMB_CONFIG : profile;
   }
 
   resolveThumb (): Resolved {
@@ -248,7 +252,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     }
   }
 
-  // Stop the hidden input's composed events and re-emit one of each
+  // The inner input's events are composed, so the host would see two of each
   onNativeInput (event: Event): void {
     event.stopPropagation();
 
@@ -314,7 +318,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return Math.max(0, this.trackW - this.sizeConfig.thumb);
   }
 
-  // The native input's effective bounds: an unparsable min or max takes its default
   get bounds (): [number, number] {
     return [parseBound(this.input.min, 0), parseBound(this.input.max, 100)];
   }
@@ -337,7 +340,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return isRTL(this) ? -x : x;
   }
 
-  // The fill anchor, in thumbX space
+  // In thumbX space
   originX (): number {
     const edge   = isRTL(this) ? this.trackW / 2 : -this.trackW / 2;
     const origin = this.origin;
@@ -473,7 +476,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   onDown (event: PointerEvent): void {
-    // One pointer at a time, like the base press wiring
     if (this.isDisabled || this.pointerId !== null) {
       return;
     }
@@ -525,7 +527,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     emit(this, 'change');
   }
 
-  // The track body is shape only; the thumb is what moves
   override waveTargets (): Array<{ body: DropletBody; cx: number }> {
     return this.thumbBody ? [{ body: this.thumbBody, cx: this.thumbX }] : [];
   }
@@ -541,21 +542,21 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       this.thumbX         = this.thumbTarget;
       this.thumbXVelocity = 0;
     } else {
-      [this.thumbX, this.thumbXVelocity] = integrateSpring(this.thumbX, this.thumbXVelocity, this.thumbTarget, 310, 22, dt);
+      [this.thumbX, this.thumbXVelocity] = integrateSpring(this.thumbX, this.thumbXVelocity, this.thumbTarget, 310, calmDamping(310, 22, this.motionGain), dt);
     }
 
-    // Keep the stretch symmetric; an uneven one forms a pointy tail
+    // An uneven stretch forms a pointy tail
     const speed = Math.abs(this.thumbXVelocity);
 
     if (speed > 6) {
       thumb.lean = Math.sign(this.thumbXVelocity);
     }
 
-    const drive = this.reducedMotion ? 0 : Math.min(1, speed / 550);
+    const drive = this.reducedMotion ? 0 : Math.min(1, speed / 550) * this.motionGain;
 
     thumb.leanAmount = this.reducedMotion ? 0 : Math.min(thumb.height * 0.12, speed * 0.0045);
 
-    const pressTarget = this.dragging && !this.reducedMotion ? 1.12 : 1;
+    const pressTarget = this.dragging && !this.reducedMotion ? 1 + 0.12 * this.motionGain : 1;
     const pressAccel  = (pressTarget - this.pressScale) * 420 - this.pressScaleVelocity * 28;
 
     this.pressScaleVelocity += pressAccel * dt;
@@ -589,7 +590,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return !settled || this.dragging;
   }
 
-  // A throwing paintTrack is caught and disables only the track painter
   paintTrackPass (ctx: CanvasRenderingContext2D = this.ctx): void {
     const body = this.body;
 
@@ -772,7 +772,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return this.input ?? null;
   }
 
-  // The value attribute is the authored default
   override formReset (): void {
     this.value = this.getAttribute('value') ?? '50';
   }
@@ -792,7 +791,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     this.syncA11y();
   }
 
-  // A reconnect retries a failed painter; the base resets only the surface flag
+  // The base resets only the surface painter's flag
   override connectedCallback (): void {
     this.trackPainterFailed = false;
 
@@ -807,7 +806,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
 
 }
 
-// HTML's valid floating-point number, which is all a native range accepts for min and max
+// HTML's valid floating-point number, the only min and max a native range accepts
 const FLOAT = /^-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
 function parseBound (raw: string, fallback: number): number {

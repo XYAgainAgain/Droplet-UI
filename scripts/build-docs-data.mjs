@@ -1,5 +1,4 @@
-// Builds data.js from content.js, reconciled against custom-elements.json: the manifest decides
-// which members exist, content.js supplies the prose, and drift either way warns
+// Builds data.js: custom-elements.json decides which members exist, content.js supplies the prose, and drift either way warns
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

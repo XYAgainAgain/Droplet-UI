@@ -156,7 +156,6 @@ describe('droplet-slider contracts', () => {
 
     const el = host.firstElementChild as DropletSlider;
 
-    // The preset wins field by field; untouched profile fields survive
     expect(el.resolvedConfig.pressure).toBe(300);
     expect(el.thumbConfig.pressure).toBe(300);
     expect(el.thumbConfig.membraneSpring).toBe(THUMB_CONFIG.membraneSpring);
@@ -489,7 +488,6 @@ describe('droplet-slider contracts', () => {
     const track  = el.resolveColor(`var(--droplet-track, ${PALETTE['background-neutral']})`);
     const accent = el.resolveColor(`var(--droplet-accent, ${PALETTE['background-accent']})`);
 
-    // The reference drawing, against a matched offscreen canvas
     const direct = offscreen(w, h);
     direct.save();
     direct.beginPath();
@@ -556,7 +554,6 @@ describe('droplet-slider contracts', () => {
     expect(el.calls).toBe(1);
     expect(error).toHaveBeenCalledTimes(1);
 
-    // A reconnect gives a failed painter one more chance
     const parent = el.parentElement!;
 
     el.remove();
@@ -708,7 +705,7 @@ describe('droplet-slider origin', () => {
     return [...ctx.getImageData(0, 0, 1, 1).data];
   }
 
-  // Per offset from the track center: does that pixel carry the accent fill?
+  // Offsets from the track center
   async function fillAt (html: string, offsets: number[], dir = 'ltr'): Promise<boolean[]> {
     const host = mount(`<div dir="${dir}">${html}</div>`);
     await settle(30);
