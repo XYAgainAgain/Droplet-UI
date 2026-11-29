@@ -99,17 +99,8 @@ function shortcutsOff (el: Element): boolean {
  * @attr {string} key - A `KeyboardEvent.key` value to mirror document-wide, with optional leading modifiers (`Meta+k`, `Control+Shift+p`). The keycap ignores the key while the user types in a field. It also ignores the key when Ctrl, Alt, or Meta is held and the value does not name that modifier. Inside a `data-droplet-shortcuts="off"` scope it ignores every key (WCAG 2.1.4).
  * @attr {boolean} decorative - Makes the key a visual hint only, with no role and no tab stop. It can then sit inside a button, and the button's accessible name still includes the key text.
  * @attr {"small"|"medium"|"large"} size - Keycap size.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset physics
+ * @attrset idle
  *
  * @fires click - When the keyboard activates a non-decorative keycap: Enter on keydown, Space on keyup.
  *
@@ -130,6 +121,8 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
   onDocumentKeyDown: ((event: KeyboardEvent) => void) | null = null;
   onDocumentKeyUp: ((event: KeyboardEvent) => void) | null = null;
+  // Mirrors listenDoc in popover/index.ts
+  mirrorDoc: Document | null = null;
 
   pointerPressed = false;
   mirrorPressed = false;
@@ -273,19 +266,21 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
       }
     };
 
-    document.addEventListener('keydown', this.onDocumentKeyDown);
-    document.addEventListener('keyup', this.onDocumentKeyUp);
+    this.mirrorDoc = this.ownerDocument;
+    this.mirrorDoc.addEventListener('keydown', this.onDocumentKeyDown);
+    this.mirrorDoc.addEventListener('keyup', this.onDocumentKeyUp);
   }
 
   // Releases first: a held key's keyup never arrives once the listeners are gone
   disarmKeyMirror (): void {
-    this.releaseMirror();
+    this.releaseMirror(false);
 
     if (this.onDocumentKeyDown && this.onDocumentKeyUp) {
-      document.removeEventListener('keydown', this.onDocumentKeyDown);
-      document.removeEventListener('keyup', this.onDocumentKeyUp);
+      this.mirrorDoc?.removeEventListener('keydown', this.onDocumentKeyDown);
+      this.mirrorDoc?.removeEventListener('keyup', this.onDocumentKeyUp);
       this.onDocumentKeyDown = null;
       this.onDocumentKeyUp = null;
+      this.mirrorDoc = null;
     }
   }
 
@@ -296,7 +291,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
         try {
           this.setPointerCapture(pointer.pointerId);
         } catch {
-          // Pointer already gone
+          // Pointer gone
         }
         this.pointerPressed = true;
         this.press(pointer.clientX, pointer.clientY);
@@ -307,7 +302,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
       case 'pointercancel':
       case 'pointerleave':
         this.pointerPressed = false;
-        this.release();
+        this.release(event.type === 'pointerup');
         break;
 
       case 'keydown': {
@@ -359,7 +354,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
       case 'blur':
         this.keyboardActive = false;
         this.spaceArmed = false;
-        this.release();
+        this.release(false);
         break;
     }
   }
@@ -374,20 +369,21 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     }
   }
 
-  releaseMirror (): void {
+  releaseMirror (hold = true): void {
     if (this.mirrorPressed) {
       this.mirrorPressed = false;
-      this.release();
+      this.release(hold);
     }
   }
 
-  release (): void {
+  /* hold is false for a cancel, a leave, a blur, or a teardown, which drop the dent at once */
+  release (hold = true): void {
     if (this.pointerPressed || this.keyboardActive || this.mirrorPressed || !this.classList.contains('pressed')) {
       return;
     }
 
     this.classList.remove('pressed');
-    this.releaseBody();
+    this.releaseBody(hold);
   }
 
   // A detached cap never hears its pending pointerup or keyup
@@ -396,7 +392,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     this.keyboardActive = false;
     this.spaceArmed = false;
     this.disarmKeyMirror();
-    this.release();
+    this.release(false);
 
     super.disconnectedCallback();
   }

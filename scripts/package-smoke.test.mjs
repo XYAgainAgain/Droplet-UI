@@ -5,6 +5,8 @@ import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { ATTRIBUTE_SETS } from './attribute-sets.mjs';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 // Ignored in every checkout, and nothing else writes here
 const WORK = join(ROOT, 'node_modules', '.cache', 'droplet-package-smoke');
@@ -54,11 +56,21 @@ test('every documented entry point evaluates in plain Node and registers nothing
   assert.equal(out.compatExtends, true);
 });
 
-test('the single-file bundle and its Jelly UI path ship beside the module tree', () => {
+test('the single-file bundle and its Jelly UI path ship beside the module tree, with every attribute set expanded', () => {
   const dist = join(APP, 'node_modules', 'droplet-ui', 'dist');
   assert.ok(readFileSync(join(dist, 'droplet.js'), 'utf8').length > 10000);
   assert.equal(readFileSync(join(dist, 'jelly.js'), 'utf8').trim(), "export * from './droplet.js';");
   assert.equal(PKG.exports['./dist/*'], './dist/*');
+
+  for (const file of ['droplet.d.ts', 'esm/components/card/index.d.ts']) {
+    const types = readFileSync(join(dist, file), 'utf8');
+    assert.ok(types.includes(` * ${ATTRIBUTE_SETS.physics.at(-1)}`), `${file} carries the physics set`);
+    assert.ok(!types.includes('@attrset'), `${file} has no @attrset tag left`);
+  }
+
+  const module = readFileSync(join(dist, 'esm/components/card/index.js'), 'utf8');
+  assert.ok(module.includes('Shared attributes: `feel`'), 'the card module names the physics set');
+  assert.ok(!module.includes('@attrset'), 'the card module has no @attrset tag left');
 });
 
 test('a strict TypeScript consumer type-checks against the published declarations', () => {

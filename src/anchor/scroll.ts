@@ -1,16 +1,28 @@
-let scrollLocks = 0;
-let savedStyles: Array<[name: string, value: string, priority: string]> = [];
+interface ScrollLock {
+  count: number;
+  style: CSSStyleDeclaration;
+  savedStyles: Array<[name: string, value: string, priority: string]>;
+}
+
+const locks = new WeakMap<Document, ScrollLock>();
 
 // Ref-counted for stacked modals; padding-inline-end fills the scrollbar gap in either direction
-export function lockScroll (): void {
-  if (scrollLocks++ > 0) {
+export function lockScroll (doc = document): void {
+  const lock = locks.get(doc);
+  if (lock) {
+    lock.count++;
     return;
   }
 
-  const barWidth = window.innerWidth - document.documentElement.clientWidth;
-  const style    = document.body.style;
+  const body = doc.body;
+  if (!body) return;
 
-  savedStyles = ['overflow-x', 'overflow-y', 'padding-inline-end'].map((name): [string, string, string] => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
+  const clientWidth = doc.documentElement.clientWidth;
+  const barWidth = (doc.defaultView?.innerWidth ?? clientWidth) - clientWidth;
+  const style = body.style;
+  const savedStyles = ['overflow-x', 'overflow-y', 'padding-inline-end'].map((name): [string, string, string] => [name, style.getPropertyValue(name), style.getPropertyPriority(name)]);
+
+  locks.set(doc, { count: 1, style, savedStyles });
   style.overflow = 'hidden';
 
   if (barWidth > 0) {
@@ -18,17 +30,13 @@ export function lockScroll (): void {
   }
 }
 
-export function unlockScroll (): void {
-  if (scrollLocks === 0) {
-    return;
-  }
+export function unlockScroll (doc = document): void {
+  const lock = locks.get(doc);
+  if (!lock || --lock.count > 0) return;
 
-  if (--scrollLocks > 0) {
-    return;
-  }
-
-  for (const [name, value, priority] of savedStyles) {
-    if (value) document.body.style.setProperty(name, value, priority);
-    else document.body.style.removeProperty(name);
+  locks.delete(doc);
+  for (const [name, value, priority] of lock.savedStyles) {
+    if (value) lock.style.setProperty(name, value, priority);
+    else lock.style.removeProperty(name);
   }
 }

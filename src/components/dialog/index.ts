@@ -60,9 +60,11 @@ export class DropletDialog extends HTMLElementBase {
   dialog!: HTMLElement;
   wrap!: HTMLElement;
 
+  private modalDoc: Document | null = null;
   openers: Openers = noOpeners;
   restorePortal: (() => void) | null = null;
   portalMarker: Comment | null = null;
+  headingWatch: MutationObserver | null = null;
 
   static get observedAttributes (): string[] {
     return ['open', 'label'];
@@ -136,6 +138,7 @@ export class DropletDialog extends HTMLElementBase {
         return;
       }
 
+      const doc     = this.modalDoc!;
       const openers = this.openers;
       const wasTop  = this.teardownModal(false);
 
@@ -146,7 +149,7 @@ export class DropletDialog extends HTMLElementBase {
       this.openers = noOpeners;
 
       if (wasTop) {
-        returnFocusIfStacked(openers);
+        returnFocusIfStacked(openers, doc);
       }
     });
   }
@@ -187,13 +190,16 @@ export class DropletDialog extends HTMLElementBase {
 
   // Mirrors the heading into aria-label because IDREFs can't cross the shadow boundary
   syncLabel (): void {
-    const label   = this.getAttribute('label');
-    const heading = this.querySelector('h1, h2, h3, [data-dialog-title]');
+    const name = this.getAttribute('label') || (this.querySelector('h1, h2, h3, [data-dialog-title]')?.textContent ?? '').trim();
 
-    if (label) {
-      this.dialog.setAttribute('aria-label', label);
-    } else if (heading) {
-      this.dialog.setAttribute('aria-label', (heading.textContent ?? '').trim());
+    if (name === (this.dialog.getAttribute('aria-label') ?? '')) {
+      return;
+    }
+
+    if (name) {
+      this.dialog.setAttribute('aria-label', name);
+    } else {
+      this.dialog.removeAttribute('aria-label');
     }
   }
 
@@ -203,6 +209,8 @@ export class DropletDialog extends HTMLElementBase {
     }
 
     // Set first: the portal's synchronous reconnect runs syncOpen again
+    const doc = this.ownerDocument;
+    this.modalDoc    = doc;
     this.modalActive = true;
     this.closing     = false;
     this.exitSeq++;
@@ -212,13 +220,18 @@ export class DropletDialog extends HTMLElementBase {
     this.dialog.style.transform = '';
 
     // Captured before portaling, which can collapse activeElement to <body>
-    this.openers = captureOpeners();
+    this.openers = captureOpeners(doc);
 
     // Taken before the move: slotted connect handlers can close the modal during it
-    lockScroll();
+    lockScroll(doc);
     pushModal(this);
 
     this.portal();
+
+    if (this.modalActive && this.isConnected && this.ownerDocument !== doc) {
+      this.reattach(announce);
+      return;
+    }
 
     if (this.modalActive && !this.hasAttribute('open')) {
       this.teardownModal();
@@ -228,13 +241,15 @@ export class DropletDialog extends HTMLElementBase {
       this.restorePortal?.();
       this.restorePortal = null;
       this.portalMarker  = null;
-      syncModals();
+      syncModals(doc);
       return;
     }
 
-    syncModals();
+    syncModals(doc);
 
     this.syncLabel();
+    this.headingWatch ??= new MutationObserver(() => this.syncLabel());
+    this.headingWatch.observe(this, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-dialog-title'] });
 
     if (!prefersReducedMotion(this.ownerDocument) && this.dialog.animate) {
       this.dialog.animate(
@@ -256,14 +271,21 @@ export class DropletDialog extends HTMLElementBase {
   }
 
   // Reparented while open: the old session's marker, stack entry, and lock belong to the old place
-  reattach (): void {
-    const closing   = this.closing;
-    const openers   = this.openers;
+  reattach (announce = false): void {
+    const closing      = this.closing;
+    const openers      = this.openers;
+    const previousDoc  = this.modalDoc;
+    const sameDocument = previousDoc === this.ownerDocument;
+    const wasTop       = this.teardownModal(false);
 
-    this.teardownModal(false);
-    this.afterOpen(false);
+    if (wasTop && previousDoc && !sameDocument) {
+      returnFocusIfStacked(openers, previousDoc);
+      if (this.modalActive || !this.isConnected || !this.hasAttribute('open')) return;
+    }
 
-    if (this.modalActive) {
+    this.afterOpen(announce);
+
+    if (this.modalActive && sameDocument) {
       this.openers = openers;
     }
 
@@ -284,6 +306,7 @@ export class DropletDialog extends HTMLElementBase {
       return;
     }
 
+    const doc     = this.modalDoc!;
     const openers = this.openers;
     const wasTop  = this.teardownModal(this.isConnected);
 
@@ -296,7 +319,7 @@ export class DropletDialog extends HTMLElementBase {
     this.openers = noOpeners;
 
     if (wasTop) {
-      returnFocus(openers);
+      returnFocus(openers, doc);
     }
 
     emit(this, 'close');
@@ -313,7 +336,7 @@ export class DropletDialog extends HTMLElementBase {
 
     const marker = parent ? (next ? next.previousSibling : parent.lastChild) : null;
 
-    this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
+    this.portalMarker = marker?.nodeType === Node.COMMENT_NODE && (marker as Comment).data === 'droplet-portal' ? marker as Comment : null;
   }
 
   // True for the top modal; fields clear first because the restore move can start a new session
@@ -322,7 +345,10 @@ export class DropletDialog extends HTMLElementBase {
       return false;
     }
 
+    const doc = this.modalDoc!;
+    this.modalDoc    = null;
     this.modalActive = false;
+    this.headingWatch?.disconnect();
 
     const restorePortal = this.restorePortal;
     const marker        = this.portalMarker;
@@ -330,9 +356,9 @@ export class DropletDialog extends HTMLElementBase {
     this.restorePortal = null;
     this.portalMarker  = null;
 
-    unlockScroll();
+    unlockScroll(doc);
 
-    const wasTop = releaseModal(this);
+    const wasTop = releaseModal(this, doc);
 
     try {
       if (restore) {
@@ -341,7 +367,7 @@ export class DropletDialog extends HTMLElementBase {
         marker?.remove();
       }
     } finally {
-      syncModals();
+      syncModals(doc);
     }
 
     return wasTop;

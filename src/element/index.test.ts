@@ -9,7 +9,6 @@ import { mount, settle } from '../testing/index.js';
 import { DropletElement } from './index.js';
 import type { PainterFrame } from './index.js';
 
-// Never opts into the resolver
 class PlainJelly extends DropletElement {}
 
 customElements.define('jelly-plain-unconverted', PlainJelly);
@@ -102,6 +101,51 @@ test('a Jelly UI subclass overriding jellyBox moves where a pointer lands', asyn
 
   expect(at(plain!)).toBeCloseTo(0, 5);
   expect(at(shifted!)).toBeCloseTo(-10, 5);
+
+  host.remove();
+});
+
+test('a press maps into body coordinates through a mirrored or rotated ancestor', async () => {
+  const host = mount('<div style="display:inline-block"><jelly-plain-unconverted style="display:block;width:80px;height:40px"></jelly-plain-unconverted></div>');
+  const wrap = host.firstElementChild as HTMLElement;
+  const el   = wrap.firstElementChild as DropletElement;
+  const land = async (transform: string): Promise<[number, number]> => {
+    wrap.style.transform = transform;
+    await settle(1);
+
+    const r     = el.getBoundingClientRect();
+    const local = el.toLocal(r.left + r.width / 2 + 20, r.top + r.height / 2);
+
+    return [local.x, local.y];
+  };
+
+  for (const [transform, x, y] of [['none', 20, 0], ['scaleX(-1)', -20, 0], ['rotate(90deg)', 0, -20], ['scale(2)', 10, 0]] as const) {
+    const [lx, ly] = await land(transform);
+
+    expect(lx, transform).toBeCloseTo(x, 1);
+    expect(ly, transform).toBeCloseTo(y, 1);
+  }
+
+  host.remove();
+});
+
+test('local coordinates follow synchronous layout changes without adding scroll overflow', async () => {
+  const host = mount('<div style="width:100px;height:50px;overflow:auto"><jelly-plain-unconverted style="display:block;width:80.5px;height:40px"></jelly-plain-unconverted></div>');
+  const scroll = host.firstElementChild as HTMLElement;
+  const el = scroll.firstElementChild as DropletElement;
+  await settle();
+
+  const rect = el.getBoundingClientRect();
+  const x = rect.left + rect.width / 2 + 10;
+  const y = rect.top + rect.height / 2;
+  const scale = rect.width / el.offsetWidth;
+  const children = el.shadowRoot!.childElementCount;
+
+  expect.soft(el.toLocal(x, y, null).x).toBe((x - el.jellyBox().screenX) / scale);
+  expect.soft([el.shadowRoot!.childElementCount - children, scroll.scrollHeight]).toEqual([1, 50]);
+
+  el.style.left = '10px';
+  expect(el.toLocal(x, y, null).x).toBe(0);
 
   host.remove();
 });

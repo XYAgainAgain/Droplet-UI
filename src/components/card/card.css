@@ -1,6 +1,7 @@
 :host {
-  display:  block;
-  position: relative;
+  display:               grid;
+  grid-template-columns: 100%;
+  position:              relative;
 
   --droplet-fill: var(--jelly-color-background-surface, var(--droplet-color-background-surface)); --jelly-fill: var(--droplet-fill);
   --droplet-radius: 22px; --jelly-radius: var(--droplet-radius);
@@ -35,6 +36,12 @@
 
 :host([squish]) {
   cursor: pointer;
+}
+
+/* Grid stretch fills a host sized only by min-height; a 100% track holds wide content in and keeps the min-content width */
+.droplet-content {
+  display:               grid;
+  grid-template-columns: 100%;
 }
 
 .card {

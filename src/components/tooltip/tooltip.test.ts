@@ -7,6 +7,9 @@ import type { DropletTooltip } from './index.js';
 import '../../testing/define-all.js';
 
 test('mirrors text into the bubble and describes the trigger', () => {
+  const detached = document.createElement('droplet-tooltip');
+  detached.show();
+
   const host = mount('<droplet-tooltip text="Copy link"><button>Copy</button></droplet-tooltip>');
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;
 
@@ -155,39 +158,99 @@ test('places at fractional sizes from the rects, before and during the entrance 
   host.remove();
 });
 
-test('an authored scale with no entrance running flips on the rendered size', () => {
+test('an authored scale with no entrance running flips on the rendered size and remeasures after a scale animation', async () => {
+  const host = mount('<div style="position: fixed; left: 200px; top: 300px"><droplet-tooltip text="Info"><button>T</button></droplet-tooltip></div>');
+  const box = host.firstElementChild as HTMLElement;
+  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+
+  const above = (): boolean => bubble.getBoundingClientRect().bottom <= el.getBoundingClientRect().top;
+  const below = (): boolean => bubble.getBoundingClientRect().top >= el.getBoundingClientRect().bottom;
+
+  try {
+    el.show();
+    bubble.getAnimations().forEach((animation) => animation.cancel());
+    box.style.top = `${bubble.offsetHeight * 1.5 + 16}px`;
+    el.reposition();
+    expect(above()).toBe(true);
+
+    bubble.style.scale = '2';
+    el.reposition();
+    expect(below()).toBe(true);
+    bubble.style.scale = '';
+
+    const scale = bubble.animate([{ scale: '1' }, { scale: '2' }], { duration: 1000, fill: 'forwards' });
+    scale.pause();
+    scale.currentTime = 0;
+    el.reposition();
+    expect(above()).toBe(true);
+
+    scale.finish();
+    await scale.finished;
+    expect(below()).toBe(true);
+
+    scale.play();
+    scale.currentTime = 900;
+    el.reposition();
+    expect(below()).toBe(true);
+    const canceled = scale.finished.catch(() => {});
+    scale.cancel();
+    await canceled;
+    expect(above()).toBe(true);
+  } finally {
+    host.remove();
+  }
+});
+
+test('an authored scale mid-entrance flips on the rendered size', () => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
   const host = mount('<div style="position: fixed; left: 200px; top: 300px"><droplet-tooltip text="Info"><button>T</button></droplet-tooltip></div>');
   const box = host.firstElementChild as HTMLElement;
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;
   const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
 
   el.show();
-  bubble.getAnimations().forEach((animation) => animation.cancel());
 
-  const height = bubble.offsetHeight;
-  box.style.top = `${height * 1.5 + 16}px`;
-  el.reposition();
-  expect(bubble.getBoundingClientRect().bottom).toBeLessThanOrEqual(el.getBoundingClientRect().top);
-
+  box.style.top = `${bubble.offsetHeight * 1.5 + 16}px`;
   bubble.style.scale = '2';
-  expect(bubble.getAnimations().some((animation) => animation.playState === 'running')).toBe(false);
   el.reposition();
+
+  expect(bubble.getAnimations().some((animation) => animation.playState === 'running')).toBe(true);
   expect(bubble.getBoundingClientRect().top).toBeGreaterThanOrEqual(el.getBoundingClientRect().bottom);
 
   el.hide();
   host.remove();
 });
 
-test('Escape dismisses the visible tooltip', () => {
-  const host = mount('<droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip>');
-  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
-  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+test('Escape dismisses the visible tooltip in its own document, and placement follows that viewport', () => {
+  const host = mount('<droplet-tooltip text="Info" placement="right" style="position:fixed;left:110px;top:35px"><button>Trigger</button></droplet-tooltip>');
+  const el = host.querySelector('droplet-tooltip')!;
+  const bubble = el.shadowRoot!.querySelector<HTMLElement>('.bubble')!;
+  const frame = document.createElement('iframe');
+  frame.style.width = '175px';
+  const escape = (doc: Document): boolean => doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-  el.dispatchEvent(new Event('focusin'));
-  expect(bubble.hasAttribute('data-show')).toBe(true);
+  try {
+    el.show();
+    expect(bubble.hasAttribute('data-show')).toBe(true);
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    doc.body.append(host);
+    expect(bubble.hasAttribute('data-show')).toBe(false);
 
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  expect(bubble.hasAttribute('data-show')).toBe(false);
+    el.show();
+    expect(parseFloat(bubble.style.left)).toBeLessThan(el.getBoundingClientRect().left);
+    bubble.style.left = '999px';
+    doc.defaultView!.dispatchEvent(new Event('resize'));
+    expect(bubble.style.left).not.toBe('999px');
 
-  host.remove();
+    escape(document);
+    expect(bubble.hasAttribute('data-show')).toBe(true);
+    escape(doc);
+    expect(bubble.hasAttribute('data-show')).toBe(false);
+  } finally {
+    host.remove();
+    frame.remove();
+  }
 });

@@ -29,19 +29,40 @@ test('marks the trigger with aria-haspopup and reflects expanded state', () => {
   host.remove();
 });
 
-test('opens on trigger click and closes on Escape', () => {
+test('opens on trigger click and closes on Escape, in the document it lives in', () => {
   const { host, el } = makePopover();
   const trigger = host.querySelector('[slot="trigger"]') as HTMLButtonElement;
   const panel = el.shadowRoot!.querySelector('.panel') as HTMLElement;
+  const frame = document.createElement('iframe');
+  const escape = (doc: Document): boolean => doc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
-  trigger.click();
-  expect(el.isOpen).toBe(true);
-  expect(panel.hasAttribute('data-open')).toBe(true);
+  try {
+    trigger.click();
+    expect(el.isOpen).toBe(true);
+    expect(panel.hasAttribute('data-open')).toBe(true);
 
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-  expect(el.isOpen).toBe(false);
+    escape(document);
+    expect(el.isOpen).toBe(false);
 
-  host.remove();
+    document.body.append(frame);
+    frame.contentDocument!.body.append(host);
+    expect(panel.hasAttribute('data-open')).toBe(false);
+
+    trigger.click();
+    escape(document);
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    expect(el.isOpen).toBe(true);
+
+    escape(frame.contentDocument!);
+    expect(el.isOpen).toBe(false);
+
+    trigger.click();
+    frame.contentDocument!.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+    expect(el.isOpen).toBe(false);
+  } finally {
+    host.remove();
+    frame.remove();
+  }
 });
 
 test('emits open and close events', () => {

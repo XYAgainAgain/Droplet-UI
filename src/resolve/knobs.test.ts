@@ -153,8 +153,8 @@ describe('feel knobs', () => {
     for (const ends of [0, 1]) expect(Math.abs(press(ends) / press(0.5) - 1)).toBeLessThan(0.1);
 
     // A held press's steady depth answers to softness and intensity alone; the overshoot on the way is bounce's ring
-    const steady = (knobs: Knobs, width: number, height: number, y: number): number => {
-      const body = new DropletBody({ width, height, radius: 20, config: { ...resolveConfig({ knobs }).config } });
+    const steady = (knobs: Knobs, width: number, height: number, y: number, raw: Partial<DropletConfig> = {}): number => {
+      const body = new DropletBody({ width, height, radius: 20, config: { ...resolveConfig({ knobs, raw }).config } });
 
       body.pressAtLocal(0, y, 1.12);
       for (let t = 0; t < 1.5; t += 1 / 120) body.update(1 / 120);
@@ -169,6 +169,9 @@ describe('feel knobs', () => {
         expect(Math.abs(steady(knobs, width, height, y) / gel - 1), `${width} wide, ${JSON.stringify(knobs)}`).toBeLessThan(0.05);
       }
     }
+
+    const corner = steady({ softness: 1 }, 180, 62, 0, { pressSize: 4 });
+    for (const viscosity of [0, 1]) expect(Math.abs(steady({ softness: 1, viscosity }, 180, 62, 0, { pressSize: 4 }) / corner - 1), `pressSize 4, viscosity ${viscosity}`).toBeLessThan(0.02);
 
     const rings = (bounce: number): number => {
       const body = new DropletBody({ width: 180, height: 62, radius: 20, config: { ...resolveConfig({ knobs: { bounce } }).config } });
@@ -271,6 +274,11 @@ describe('feel knobs', () => {
 
     expect(resolveConfig({ legacy: true, knobs: { intensity: 0 } }).config.maxBulge).toBeCloseTo(DEFAULT_CONFIG.maxBulge * 0.04, 6);
 
+    const page = document.implementation.createHTMLDocument('');
+    registerPreset('feel', 'gel', { knobs: { depth: 1 } }, { document: page, override: true });
+    expect(resolveConfig({ legacy: true, document: page }).config.pressSink, 'a bundle depth opts nothing in').toBe(0);
+    expect(resolveConfig({ legacy: true, document: page, knobs: { depth: 1 } }).config.pressSink).toBeGreaterThan(0);
+
     defineCompat({ strict: false });
     const host = mount('<jelly-button>Old</jelly-button><jelly-switch intensity="0"></jelly-switch><jelly-button feel=" ">Old</jelly-button><jelly-slider></jelly-slider><jelly-range></jelly-range><droplet-slider></droplet-slider><jelly-pagination total="5" page="2"></jelly-pagination>');
     const [button, toggle, unnamed, slider, range, forked, pages] = [...host.children] as Array<DropletElement & { motionGain: number; thumbConfig: DropletConfig; thumbs: DropletBody[] }>;
@@ -288,13 +296,13 @@ describe('feel knobs', () => {
 
     expect(getComputedStyle(current).getPropertyValue('--droplet-button-height').trim()).toBe('40px');
 
-    expect([button!.body!.sizeAwareReach, button!.body!.softLimits]).toEqual([false, false]);
+    expect([button!.body!.sizeAwareReach, button!.body!.softLimits, button!.body!.tunedRate]).toEqual([false, false, false]);
     button!.setAttribute('feel', 'liquid');
     await settle(2);
-    expect([button!.body!.sizeAwareReach, button!.body!.softLimits]).toEqual([true, true]);
+    expect([button!.body!.sizeAwareReach, button!.body!.softLimits, button!.body!.tunedRate]).toEqual([true, true, true]);
     button!.removeAttribute('feel');
     await settle(2);
-    expect([button!.body!.sizeAwareReach, button!.body!.softLimits]).toEqual([false, false]);
+    expect([button!.body!.sizeAwareReach, button!.body!.softLimits, button!.body!.tunedRate]).toEqual([false, false, false]);
     host.remove();
   });
 
@@ -305,6 +313,22 @@ describe('feel knobs', () => {
     expect(ratio(config)).toBeCloseTo(0.7, 6);
     expect(config.maxBulge).toBeCloseTo(resolveConfig({ feel: 'plasma', knobs: { bounce: 1 } }).config.maxBulge * 2, 6);
     expect(config.rippleWidth).toBeCloseTo(plasma.rippleWidth * 0.5, 6);
+
+    const ringed = (bounce: number, knobs: Knobs = {}): number => {
+      const { insideLocalBulgeImpulse, idleRipple } = resolveConfig({ feel: 'liquid', knobs: { ...knobs, bounce }, raw: { ring: 0.7 } }).config;
+
+      return insideLocalBulgeImpulse * idleRipple;
+    };
+    const hot = { softness: 1, intensity: 1, viscosity: 0 };
+    expect(ringed(0) / ringed(1)).toBeCloseTo(1, 6);
+    expect(ringed(0, hot) / ringed(1, hot), 'through the bounds at the hot corner').toBeCloseTo(1, 6);
+    expect(resolveConfig({ raw: { membraneSpring: 0, pressSize: 2 } }).config.insideLocalHoldBulgeForce).toBeCloseTo(DEFAULT_CONFIG.insideLocalHoldBulgeForce * 2, 6);
+    expect(resolveConfig({ feel: 'liquid', raw: { ring: 0.7, insideLocalBulgeImpulse: 500 } }).config.idleRipple, 'a pinned impulse').toBe(resolveConfig({ feel: 'liquid' }).config.idleRipple);
+
+    registerPreset('feel', 'test-held', { insideLocalHoldBulgeForce: 300 }, { override: true });
+    const held = (knobs: Knobs, pressSize = 1): number => resolveConfig({ feel: 'test-held', knobs, raw: { pressSize } }).config.insideLocalHoldBulgeForce;
+    expect(held({ viscosity: 0.501 }) / held({})).toBeGreaterThan(0.99);
+    expect(held({}, 0.99) / held({})).toBeCloseTo(0.99, 6);
 
     const slow = new DropletBody({ width: 180, height: 62, radius: 20, config: { ...plasma, tempo: 0.5 } });
     const fast = new DropletBody({ width: 180, height: 62, radius: 20, config: { ...plasma } });
@@ -389,8 +413,8 @@ describe('knob stability sweep', () => {
     for (let j = i + 1; j < KNOBS.length; j++) pairs.push([KNOBS[i]!, KNOBS[j]!]);
   }
 
-  const settles = (knobs: Knobs, dt: number): { rescued: boolean; rested: boolean } => {
-    const { config }     = resolveConfig({ knobs });
+  const settles = (knobs: Knobs, dt: number, raw: Partial<DropletConfig> = {}): { rescued: boolean; rested: boolean } => {
+    const { config }     = resolveConfig({ knobs, raw });
     const body           = new DropletBody({ width: 200, height: 60, radius: 30, config: { ...config } });
     const recover        = body.recoverIfUnstable.bind(body);
 
@@ -435,15 +459,16 @@ describe('knob stability sweep', () => {
     }
   });
 
-  test('every corner of softness, intensity, viscosity, and bounce together, at both ends of spread', () => {
-    for (let mask = 0; mask < 32; mask++) {
+  test('every corner of softness, intensity, viscosity, and bounce together, at both ends of spread and pressSize', () => {
+    for (let mask = 0; mask < 64; mask++) {
       const knobs: Knobs = { softness: mask & 1, intensity: (mask >> 1) & 1, viscosity: (mask >> 2) & 1, bounce: (mask >> 3) & 1, spread: (mask >> 4) & 1 };
+      const raw = { pressSize: mask & 32 ? 4 : 1 };
 
       for (const dt of [1 / 60, 1 / 30]) {
-        const { rescued, rested } = settles(knobs, dt);
+        const { rescued, rested } = settles(knobs, dt, raw);
 
-        expect(rescued, `${JSON.stringify(knobs)} at ${Math.round(1 / dt)} Hz went unstable`).toBe(false);
-        expect(rested, `${JSON.stringify(knobs)} at ${Math.round(1 / dt)} Hz never settled`).toBe(true);
+        expect(rescued, `${JSON.stringify({ ...knobs, ...raw })} at ${Math.round(1 / dt)} Hz went unstable`).toBe(false);
+        expect(rested, `${JSON.stringify({ ...knobs, ...raw })} at ${Math.round(1 / dt)} Hz never settled`).toBe(true);
       }
     }
   });

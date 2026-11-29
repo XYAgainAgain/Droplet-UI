@@ -76,7 +76,7 @@
   "scripts": {
     "dev": "vite build --watch",
     "serve": "node server.mjs",
-    "build": "vite build && vite build -c vite.esm.config.ts && tsc -p tsconfig.build.json",
+    "build": "vite build && vite build -c vite.esm.config.ts && tsc -p tsconfig.build.json && node scripts/expand-declarations.mjs",
     "build:site": "node scripts/build-site.mjs",
     "typecheck": "tsc --noEmit",
     "test": "npm run test:scripts && npm run test:chromium && npm run test:firefox && npm run test:webkit",

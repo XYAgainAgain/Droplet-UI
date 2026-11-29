@@ -195,9 +195,9 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           Where this doesn't apply, the Jelly UI rule holds: the legacy name works at any depth, the new name only on <code>:root</code>. That covers the font stacks and the two box shadows (no registrable syntax), a plain container inside another component's shadow root (a library component's host there works), and browsers without <code>CSS.registerProperty()</code> (Firefox before 128). Browsers that have it but lack <code>:state()</code> (Safari 16.4–17.3, Chromium before 125) relink the ring tokens everywhere and every token on a library component's host; there, only a color token set on a plain container keeps the Jelly UI rule. On <code>:root</code> or a <code>&lt;droplet-theme&gt;</code>, a legacy setting reaches the components and <code>var(--jelly-*)</code> reads but not <code>var(--droplet-*)</code> reads; if your CSS reads the new names, set the new names there. Component tokens (<code>--jelly-button-height</code>, <code>--jelly-fill</code>, and friends) set on the component itself work under either name, and, exactly as in Jelly UI, do not reach components inside an ancestor or an enclosing component.
         </p>
 
-        <h3 id="diff-internal">Internally Created Elements Are <code>droplet-*</code></h3>
+        <h3 id="diff-internal">The Toaster Is Created as <code>droplet-toaster</code></h3>
         <p>
-          Elements the library creates inside its own shadow roots (the tab bar inside tabs, pagination's buttons) and the toaster that <code>jellyToast()</code> creates are <code>droplet-*</code> now. Only code that reached into a shadow root and queried by tag name would notice.
+          The toaster that <code>jellyToast()</code> creates is a <code>droplet-toaster</code> now. Only code that queried for it by tag name would notice. The elements a component creates inside its shadow root take the host's name, as in Jelly UI: a <code>jelly-tabs</code> builds a <code>jelly-segmented</code> tab bar, and a <code>jelly-pagination</code> builds <code>jelly-button</code>s.
         </p>
 
         <h3 id="diff-console">Console Prefix and uniqueId</h3>
@@ -205,9 +205,18 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           Console messages start with <code>[droplet]</code>, and <code>uniqueId()</code>'s default prefix is <code>droplet</code>. Update any log filter or test that matched the old prefix.
         </p>
 
-        <h3 id="diff-legacy">Four Fixes Stay Off the <code>jelly-*</code> Tags</h3>
+        <h3 id="diff-legacy">A <code>jelly-*</code> Tag Keeps Jelly UI's Motion</h3>
         <p>
-          Bug fixes reach both names, with four exceptions where a <code>jelly-*</code> tag keeps acting as it did in Jelly UI; renaming the tag to <code>droplet-*</code> opts it in. On <code>droplet-*</code> tags, press reach grows with the body (a short side over 64 px deforms more under a press), a bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat, an authored <code>tabindex</code> on the host is honored instead of discarded, and a named, empty file field submits an empty file entry like a native input. Among the fixes both names share: range values snap to the step grid like a native range, a tooltip's bubble is hoverable (it closes 200 ms after the pointer leaves, or at once when another tooltip opens, unless keyboard focus holds it), the canvas grows past its overhang while a big jiggle needs it, and stacked modals route Escape to the topmost one.
+          A <code>jelly-*</code> tag with no <code>feel</code> named and no feel knob set moves as it did in Jelly UI 1.1.0. The fork's changes to motion stay off it: it keeps Jelly UI's stepping, which follows the display's frame rate, and it shows no held cue on a checkbox, a segmented control, or tabs. On <code>droplet-*</code> tags, a press sinks the surface and tips it toward the pointer, gel has a looser jiggle, the liquid, plasma, and gas feels ripple at rest and send a wave around the rim, press reach grows with the body (a short side over 64 px deforms more under a press), and a bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat. Two more fixes are for <code>droplet-*</code> tags only: an authored <code>tabindex</code> on the host is honored instead of discarded, and a named, empty file field submits an empty file entry like a native input. Renaming the tag to <code>droplet-*</code> opts it in to all of these.
+        </p>
+        <p>
+          Naming a feel on a <code>jelly-*</code> tag, with the <code>feel</code> attribute or a feel scope, opts its physics in too. The tag then resolves as its <code>droplet-*</code> twin does, press depth and reach included, but it still has no resting ripple and no rim wave. A feel knob alone (<code>softness</code>, <code>intensity</code>, and the rest) scales Jelly UI's motion, and an explicit <code>depth</code> turns press depth on. This rule is provisional.
+        </p>
+        <p>
+          Bug fixes reach both names. Among them: range values snap to the step grid like a native range, a tooltip's bubble is hoverable (it closes 200 ms after the pointer leaves, or at once when another tooltip opens, unless keyboard focus holds it), the canvas grows past its overhang while a big jiggle needs it, and stacked modals route Escape to the topmost one.
+        </p>
+        <p>
+          These fixes also reach both names, and a page can observe each one. A canceled slider or range drag restores the value it started from, fires <code>input</code>, and never fires <code>change</code>. A switch decides between a tap and a drag by where the pointer is released, and a held key toggles it once. <code>open()</code> on a popover or menu and <code>show()</code> on a tooltip do nothing while the element is not in a document. Kbd, popover, menu, tooltip, and select listen on the document that holds them, so they work inside an iframe's document. An open dialog or drawer updates its accessible name when its heading changes. A press lands under the pointer inside a rotated, mirrored, or skewed ancestor. A theme whose accent reads a token, such as <code>var(--brand)</code>, follows it when an ancestor changes it inline or through a class.
         </p>
 
         <h3 id="diff-modal-fields">Dialog and Drawer Drop Two Internal Fields</h3>

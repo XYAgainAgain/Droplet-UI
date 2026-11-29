@@ -25,6 +25,9 @@ import { DropletSegment }       from '../segment/index.js';
 
 import segmentedStyles     from './segmented.css?inline';
 
+const PRESS_ALPHA = 0.06;
+const PRESS_FADE = 0.09;
+
 /**
  * A segmented control with a sliding soft-body pill. It works as a radiogroup or as a tablist.
  *
@@ -38,17 +41,8 @@ import segmentedStyles     from './segmented.css?inline';
  * @attr {string} label - The group's accessible name.
  * @attr {string} name - Form field name submitted with the selected value.
  * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset physics
+ * @attrset idle
  *
  * @fires change - With `detail.value` when the selection changes.
  *
@@ -80,6 +74,10 @@ export class DropletSegmented extends FormControl(DropletElement) {
   segW = 0;
   placed = false;
   reflecting = false;
+  pressedButton: HTMLButtonElement | null = null;
+  pressPointer: AbortController | null = null;
+  pressKey: string | null = null;
+  pressAlpha = 0;
 
   static get observedAttributes (): string[] {
     return ['value', 'disabled', 'size', 'roles', 'label', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
@@ -111,6 +109,8 @@ export class DropletSegmented extends FormControl(DropletElement) {
 
     this.wrap.addEventListener('click', this);
     this.wrap.addEventListener('keydown', this);
+    this.wrap.addEventListener('keyup', this);
+    this.wrap.addEventListener('pointerdown', this);
     this.wrap.addEventListener('focusin', this);
     this.wrap.addEventListener('focusout', this);
 
@@ -137,6 +137,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
   }
 
   override disconnectedCallback (): void {
+    this.clearPressCue();
     super.disconnectedCallback();
 
     this.mutationObserver?.disconnect();
@@ -147,7 +148,11 @@ export class DropletSegmented extends FormControl(DropletElement) {
       case 'click':    this.onClick(event as MouseEvent);    break;
       case 'keydown':  this.onKey(event as KeyboardEvent);   break;
       case 'focusin':  this.onFocusIn(event as FocusEvent);  break;
-      case 'focusout': this.onFocusOut();                    break;
+      case 'focusout':    this.onFocusOut();                          break;
+      case 'pointerdown': this.onPressDown(event as PointerEvent);   break;
+      case 'keyup':
+        if ((event as KeyboardEvent).key === this.pressKey) this.releasePressCue();
+        break;
     }
   }
 
@@ -191,6 +196,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
 
     this.wrap.setAttribute('role', tablist ? 'tablist' : 'radiogroup');
 
+    this.clearPressCue();
     this.wrap.innerHTML = this.segments
       .map((s, i) => {
         const label = escapeHTML(s.label);
@@ -337,6 +343,51 @@ export class DropletSegmented extends FormControl(DropletElement) {
     (this.wrap.children[index] as HTMLElement | undefined)?.focus();
   }
 
+  startPressCue (event: Event): boolean {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.segment');
+
+    if (!button || button.disabled || this.isDisabled || this.reducedMotion || this.resolution().legacy || this.pressPointer || this.pressKey) {
+      return false;
+    }
+
+    this.pressedButton = button;
+    this.pressAlpha = PRESS_ALPHA;
+    this.requestFrame();
+    return true;
+  }
+
+  onPressDown (event: PointerEvent): void {
+    const view = this.ownerDocument.defaultView;
+
+    if (!view || event.button !== 0 || !this.startPressCue(event)) return;
+
+    const press = new AbortController();
+    this.pressPointer = press;
+    const end = (endEvent: PointerEvent): void => {
+      if (endEvent.pointerId !== event.pointerId) return;
+
+      if (endEvent.type === 'pointerup') this.releasePressCue();
+      else this.clearPressCue();
+    };
+
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+      view.addEventListener(type, end, { capture: true, signal: press.signal });
+    }
+  }
+
+  releasePressCue (): void {
+    this.pressPointer?.abort();
+    this.pressPointer = null;
+    this.pressKey = null;
+    this.requestFrame();
+  }
+
+  clearPressCue (): void {
+    this.releasePressCue();
+    this.pressedButton = null;
+    this.pressAlpha = 0;
+  }
+
   onClick (event: MouseEvent): void {
     const seg = (event.target as HTMLElement).closest('.segment') as HTMLElement | null;
 
@@ -359,6 +410,11 @@ export class DropletSegmented extends FormControl(DropletElement) {
   }
 
   onKey (event: KeyboardEvent): void {
+    if (event.key === ' ' || event.key === 'Enter') {
+      if (!event.repeat && this.startPressCue(event)) this.pressKey = event.key;
+      return;
+    }
+
     const count = this.segments.length;
 
     if (!count) {
@@ -398,6 +454,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
   }
 
   onFocusOut (): void {
+    if (this.pressKey) this.releasePressCue();
     this.focusVisible = false;
     this.requestFrame();
   }
@@ -458,12 +515,32 @@ export class DropletSegmented extends FormControl(DropletElement) {
       ring: this.focusRing(),
     });
 
+    const fading = this.pressAlpha > 0 && !this.pressPointer && !this.pressKey;
+
+    if (fading) {
+      this.pressAlpha = Math.max(0, this.pressAlpha - PRESS_ALPHA * (dt / PRESS_FADE));
+      if (!this.pressAlpha) this.pressedButton = null;
+    }
+
+    if (this.pressedButton && this.pressAlpha > 0 && !this.reducedMotion && !this.resolution().legacy) {
+      const index = Number(this.pressedButton.dataset.index);
+      const color = getComputedStyle(this.pressedButton).color;
+
+      ctx.save();
+      ctx.globalAlpha = this.pressAlpha;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.roundRect(cx + this.segX(index) - pill.width / 2, cy - pill.height / 2, pill.width, pill.height, pill.height / 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
     const settled =
       Math.abs(this.pillTarget - this.pillX) < 0.2 &&
       Math.abs(this.pillXVelocity) < 0.5 &&
       pill.isResting();
 
-    return !settled;
+    return !settled || (fading && this.pressAlpha > 0 && !this.reducedMotion);
   }
 
   attributeChangedCallback (name: string): void {

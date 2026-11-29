@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { mount, settle } from '../../testing/index.js';
 
@@ -52,6 +52,52 @@ test('opening the panel sets aria-expanded and clicking a row selects it', async
   expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
   host.remove();
+});
+
+test('an outside press closes the panel only in the document the select lives in', async () => {
+  const host = mount('<droplet-select label="Plan"><droplet-option value="free">Free</droplet-option></droplet-select>');
+  const el = host.querySelector('droplet-select') as DropletSelect;
+  const frame = document.createElement('iframe');
+  const press = (doc: Document): boolean => doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
+
+  const trigger = el.shadowRoot!.querySelector('.trigger') as HTMLButtonElement;
+  const panel = el.shadowRoot!.querySelector('.panel') as HTMLElement;
+
+  const unlisten = vi.spyOn(document, 'removeEventListener');
+
+  try {
+    trigger.click();
+    expect(el.isOpen).toBe(true);
+    await settle(6);
+
+    document.body.append(frame);
+    frame.contentDocument!.body.append(host);
+    expect(el.isOpen).toBe(false);
+    expect(unlisten).toHaveBeenCalledWith('pointerdown', el, true);
+
+    trigger.click();
+    press(document);
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+
+    panel.style.top = '999px';
+    window.dispatchEvent(new Event('resize'));
+    expect(panel.style.top).toBe('999px');
+    frame.contentWindow!.dispatchEvent(new Event('resize'));
+    expect(panel.style.top).not.toBe('999px');
+
+    await settle(6);
+    expect(el.openT).toBeGreaterThan(0.02);
+    press(frame.contentDocument!);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    document.body.append(host);
+    expect(el.openT).toBe(0);
+    expect(panel.style.visibility).toBe('hidden');
+  } finally {
+    unlisten.mockRestore();
+    host.remove();
+    frame.remove();
+  }
 });
 
 test('submits the selected value in a form', async () => {

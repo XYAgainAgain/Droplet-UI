@@ -1,4 +1,4 @@
-// /api renderer: each component in data.js becomes a section of tables; live previews are the showcase's
+// /api renderer: each component in data.js becomes a section of tables; live previews stay in the showcase
 
 import '../../package.js';
 
@@ -9,6 +9,9 @@ import { wireThemeToggle }  from '../shared/common.js';
 
 import { COMPONENTS }       from '../content/data.js';
 import { GROUP_ORDER }      from '../content/data.js';
+
+import { NO_PANEL }         from '../showcase/playgrounds.js';
+import { PLAYGROUNDS }      from '../showcase/playgrounds.js';
 
 wireMotionToggle(document.getElementById('motionToggle'));
 wireThemeToggle(document.getElementById('themeToggle'));
@@ -75,6 +78,8 @@ function exampleBlock (example, index, tag) {
 
 function componentSection (item) {
   const events = (item.events || []).map((e) => ({ ...e, detail: e.detail || '-' }));
+  // Mirrors the panel filter in showcase/index.js
+  const hasPanel = !NO_PANEL.has(item.tag) && PLAYGROUNDS[item.tag];
 
   return `
     <section class="component" id="${item.tag}" data-tag="${item.tag}" data-group="${escapeHTML(item.group)}">
@@ -83,7 +88,7 @@ function componentSection (item) {
         <h2>&lt;${item.tag}&gt;</h2>
         <p class="summary">${formatInlineCode(item.summary)}</p>
         ${item.description ? `<p class="description">${formatInlineCode(item.description)}</p>` : ''}
-        <a class="showcase-link" href="./index.html#${item.tag}">See it live in the showcase →</a>
+        ${hasPanel ? `<a class="showcase-link" href="../#${item.tag}">See it live in the showcase →</a>` : ''}
       </header>
 
       ${apiTable('Attributes', item.attributes, [

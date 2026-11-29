@@ -4,7 +4,7 @@ import { userEvent } from 'vitest/browser';
 import { mount, settle } from '../../testing/index.js';
 
 import { installScopeBridge } from '../../cascade/index.js';
-import { DEFAULT_CONFIG, DropletBody } from '../../core/index.js';
+import { DEFAULT_CONFIG, DropletBody, engine } from '../../core/index.js';
 import { registerPreset } from '../../presets/index.js';
 import { defineAll, RegistrationError } from '../../register.js';
 import { defineButton, DropletButton } from './index.js';
@@ -130,6 +130,27 @@ test('does not activate when a pointer is released outside the button, and a rel
 
   releaseOutside(0);
   await new Promise((resolve) => setTimeout(resolve, 0));
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+  expect(onClick).toHaveBeenCalledTimes(2);
+
+  vi.spyOn(button, 'hasPointerCapture').mockReturnValue(false);
+  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }));
+  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3, clientX: 0, clientY: 0 }));
+  button.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 3 }));
+  expect(el.activationPointerId).toBe(1);
+  button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: -100, clientY: -100 }));
+  button.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
+  expect(el.cancelPointerClick).toBe(true);
+  button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+  expect(onClick).toHaveBeenCalledTimes(2);
+
+  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }));
+  button.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
+  expect(el.activationPointerId).toBe(null);
+
+  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }));
+  button.dispatchEvent(new FocusEvent('blur'));
+  button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: -100, clientY: -100 }));
   button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
   expect(onClick).toHaveBeenCalledTimes(2);
 
@@ -1203,4 +1224,61 @@ describe('droplet-button and its jelly-button twin', () => {
     host.remove();
   });
 
+});
+
+test('a press on a resting control paints in the next frame even when that frame is stamped before the press', async () => {
+  const host  = mount('<droplet-button size="large">Press</droplet-button>');
+  const el    = host.firstElementChild as DropletButton;
+  const state = engine as unknown as { running: boolean; lastTime: number; loop: (now: number) => void };
+  const read  = (): string => { const c = el.shadowRoot!.querySelector('canvas')!; return Array.from(c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data).join(); };
+
+  expect(await (async () => { for (let i = 0; i < 400 && state.running; i++) await settle(1); return state.running; })()).toBe(false);
+
+  const before = read();
+  const box    = el.getBoundingClientRect();
+
+  el.pressAt(box.left + box.width / 2, box.top + box.height / 2);
+  state.loop(state.lastTime - 1);
+  expect(read()).not.toBe(before);
+
+  el.releaseBody();
+  host.remove();
+});
+
+test('a tap released before any frame still paints its dent for one step, and a plain jelly-button releases at once', async () => {
+  defineCompat({ strict: false });
+  const host = mount('<droplet-button>Tap</droplet-button><jelly-button>Tap</jelly-button>');
+  const [droplet, legacy] = [...host.children] as DropletButton[];
+
+  await settle(6);
+
+  const prioritize = vi.spyOn(engine, 'prioritize');
+
+  for (const el of [droplet!, legacy!]) {
+    const box = el.getBoundingClientRect();
+
+    el.pressAt(box.left + box.width / 2, box.top + box.height / 2);
+    if (el === droplet) el.body!.update(0);
+    el.releaseBody();
+    expect(el.body!.state.pointerActive).toBe(false);
+  }
+
+  const legacyPrioritized = prioritize.mock.calls.some(([el]) => el === legacy);
+  prioritize.mockRestore();
+  expect.soft(legacyPrioritized).toBe(false);
+
+  expect.soft(droplet!.body!.state.targetClickDepth).toBeGreaterThan(0);
+  expect(legacy!.body!.state.targetClickDepth).toBe(0);
+
+  droplet!.body!.update(0);
+  expect.soft(droplet!.body!.state.targetClickDepth).toBeGreaterThan(0);
+  droplet!.body!.update(1 / 60);
+  expect.soft(droplet!.body!.state.clickDepth).toBeGreaterThan(0);
+  expect(droplet!.body!.state.targetClickDepth).toBe(0);
+
+  const box = droplet!.jellyBox();
+  droplet!.pressAt(box.screenX, box.screenY);
+  droplet!.releaseBody();
+  host.remove();
+  expect(droplet!.body!.state.targetClickDepth).toBe(0);
 });

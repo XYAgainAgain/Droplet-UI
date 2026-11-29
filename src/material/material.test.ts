@@ -6,6 +6,7 @@ import '../testing/define-all.js';
 import { canvasPointToViewport, getLights, normalizeLight, PLAIN_LIGHTS, setLights } from '../light/index.js';
 import type { DropletLight, Light } from '../light/index.js';
 import { registerPreset, PresetError } from '../presets/index.js';
+import { rgbOf } from '../element/index.js';
 import type { DropletElement } from '../element/index.js';
 
 import { capKey, contrast, incidences, luminance, MATTE, materialRecord, sampleGrid, shade, strongest, surfaceSampler } from './index.js';
@@ -379,6 +380,9 @@ describe('gloss', () => {
     };
 
     await settle(40);
+    expect(rgbOf('#38e8ff80')).toEqual([0x38 / 255, 0xe8 / 255, 1]);
+    expect(rgbOf('#3ef')).toEqual([0x33 / 255, 0xee / 255, 1]);
+    expect([rgbOf('#12345'), rgbOf('#12e34'), rgbOf(' color(srgb 1 0 0)')]).toEqual([[0, 0, 0], [0, 0, 0], [1, 0, 0]]);
 
     for (let i = 0; i < 4; i++) {
       outline!.ripple(-Math.PI / 2, 1);

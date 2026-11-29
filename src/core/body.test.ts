@@ -34,6 +34,31 @@ test('size-aware reach deepens a press inside a big body and leaves a 64 px body
   expect(aware.reach).toBe(1);
   expect(aware.getSurfacePoints()).toEqual(legacy.getSurfacePoints());
   expect(aware.membrane).toEqual(legacy.membrane);
+
+  const peak = (hz: number, tuned: boolean): number => {
+    const body = new DropletBody({ width: 180, height: 62, radius: 20, config: { ...resolveConfig({ feel: 'plasma' }).config, pokeWave: 0 } });
+    let most = 0;
+
+    body.tunedRate = tuned;
+    body.pressAtLocal(0, 0, 1.12);
+    for (let t = 0; t < 0.6; t += 1 / hz) {
+      if (t >= 0.3 && body.state.pointerActive) body.release();
+      body.update(1 / hz);
+      most = Math.max(most, peakDisplacement(body));
+    }
+
+    return most;
+  };
+
+  expect(Math.abs(peak(60, true) / peak(240, true) - 1), 'a 60 Hz display converges on 240 Hz').toBeLessThan(0.07);
+  expect(Math.abs(peak(60, false) / peak(240, false) - 1), 'Jelly UI stepping stays rate-bound').toBeGreaterThan(0.15);
+
+  const wake = new DropletBody(small);
+  const start = performance.now();
+
+  for (const dt of [1, Number.POSITIVE_INFINITY, Number.NaN, -1]) wake.update(dt);
+  expect(performance.now() - start, 'a tab wake does bounded work').toBeLessThan(200);
+  expect(wake.membrane.every((p) => Number.isFinite(p.d))).toBe(true);
 });
 
 test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat run, and below it the two match', () => {
@@ -57,6 +82,9 @@ test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat
   const soft = new DropletBody({ width: 1170, height: 460, config: { ...config } });
   const hard = new DropletBody({ width: 1170, height: 460, config: { ...config } });
   hard.softLimits = false;
+  // The clamp comparison needs a flat run at 60 Hz, which only the per-call step gives
+  soft.tunedRate = false;
+  hard.tunedRate = false;
 
   let hardRun = 0;
   let softRun = 0;

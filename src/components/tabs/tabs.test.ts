@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { mount, settle } from '../../testing/index.js';
 
+import type { DropletSegmented } from '../segmented/index.js';
 import type { DropletTabs } from './index.js';
 import '../../testing/define-all.js';
 
@@ -20,7 +21,15 @@ test('builds a tablist from panels and shows the active one', async () => {
   await settle(6);
 
   expect(changes).toBe(0);
-  expect(el.shadowRoot!.querySelector('droplet-segmented')).toBeTruthy();
+  const bar = el.shadowRoot!.querySelector('droplet-segmented') as DropletSegmented;
+  const selected = bar.shadowRoot!.querySelector<HTMLButtonElement>('[aria-selected="true"]')!;
+  selected.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  expect(bar.pressedButton).toBe(selected);
+  expect(bar.pressAlpha).toBe(0.06);
+  selected.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
+  bar.frame(0.09);
+  expect(bar.pressAlpha).toBe(0);
+  expect(changes).toBe(0);
   const [overview, activity] = [...host.querySelectorAll<HTMLElement>('droplet-tab-panel')] as [HTMLElement, HTMLElement];
   expect(overview.hidden).toBe(false);
   expect(activity.hidden).toBe(true);
@@ -94,6 +103,24 @@ test('panels arriving after connect build the bar and keep the authored selectio
   two.replaceWith(fresh);
   await settle(2);
   expect(fresh.hidden).toBe(false);
+
+  const bar     = el.shadowRoot!.querySelector('droplet-segmented')!;
+  const focused = (): string | undefined => (bar.shadowRoot!.activeElement as HTMLElement | null)?.dataset.index;
+  let changes   = 0;
+
+  el.addEventListener('change', () => { changes += 1; });
+  bar.shadowRoot!.querySelectorAll<HTMLElement>('.segment')[1]!.focus();
+  fresh.setAttribute('label', 'Second');
+  await settle(2);
+  expect(el.shadowRoot!.querySelectorAll('droplet-segment')[1]!.textContent).toBe('Second');
+  expect(fresh.getAttribute('aria-label')).toBe('Second');
+  expect(focused()).toBe('1');
+
+  fresh.setAttribute('value', 'second');
+  await settle(2);
+  expect([el.value, fresh.hidden, changes, focused()]).toEqual(['second', false, 0, '1']);
+  fresh.removeAttribute('label');
+  expect(fresh.hasAttribute('aria-label')).toBe(false);
 
   one.remove();
   fresh.remove();

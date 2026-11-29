@@ -6,9 +6,10 @@ import type { DropletDialog } from './index.js';
 import type { DropletDrawer } from '../drawer/index.js';
 import '../../testing/define-all.js';
 
-test('opening sets aria-modal and mirrors the heading as the accessible name', () => {
+test('opening sets aria-modal and mirrors the heading as the accessible name, following it while open', async () => {
   const host = mount('<droplet-dialog><h2>Confirm delete</h2><p>Sure?</p></droplet-dialog>');
   const el = host.querySelector('droplet-dialog') as DropletDialog;
+  const tick = (): Promise<void> => new Promise((resolve) => queueMicrotask(resolve));
 
   el.showModal();
 
@@ -17,11 +18,23 @@ test('opening sets aria-modal and mirrors the heading as the accessible name', (
   expect(dialog.getAttribute('aria-modal')).toBe('true');
   expect(dialog.getAttribute('aria-label')).toBe('Confirm delete');
 
-  el.open = false;
+  el.querySelector('h2')!.firstChild!.nodeValue = 'Delete forever';
+  await tick();
+  expect(dialog.getAttribute('aria-label')).toBe('Delete forever');
+
+  el.querySelector('h2')!.replaceWith(Object.assign(document.createElement('h3'), { textContent: 'Replaced' }));
+  await tick();
+  expect(dialog.getAttribute('aria-label')).toBe('Replaced');
+
+  el.removeAttribute('open');
+  el.querySelector('h3')!.textContent = 'Closed';
+  await tick();
+  expect(dialog.getAttribute('aria-label')).toBe('Replaced');
+
   host.remove();
 });
 
-test('an explicit label wins over the heading', () => {
+test('an explicit label wins over the heading, and removing both clears the name', () => {
   const host = mount('<droplet-dialog label="Settings"><h2>Ignored</h2></droplet-dialog>');
   const el = host.querySelector('droplet-dialog') as DropletDialog;
 
@@ -29,6 +42,14 @@ test('an explicit label wins over the heading', () => {
 
   const dialog = el.shadowRoot!.querySelector('.dialog') as HTMLElement;
   expect(dialog.getAttribute('aria-label')).toBe('Settings');
+
+  el.removeAttribute('label');
+  expect(dialog.getAttribute('aria-label')).toBe('Ignored');
+
+  el.querySelector('h2')!.remove();
+  el.setAttribute('label', 'Settings');
+  el.removeAttribute('label');
+  expect(dialog.hasAttribute('aria-label')).toBe(false);
 
   el.open = false;
   host.remove();
@@ -353,7 +374,7 @@ test('inert an author sets on a page element while a modal is open outlives the 
   host.remove();
 });
 
-test('an open native modal dialog, slotted in the modal or beside it, keeps Escape from the stack', () => {
+test('an open native modal dialog, slotted in the modal, beside it, or in a shadow root, keeps Escape from the stack', () => {
   const { host, el } = modal('<droplet-dialog label="X"><dialog id="inner"><button>In</button></dialog></droplet-dialog>');
   const beside = document.createElement('dialog');
 
@@ -367,7 +388,20 @@ test('an open native modal dialog, slotted in the modal or beside it, keeps Esca
     native.close();
   }
 
-  escape();
+  const shell = document.createElement('div');
+
+  shell.attachShadow({ mode: 'open' }).innerHTML = '<dialog><form><input name="matches"><button>In</button></form></dialog>';
+  el.append(shell);
+
+  const shadowed = shell.shadowRoot!.querySelector('dialog')!;
+  const key = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, composed: true });
+
+  shadowed.showModal();
+  shadowed.querySelector('button')!.dispatchEvent(key);
+  expect([el.closing, key.defaultPrevented]).toEqual([false, false]);
+  shadowed.close();
+
+  shadowed.querySelector('button')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true, bubbles: true, composed: true }));
   expect(el.closing).toBe(true);
 
   el.removeAttribute('open');
@@ -397,4 +431,70 @@ test('a modal closed by focusin while it moves to a new parent keeps no openers'
 
   host.remove();
   other.remove();
+});
+
+test('an open dialog moves its session to the iframe, where a drawer can stack over it', () => {
+  const { host, el } = modal('<button>Open</button><droplet-dialog label="Dialog"><button>Inside</button></droplet-dialog><droplet-drawer label="Drawer"></droplet-drawer>');
+  const drawer = host.querySelector('droplet-drawer')!;
+  const lower = document.createElement('droplet-dialog');
+  const lowerOpener = document.createElement('button');
+  lower.setAttribute('label', 'Lower');
+  lower.append(lowerOpener);
+  host.append(lower);
+  const frame = document.createElement('iframe');
+  document.body.append(frame);
+  const doc = frame.contentDocument!;
+  const branch = doc.createElement('div');
+  const opener = doc.createElement('button');
+  branch.append(opener);
+  doc.body.append(branch);
+  const sendEscape = (target: Document): boolean => target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+
+  try {
+    lower.open = true;
+    lowerOpener.focus();
+    el.open = true;
+    expect(lower.inert).toBe(true);
+    expect(host.inert).toBe(true);
+    opener.focus();
+    let focusDuringMove: Element | null = null;
+    lowerOpener.addEventListener('focus', () => { focusDuringMove = document.activeElement; }, { once: true });
+    branch.append(el, drawer);
+    expect(lower.inert).toBe(false);
+    expect(focusDuringMove).toBe(lowerOpener);
+    lower.removeAttribute('open');
+
+    expect(el.parentNode).toBe(doc.body);
+    expect(branch.inert).toBe(true);
+    expect(host.inert).toBe(false);
+    expect(document.body.style.overflow).toBe('');
+    expect(doc.body.style.overflow).toBe('hidden');
+    expect(sendEscape(document)).toBe(true);
+
+    const inside = el.querySelector('button')!;
+    inside.focus();
+    drawer.open = true;
+    expect(drawer.parentNode).toBe(doc.body);
+    expect(el.inert).toBe(true);
+    expect(sendEscape(doc)).toBe(false);
+    drawer.removeAttribute('open');
+
+    expect(el.open).toBe(true);
+    expect(el.inert).toBe(false);
+    expect(doc.activeElement).toBe(inside);
+    expect(doc.body.style.overflow).toBe('hidden');
+    el.removeAttribute('open');
+    expect(el.parentNode).toBe(branch);
+    expect(drawer.parentNode).toBe(branch);
+    expect(branch.inert).toBe(false);
+    expect(doc.body.style.overflow).toBe('');
+  } finally {
+    lower.removeAttribute('open');
+    el.removeAttribute('open');
+    drawer.removeAttribute('open');
+    el.remove();
+    drawer.remove();
+    host.remove();
+    frame.remove();
+  }
 });

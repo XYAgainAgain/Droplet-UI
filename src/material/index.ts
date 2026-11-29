@@ -578,7 +578,8 @@ export function paintShading (ctx: CanvasRenderingContext2D, path: Path2D, bound
     paintGloss(ctx, path, bounds, lights.slice(0, 2), material, gloss, lightScale, phase);
   }
 
-  // Caustics and the gloss sheen are both screens, which commute, so the split keeps the result
+  // Caustics and the gloss sheen are both screens, which commute, so the split keeps the result.
+  // Anything live past the rim stroke must also clear rimOnly in element/index.ts
   if (live && extras?.caustics.length) {
     paintCaustics(ctx, bounds, extras, lightScale);
   }
@@ -629,7 +630,7 @@ function paintGloss (ctx: CanvasRenderingContext2D, path: Path2D, bounds: Bounds
       rim.addColorStop(0.6, 'rgba(0, 0, 0, 1)');
       rim.addColorStop(1, 'rgba(0, 0, 0, 1)');
 
-      // The caller's mask keeps only the inner half of the stroke
+      // The caller's mask keeps only the inner half of the stroke; BAND_MARGIN in element/index.ts covers its width
       ctx.lineWidth   = 3;
       ctx.lineJoin    = 'round';
       ctx.strokeStyle = rim;

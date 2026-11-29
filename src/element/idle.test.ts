@@ -139,15 +139,15 @@ test('no more than the idle budget ripple at once, and a freed slot goes to a wa
   const cards = [...host.children] as DropletElement[];
 
   // The queued cards settle from their mount pop and leave the engine before a slot frees
-  expect(await until(() => idlingCount(document) === MAX_IDLING && cards.filter((card) => !awake(card)).length === 2)).toBe(true);
+  expect(await until(() => idlingCount(document) === MAX_IDLING && waitingCount(document) === 2 && cards.filter((card) => !awake(card)).length === 2)).toBe(true);
   const parked = cards.filter((card) => !awake(card));
-  expect(waitingCount(document)).toBe(2);
 
+  // A page event such as a theme change can wake a queued card for a frame, so being awake never proves a slot
   cards.find((card) => awake(card))!.setAttribute('idle', 'none');
-  expect(await until(() => parked.some(awake) && idlingCount(document) === MAX_IDLING)).toBe(true);
+  expect(await until(() => idlingCount(document) === MAX_IDLING && waitingCount(document) === 1)).toBe(true);
+  expect(await until(() => parked.filter((card) => awake(card) && !card.body!.isResting()).length === 1)).toBe(true);
   expect(waitingCount(document)).toBe(1);
 
   host.remove();
-  await settle(2);
   expect(idlingCount(document)).toBe(0);
 });

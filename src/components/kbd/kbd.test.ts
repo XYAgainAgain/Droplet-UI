@@ -17,18 +17,35 @@ test('upgrades as a role=button keycap', async () => {
   host.remove();
 });
 
-test('key="a" mirrors the physical key document-wide', async () => {
+test('key="a" mirrors the physical key document-wide, in the document the cap lives in', async () => {
   const host = mount('<droplet-kbd key="a">A</droplet-kbd>');
   const el = host.querySelector('droplet-kbd') as DropletKbd;
+  const frame = document.createElement('iframe');
 
-  await settle(3);
-  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
-  expect(el.classList.contains('pressed')).toBe(true);
+  try {
+    await settle(3);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(el.classList.contains('pressed')).toBe(true);
 
-  document.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }));
-  expect(el.classList.contains('pressed')).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }));
+    expect(el.classList.contains('pressed')).toBe(false);
 
-  host.remove();
+    document.body.append(frame);
+    frame.contentDocument!.body.append(el);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(el.classList.contains('pressed')).toBe(false);
+
+    frame.contentDocument!.dispatchEvent(new KeyboardEvent('keydown', { key: 'a' }));
+    expect(el.classList.contains('pressed')).toBe(true);
+
+    frame.contentDocument!.dispatchEvent(new KeyboardEvent('keyup', { key: 'a' }));
+    expect(el.classList.contains('pressed')).toBe(false);
+  } finally {
+    el.remove();
+    frame.remove();
+    host.remove();
+  }
 });
 
 test('changing key on a detached cap leaves the mirror off', async () => {

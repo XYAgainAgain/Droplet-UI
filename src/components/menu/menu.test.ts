@@ -54,17 +54,35 @@ test('picking a row fires select with the item value and closes', () => {
   host.remove();
 });
 
-test('reopening during the exit keeps the menu shown', async () => {
+test('reopening during the exit keeps the menu shown, and an adopted menu starts closed', async () => {
   const { host, el } = makeMenu();
-  const menu = el.shadowRoot!.querySelector('.menu') as HTMLElement;
+  const menu = el.shadowRoot!.querySelector<HTMLElement>('.menu')!;
+  const trigger = host.querySelector('[slot="trigger"]')!;
+  const frame = document.createElement('iframe');
+  const press = (doc: Document): boolean => doc.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true }));
 
-  el.open();
-  el.close();
-  expect(menu.getAnimations().length).toBeGreaterThan(0);
-  el.open();
-  await new Promise((resolve) => setTimeout(resolve, 250));
+  try {
+    el.open();
+    el.close();
+    el.open();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(menu.hasAttribute('data-open')).toBe(true);
 
-  expect(menu.hasAttribute('data-open')).toBe(true);
+    document.body.append(frame);
+    const doc = frame.contentDocument!;
+    doc.body.append(host);
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
 
-  host.remove();
+    el.open();
+    press(document);
+    expect(el.isOpen).toBe(true);
+    press(doc);
+    expect(el.isOpen).toBe(false);
+
+    document.body.append(host);
+    expect(menu.hasAttribute('data-open')).toBe(false);
+  } finally {
+    host.remove();
+    frame.remove();
+  }
 });

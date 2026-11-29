@@ -27,8 +27,8 @@ import { hostRelink } from '../../theme/relink.js';
  * @attr {boolean} required - The control is invalid (`valueMissing`) until every box is filled.
  * @attr {"small"|"medium"|"large"} size - Box size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
+ * @attrset color
+ * @attrset intent
  *
  * @fires input - On every change.
  * @fires change - When the code becomes complete.

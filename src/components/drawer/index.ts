@@ -66,9 +66,11 @@ export class DropletDrawer extends HTMLElementBase {
 
   sheet!: HTMLElement;
 
+  private modalDoc: Document | null = null;
   openers: Openers = noOpeners;
   restorePortal: (() => void) | null = null;
   portalMarker: Comment | null = null;
+  headingWatch: MutationObserver | null = null;
 
   static get observedAttributes (): string[] {
     return ['open', 'label'];
@@ -140,6 +142,7 @@ export class DropletDrawer extends HTMLElementBase {
         return;
       }
 
+      const doc     = this.modalDoc!;
       const openers = this.openers;
       const wasTop  = this.teardownModal(false);
 
@@ -150,7 +153,7 @@ export class DropletDrawer extends HTMLElementBase {
       this.openers = noOpeners;
 
       if (wasTop) {
-        returnFocusIfStacked(openers);
+        returnFocusIfStacked(openers, doc);
       }
     });
   }
@@ -189,13 +192,16 @@ export class DropletDrawer extends HTMLElementBase {
   }
 
   syncLabel (): void {
-    const label   = this.getAttribute('label');
-    const heading = this.querySelector('h1, h2, h3, [data-drawer-title]');
+    const name = this.getAttribute('label') || (this.querySelector('h1, h2, h3, [data-drawer-title]')?.textContent ?? '').trim();
 
-    if (label) {
-      this.sheet.setAttribute('aria-label', label);
-    } else if (heading) {
-      this.sheet.setAttribute('aria-label', (heading.textContent ?? '').trim());
+    if (name === (this.sheet.getAttribute('aria-label') ?? '')) {
+      return;
+    }
+
+    if (name) {
+      this.sheet.setAttribute('aria-label', name);
+    } else {
+      this.sheet.removeAttribute('aria-label');
     }
   }
 
@@ -204,6 +210,8 @@ export class DropletDrawer extends HTMLElementBase {
       return;
     }
 
+    const doc = this.ownerDocument;
+    this.modalDoc    = doc;
     this.modalActive = true;
     this.closing     = false;
     this.exitSeq++;
@@ -212,12 +220,17 @@ export class DropletDrawer extends HTMLElementBase {
     this.sheet.style.opacity   = '';
     this.sheet.style.transform = '';
 
-    this.openers = captureOpeners();
+    this.openers = captureOpeners(doc);
 
-    lockScroll();
+    lockScroll(doc);
     pushModal(this);
 
     this.portal();
+
+    if (this.modalActive && this.isConnected && this.ownerDocument !== doc) {
+      this.reattach(announce);
+      return;
+    }
 
     if (this.modalActive && !this.hasAttribute('open')) {
       this.teardownModal();
@@ -227,30 +240,42 @@ export class DropletDrawer extends HTMLElementBase {
       this.restorePortal?.();
       this.restorePortal = null;
       this.portalMarker  = null;
-      syncModals();
+      syncModals(doc);
       return;
     }
 
-    syncModals();
+    syncModals(doc);
 
     this.syncLabel();
+    this.headingWatch ??= new MutationObserver(() => this.syncLabel());
+    this.headingWatch.observe(this, { subtree: true, childList: true, characterData: true, attributeFilter: ['data-drawer-title'] });
     this.slideIn();
 
-    requestAnimationFrame(() => this.sheet.focus());
+    const seq = this.exitSeq;
+    doc.defaultView?.requestAnimationFrame(() => {
+      if (seq === this.exitSeq && this.modalDoc === doc && this.isConnected) this.sheet.focus();
+    });
 
     if (announce) {
       emit(this, 'open');
     }
   }
 
-  reattach (): void {
-    const closing   = this.closing;
-    const openers   = this.openers;
+  reattach (announce = false): void {
+    const closing      = this.closing;
+    const openers      = this.openers;
+    const previousDoc  = this.modalDoc;
+    const sameDocument = previousDoc === this.ownerDocument;
+    const wasTop       = this.teardownModal(false);
 
-    this.teardownModal(false);
-    this.afterOpen(false);
+    if (wasTop && previousDoc && !sameDocument) {
+      returnFocusIfStacked(openers, previousDoc);
+      if (this.modalActive || !this.isConnected || !this.hasAttribute('open')) return;
+    }
 
-    if (this.modalActive) {
+    this.afterOpen(announce);
+
+    if (this.modalActive && sameDocument) {
       this.openers = openers;
     }
 
@@ -271,6 +296,7 @@ export class DropletDrawer extends HTMLElementBase {
       return;
     }
 
+    const doc     = this.modalDoc!;
     const openers = this.openers;
     const wasTop  = this.teardownModal(this.isConnected);
 
@@ -281,7 +307,7 @@ export class DropletDrawer extends HTMLElementBase {
     this.openers = noOpeners;
 
     if (wasTop) {
-      returnFocus(openers);
+      returnFocus(openers, doc);
     }
 
     emit(this, 'close');
@@ -297,7 +323,7 @@ export class DropletDrawer extends HTMLElementBase {
 
     const marker = parent ? (next ? next.previousSibling : parent.lastChild) : null;
 
-    this.portalMarker = marker instanceof Comment && marker.data === 'droplet-portal' ? marker : null;
+    this.portalMarker = marker?.nodeType === Node.COMMENT_NODE && (marker as Comment).data === 'droplet-portal' ? marker as Comment : null;
   }
 
   teardownModal (restore = true): boolean {
@@ -305,7 +331,10 @@ export class DropletDrawer extends HTMLElementBase {
       return false;
     }
 
+    const doc = this.modalDoc!;
+    this.modalDoc    = null;
     this.modalActive = false;
+    this.headingWatch?.disconnect();
 
     const restorePortal = this.restorePortal;
     const marker        = this.portalMarker;
@@ -313,9 +342,9 @@ export class DropletDrawer extends HTMLElementBase {
     this.restorePortal = null;
     this.portalMarker  = null;
 
-    unlockScroll();
+    unlockScroll(doc);
 
-    const wasTop = releaseModal(this);
+    const wasTop = releaseModal(this, doc);
 
     try {
       if (restore) {
@@ -324,7 +353,7 @@ export class DropletDrawer extends HTMLElementBase {
         marker?.remove();
       }
     } finally {
-      syncModals();
+      syncModals(doc);
     }
 
     return wasTop;

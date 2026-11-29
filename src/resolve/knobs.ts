@@ -2,6 +2,7 @@
 // Damping re-solves from the ratio when stiffness moves, so viscosity never changes bounce.
 
 import type { DropletConfig } from '../core/index.js';
+import { SAFETY_BOUNDS } from './bounds.js';
 
 export type Knob = 'softness' | 'bounce' | 'viscosity' | 'spread' | 'depth' | 'intensity';
 
@@ -104,8 +105,14 @@ export function readKnob (value: string | number | null | undefined): number | n
   return Number.isFinite(number) ? Math.min(1, Math.max(0, number)) : null;
 }
 
-// Runs after every layer, so a page's ring, pressSize, and reach hold; never overwrites a key in `keep`
-export function applyDerived (config: DropletConfig, keep: ReadonlySet<string> = new Set()): Array<[Key, 'ring' | 'pressSize' | 'reach']> {
+// A held force's largest value before stiffness: its bound over viscosity's top stiffness, so the cap binds alike at any viscosity
+function heldLimit (key: Key): number {
+  return (SAFETY_BOUNDS[key]?.[1] ?? Infinity) / gain(0, 0.5);
+}
+
+// Runs after every layer, so a page's ring, pressSize, and reach hold; never overwrites a key in `keep`.
+// stiffer is the membrane spring over its value before the dials, so pressSize caps a held force as applyKnobs() does
+export function applyDerived (config: DropletConfig, keep: ReadonlySet<string> = new Set(), stiffer = 1): Array<[Key, 'ring' | 'pressSize' | 'reach']> {
   const touched: Array<[Key, 'ring' | 'pressSize' | 'reach']> = [];
   const finite  = (value: number, min: number, max: number, unset: number): number => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : unset);
   const ring    = finite(config.ring, 0, MAX_RATIO, 0);
@@ -114,12 +121,33 @@ export function applyDerived (config: DropletConfig, keep: ReadonlySet<string> =
 
   if (ring > 0) {
     // Floored at MIN_RATIO, since a lower ratio rings for minutes and holds the engine awake
-    const ratio = Math.max(MIN_RATIO, ring);
+    const ratio  = Math.max(MIN_RATIO, ring);
+    const before = config.membraneDamping / (2 * Math.sqrt(config.membraneSpring));
 
     for (const [spring, damping] of SPRINGS) {
       if (!(config[spring] > 0) || keep.has(damping)) continue;
       config[damping] = 2 * ratio * Math.sqrt(config[spring]);
       touched.push([damping, 'ring']);
+    }
+
+    // Amplitude-neutral like bounce: an impulse peaks by impulsePeak(ratio), and the resting push answers inversely
+    if (Number.isFinite(before) && before >= 0 && !keep.has('membraneDamping') && config.membraneSpring > 0) {
+      const lift = impulsePeak(before) / impulsePeak(ratio);
+      // The resting push rides insideLocalBulgeImpulse, so idleRipple answers the lift that bound actually allows
+      let realized = 1;
+
+      for (const key of IMPULSES) {
+        if (keep.has(key)) continue;
+        const from = config[key];
+
+        config[key] = Math.min(from * lift, SAFETY_BOUNDS[key]?.[1] ?? Infinity);
+        if (key === 'insideLocalBulgeImpulse' && from > 0) realized = config[key] / from;
+        touched.push([key, 'ring']);
+      }
+      if (!keep.has('idleRipple') && realized !== 1) {
+        config.idleRipple = config.idleRipple / realized;
+        touched.push(['idleRipple', 'ring']);
+      }
     }
   }
 
@@ -127,7 +155,7 @@ export function applyDerived (config: DropletConfig, keep: ReadonlySet<string> =
     if (factor === 1) continue;
     for (const key of keys) {
       if (keep.has(key)) continue;
-      config[key] = config[key] * factor;
+      config[key] = FORCES.includes(key) ? Math.min(config[key] * factor, Math.max(config[key], heldLimit(key) * stiffer)) : config[key] * factor;
       touched.push([key, from]);
     }
   }
@@ -185,7 +213,13 @@ export function applyKnobs (config: DropletConfig, knobs: Knobs, ring = 1): Key[
   const kick    = !valid || (stiffer === 1 && landed === membrane.z) ? 1 : Math.sqrt(stiffer) * impulsePeak(membrane.z) / impulsePeak(landed);
 
   scale(IMPULSES, amount * kick);
-  scale(FORCES, amount * stiffer);
+  // The limit bounds only what the dials add, so a record's value stands at neutral and nothing steps past it
+  if (amount !== 1 || stiffer !== 1) {
+    for (const key of FORCES) {
+      config[key] = Math.min(config[key] * amount, Math.max(config[key], heldLimit(key))) * stiffer;
+      touched.push(key);
+    }
+  }
   scale(TARGETS, amount);
   scale(DEPTH, dial(knobValue(knobs.depth), 2) * dial(intensity, 2));
 

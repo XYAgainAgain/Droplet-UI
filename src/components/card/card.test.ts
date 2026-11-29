@@ -35,8 +35,8 @@ test('upgrades and renders its slotted content in a surface', async () => {
   host.remove();
 });
 
-test('squish cards become keyboard-activatable buttons', async () => {
-  const host = mount('<droplet-card squish>Tap</droplet-card>');
+test('squish cards become keyboard-activatable buttons, pressable down to the bottom of a tall host, fixed or min-height', async () => {
+  const host = mount('<droplet-card squish style="height:300px">Tap</droplet-card>');
   const el = host.querySelector('droplet-card') as DropletCard;
 
   await settle(3);
@@ -49,6 +49,19 @@ test('squish cards become keyboard-activatable buttons', async () => {
   card.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
   card.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true }));
   expect(clicked).toBe(1);
+
+  let pressed = 0;
+  card.addEventListener('pointerdown', () => { pressed += 1; });
+  await userEvent.click(el, { position: { x: 20, y: el.getBoundingClientRect().height - 10 } });
+  expect(pressed).toBe(1);
+  expect(clicked).toBe(2);
+
+  el.style.cssText = 'min-height:300px';
+  await userEvent.click(el, { position: { x: 20, y: el.getBoundingClientRect().height - 10 } });
+  expect([el.getBoundingClientRect().height, pressed, clicked]).toEqual([300, 2, 3]);
+
+  el.style.cssText = 'width:min-content';
+  expect(el.getBoundingClientRect().width).toBeGreaterThan(20);
 
   host.remove();
 });
@@ -120,6 +133,27 @@ test('keys from focusable slotted content do not activate the card', async () =>
   key(inner, 'keyup', { key: ' ' });
   expect(clicks()).toBe(0);
 
+  host.remove();
+});
+
+test('a squish press keeps its pointer and suppresses a captured outside click', async () => {
+  const { host, card } = await squishCard();
+  const el = host.firstElementChild as DropletCard;
+  const rect = card.getBoundingClientRect();
+  const touch = { pointerId: 17, pointerType: 'touch', bubbles: true, composed: true, clientX: rect.left + 2, clientY: rect.top + 2 };
+  card.dispatchEvent(new PointerEvent('pointerdown', touch));
+  card.dispatchEvent(new PointerEvent('pointerup', { ...touch, pointerId: 18 }));
+  expect(el.body!.state.pointerActive).toBe(true);
+
+  const click = vi.fn();
+  el.addEventListener('click', click);
+  card.dispatchEvent(new PointerEvent('pointerup', { ...touch, clientX: rect.right + 2 }));
+  card.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
+  expect(click).not.toHaveBeenCalled();
+
+  card.dispatchEvent(new PointerEvent('pointerdown', touch));
+  card.dispatchEvent(new PointerEvent('lostpointercapture', touch));
+  expect(el.body!.state.pointerActive).toBe(false);
   host.remove();
 });
 

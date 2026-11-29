@@ -81,11 +81,20 @@ test('snaps pointer values to steps counted from min', async () => {
   await settle(3);
   expect(el.xToVal(0)).toBe(15);
 
+  const highKnob = el.knobs[1]!;
+  el.setAttribute('high', '15');
+  el.onShape();
+  const paintedLeft = highKnob.getBoundingClientRect().left;
+  highKnob.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+  expect(highKnob.getBoundingClientRect().left).toBe(paintedLeft);
+  expect(highKnob.getAttribute('aria-valuenow')).toBe('25');
+
+  const knobRect = highKnob.getBoundingClientRect();
+  const hit = el.shadowRoot!.elementFromPoint(knobRect.left + knobRect.width / 2, knobRect.top + knobRect.height / 2);
+  expect(hit).toBe(highKnob);
+
   el.setAttribute('max', '22');
   expect(el.xToVal(el.travel)).toBe(15);
-
-  const highKnob = el.shadowRoot!.querySelectorAll('.knob')[1]!;
-  highKnob.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
   expect(el.value).toBe('5,15');
 
   highKnob.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -131,6 +140,51 @@ test('snaps attribute and default values to the step grid like a native range', 
   expect(el.topValue).toBe(-1);
   expect(el.value).toBe('-1,-1');
 
+  host.remove();
+});
+
+test('touch cancellation reports the restored range and frees the next gesture', async () => {
+  const host = mount('<droplet-range low="25" high="75"></droplet-range>');
+  const el = host.firstElementChild as DropletRange;
+  await settle(3);
+
+  const changes: Event[] = [];
+  const inputs: string[] = [];
+  el.addEventListener('change', (event) => changes.push(event));
+  el.addEventListener('input', () => inputs.push(el.value));
+  const rect = el.track.getBoundingClientRect();
+  const touch = { pointerId: 17, pointerType: 'touch', bubbles: true, clientX: rect.left };
+  el.track.dispatchEvent(new PointerEvent('pointerdown', touch));
+  window.dispatchEvent(new PointerEvent('pointercancel', touch));
+  expect(inputs).toEqual(['0,75', '25,75']);
+  expect(el.value).toBe('25,75');
+  expect(changes).toHaveLength(0);
+
+  el.track.dispatchEvent(new PointerEvent('pointerdown', { ...touch, pointerId: 18 }));
+  expect(el.pointerId).toBe(18);
+  el.knobs[0]!.dispatchEvent(new PointerEvent('lostpointercapture', { ...touch, pointerId: 18 }));
+  el.track.dispatchEvent(new PointerEvent('lostpointercapture', { ...touch, pointerId: 18 }));
+  expect(inputs).toEqual(['0,75', '25,75', '0,75', '25,75']);
+  expect(changes).toHaveLength(0);
+  host.remove();
+});
+
+test('positions and hit-tests the knobs when canvas painting is unavailable', async () => {
+  const host = mount('<droplet-range low="25" high="75"></droplet-range>');
+  const el = host.firstElementChild as DropletRange;
+  await settle(3);
+
+  el.contextLost = true;
+  const low = el.knobs[0]!;
+  const high = el.knobs[1]!;
+  const lowStart = low.getBoundingClientRect().left;
+  const highStart = high.getBoundingClientRect().left;
+  el.setAttribute('high', '100');
+  el.setVal(0, 0);
+
+  expect(low.getBoundingClientRect().left).toBeLessThan(lowStart);
+  expect(high.getBoundingClientRect().left).toBeGreaterThan(highStart);
+  expect(el.nearest(el.valToX(100))).toBe(1);
   host.remove();
 });
 
@@ -201,6 +255,95 @@ test('per-thumb value text names the thumb, so swapped bounds keep it on the min
 
   expect(knobs.map((knob) => knob.getAttribute('aria-valuenow'))).toEqual(['20', '70']);
   expect(knobs.map((knob) => knob.getAttribute('aria-valuetext'))).toEqual(['Minimum text', 'Maximum text']);
+
+  host.remove();
+});
+
+test.each(['mouse', 'touch'])('recovers a missed %s pointerup and commits the changed value', async (pointerType) => {
+  const host = mount('<droplet-range low="25" high="75"></droplet-range>');
+  const el = host.firstElementChild as DropletRange;
+  await settle(3);
+
+  const changes: string[] = [];
+  el.addEventListener('change', () => changes.push(el.value));
+  const rect = el.track.getBoundingClientRect();
+  const first = { pointerId: 17, pointerType, isPrimary: true, bubbles: true, composed: true, clientX: rect.left };
+  const second = { ...first, pointerId: 18, clientX: rect.right };
+  el.track.dispatchEvent(new PointerEvent('pointerdown', first));
+
+  if (pointerType === 'mouse') {
+    el.track.dispatchEvent(new PointerEvent('pointermove', { ...first, buttons: 0, clientX: rect.right }));
+    expect(el.pointerId).toBeNull();
+  }
+
+  el.track.dispatchEvent(new PointerEvent('pointerdown', second));
+  expect(changes).toEqual(['0,75']);
+  expect(el.pointerId).toBe(18);
+  expect(el.value).toBe('0,100');
+  host.remove();
+});
+
+test('commits a missed touch release on a primary press outside the range', async () => {
+  const host = mount('<droplet-range low="25" high="75"></droplet-range><button>Outside</button>');
+  const el = host.firstElementChild as DropletRange;
+  const outside = host.querySelector('button')!;
+  await settle(3);
+
+  const changes: string[] = [];
+  el.addEventListener('change', () => changes.push(el.value));
+  const touch = { pointerId: 17, pointerType: 'touch', isPrimary: true, composed: true, bubbles: true };
+  el.track.dispatchEvent(new PointerEvent('pointerdown', { ...touch, clientX: el.track.getBoundingClientRect().left }));
+  expect(changes).toEqual([]);
+  outside.dispatchEvent(new PointerEvent('pointerdown', { ...touch, pointerId: 18 }));
+
+  expect(changes).toEqual(['0,75']);
+  expect(el.pointerId).toBeNull();
+  expect(el.windowBound).toBe(false);
+  host.remove();
+});
+
+test.each(['reset', 'set', 'attribute', 'bounds', 'restore'])('preserves a %s applied during input when the drag ends later', async (action) => {
+  const host = mount('<form><droplet-range low="25" high="75"></droplet-range></form>');
+  const form = host.querySelector('form')!;
+  const el = form.firstElementChild as DropletRange;
+  await settle(3);
+
+  for (const ending of ['pointercancel', 'pointerup', 'missed']) {
+    form.reset();
+    el.setVal(0, 40);
+    const inputs: string[] = [];
+    const changes: string[] = [];
+    const recordInput = (): void => { inputs.push(el.value); };
+    const recordChange = (): void => { changes.push(el.value); };
+    el.addEventListener('input', recordInput);
+    el.addEventListener('change', recordChange);
+    let expected = '';
+    el.addEventListener('input', () => {
+      if (action === 'reset') { form.reset(); expected = '25,75'; }
+      if (action === 'set') { el.setVal(0, 40); expected = '40,75'; }
+      if (action === 'attribute') { el.setAttribute("high", "85"); expected = '0,85'; }
+      if (action === 'bounds') { el.setAttribute('max', '90'); expected = el.value; }
+      if (action === 'restore') { el.formRestore('35,80'); expected = '35,80'; }
+    }, { once: true });
+
+    const touch = { pointerId: 17, pointerType: 'touch', isPrimary: true, composed: true, bubbles: true };
+    el.track.dispatchEvent(new PointerEvent('pointerdown', { ...touch, clientX: el.track.getBoundingClientRect().left }));
+
+    if (ending === 'missed') {
+      form.dispatchEvent(new PointerEvent('pointerdown', { ...touch, pointerId: 18 }));
+    } else {
+      el.track.dispatchEvent(new PointerEvent(ending, touch));
+    }
+
+    expect(el.value).toBe(expected);
+    expect(inputs).toHaveLength(1);
+    expect(changes).toEqual([]);
+    expect(el.pointerId).toBeNull();
+    el.removeEventListener('input', recordInput);
+    el.removeEventListener('change', recordChange);
+    el.setAttribute('low', '25'); el.setAttribute('high', '75');
+    el.removeAttribute('max');
+  }
 
   host.remove();
 });

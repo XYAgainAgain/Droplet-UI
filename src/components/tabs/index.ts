@@ -35,19 +35,44 @@ export class DropletTabPanel extends HTMLElementBase {
     return defineTabPanel(options);
   }
 
+  appliedLabel: string | null = null;
+
+  static get observedAttributes (): string[] {
+    return ['label'];
+  }
+
   connectedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
     this.setAttribute('role', 'tabpanel');
-
-    const label = this.getAttribute('label');
-
-    if (!this.hasAttribute('aria-label') && label) {
-      this.setAttribute('aria-label', label);
-    }
+    this.syncLabel();
 
     if (!this.hasAttribute('active')) {
       this.hidden = true;
     }
+  }
+
+  attributeChangedCallback (): void {
+    if (this.isConnected) {
+      this.syncLabel();
+    }
+  }
+
+  // An authored aria-label stays; only a name mirrored from label follows it
+  syncLabel (): void {
+    const label   = this.getAttribute('label') || null;
+    const current = this.getAttribute('aria-label');
+
+    if (current !== null && current !== this.appliedLabel) {
+      return;
+    }
+
+    if (label) {
+      this.setAttribute('aria-label', label);
+    } else {
+      this.removeAttribute('aria-label');
+    }
+
+    this.appliedLabel = label;
   }
 
   adoptedCallback (): void {
@@ -90,15 +115,18 @@ export class DropletTabs extends HTMLElementBase {
   current: string | null = null;
   renderedBar = '';
   renderedPanels: DropletTabPanel[] = [];
+  renderedValues: string[] = [];
   authoredValue: string | null = null;
   authoredActive = new WeakMap<DropletTabPanel, boolean>();
   chosen = false;
 
-  // Slotchange misses panels added inside a slotted wrapper
+  // Slotchange misses panels added inside a slotted wrapper, and a panel's label or value names its tab
   panelObserver = new MutationObserver((records) => {
     const panel = anyTag('tabPanel');
-    const moved = records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) =>
-      node.nodeType === Node.ELEMENT_NODE && ((node as Element).matches(panel) || (node as Element).querySelector(panel) !== null)));
+    const moved = records.some((record) => record.type === 'attributes'
+      ? (record.target as Element).matches(panel)
+      : [...record.addedNodes, ...record.removedNodes].some((node) =>
+        node.nodeType === Node.ELEMENT_NODE && ((node as Element).matches(panel) || (node as Element).querySelector(panel) !== null)));
 
     if (moved) {
       this.renderBar();
@@ -112,7 +140,7 @@ export class DropletTabs extends HTMLElementBase {
   connectedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
 
-    this.panelObserver.observe(this, { childList: true, subtree: true });
+    this.panelObserver.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['label', 'value'] });
 
     if (this.built) {
       this.renderBar();
@@ -178,12 +206,36 @@ export class DropletTabs extends HTMLElementBase {
       return;
     }
 
-    this.renderedPanels = panels;
+    const values  = panels.map((panel, i) => this.panelValue(panel, i));
+    const renamed = (value: string | null): string | null => {
+      const i = value === null || !samePanels || values.includes(value) ? -1 : this.renderedValues.indexOf(value);
 
-    if (bar !== this.renderedBar) {
-      this.renderedBar         = bar;
+      return i >= 0 ? values[i]! : value;
+    };
+
+    // A relabeled or revalued panel keeps its selection, and its segment keeps focus
+    this.current       = renamed(this.current);
+    this.authoredValue = renamed(this.authoredValue);
+
+    const segments = [...this.segmented.children] as HTMLElement[];
+
+    if (bar !== this.renderedBar && samePanels && segments.length === panels.length) {
+      panels.forEach((panel, i) => {
+        const label = this.panelLabel(panel, i);
+
+        segments[i]!.setAttribute('value', values[i]!);
+
+        if (segments[i]!.textContent !== label) {
+          segments[i]!.textContent = label;
+        }
+      });
+    } else if (bar !== this.renderedBar) {
       this.segmented.innerHTML = bar;
     }
+
+    this.renderedBar    = bar;
+    this.renderedPanels = panels;
+    this.renderedValues = values;
 
     if (!panels.length) {
       this.current = null;
@@ -199,7 +251,6 @@ export class DropletTabs extends HTMLElementBase {
     }
 
     // Until a tab is picked, panels arriving later can still carry the authored selection
-    const values  = panels.map((panel, i) => this.panelValue(panel, i));
     const marked  = values[panels.findIndex((panel) => this.authoredActive.get(panel))];
     const ordered = this.chosen ? [this.current, marked] : [this.authoredValue, marked, this.current];
     const value   = ordered.find((v) => v != null && values.includes(v)) ?? values[0]!;

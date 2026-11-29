@@ -25,6 +25,9 @@ import { variantColors }    from '../../theme/index.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
+import { LEGACY_THUMB_CONFIG } from '../slider/index.js';
+import { THUMB_CONFIG }       from '../slider/index.js';
+
 import rangeStyles          from './range.css?inline';
 
 interface RangeSize {
@@ -49,19 +52,6 @@ const RANGE_SIZES: Record<Size, RangeSize> = {
   large:  { width: 320, height: 44, thumb: 34, track: 14 },
 };
 
-const LEGACY_THUMB_CONFIG: Partial<DropletConfig> = {
-  membraneSpring:          82,
-  membraneDamping:         14,
-  waveCoupling:            170,
-  pressure:                700,
-  volumeCorrection:        0.14,
-  insideLocalBulgeImpulse: 330,
-  rippleWidth:             10,
-};
-
-// Mirrors THUMB_CONFIG in slider/index.ts
-const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, maxBulge: 20.31 };
-
 /**
  * A dual-thumb range slider that selects a low-to-high interval.
  *
@@ -80,18 +70,9 @@ const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, maxBulge:
  * @attr {boolean} disabled - Disables the control and removes it from the tab order.
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent fill hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attrset color
+ * @attrset intent
+ * @attrset physics
  * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
  * @fires input - Continuously while a bound changes.
@@ -133,11 +114,9 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   active: ThumbIndex = 1;
   drag: ThumbIndex | null = null;
   pointerId: number | null = null;
-  pointerType = '';
   captor: HTMLElement | null = null;
-  dragStart = '';
-  // The press down() handled, which bubbles on to the window listener
-  pressEvent: Event | null = null;
+  pointerType = '';
+  dragStart: [number, number] = [0, 0];
   windowBound = false;
   boundDocument: Document | null = null;
   trackW = 0;
@@ -166,7 +145,6 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       </div>`;
   }
 
-  // The base body is the track capsule; the thumbs ride on top
   override shape (width: number, height: number): Shape {
     const trackH = height || this.sizeConfig.track;
 
@@ -223,43 +201,30 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       knob.addEventListener('blur',        this);
     }
 
-    this.syncA11y();
-    this.syncFormValue();
+    this.syncValueState();
   }
 
   override disconnectedCallback (): void {
     super.disconnectedCallback();
 
-    this.endDrag(false);
-    this.unbindWindow();
+    this.endDrag('cancel');
   }
 
   handleEvent (event: Event): void {
-    const onWindow = event.currentTarget === window;
+    const onWindow = event.currentTarget === this.boundDocument?.defaultView;
 
     switch (event.type) {
-      case 'pointerdown':
-        if (!onWindow) {
-          this.pressEvent = event;
-          this.down(event as PointerEvent, this.knobIndex(event));
-
-          if (!this.windowBound) {
-            this.pressEvent = null;
-          }
-        } else if (event === this.pressEvent) {
-          this.pressEvent = null;
-        } else if (this.isStalePress(event as PointerEvent)) {
-          this.abandonDrag();
-        }
+      case 'pointerdown':         this.down(event as PointerEvent, this.knobIndex(event)); break;
+      case 'pointermove':         this.move(event as PointerEvent);                       break;
+      case 'pointerup':           this.up(event as PointerEvent);                         break;
+      case 'pointercancel':       this.cancel(event as PointerEvent);                     break;
+      case 'lostpointercapture':
+        if (event.currentTarget === this.captor) this.cancel(event as PointerEvent);
         break;
-      case 'pointermove':        this.move(event as PointerEvent);                        break;
-      case 'pointerup':
-      case 'pointercancel':      this.up(event as PointerEvent);                          break;
-      case 'lostpointercapture': this.lostCapture(event as PointerEvent);                 break;
       case 'keydown':            this.key(event as KeyboardEvent, this.knobIndex(event)); break;
       case 'focus':              this.focusKnob(event as FocusEvent);                     break;
-      case 'blur':               if (onWindow) this.abandonDrag(); else this.blurKnob();  break;
-      case 'visibilitychange':   if (this.boundDocument?.hidden) this.abandonDrag();      break;
+      case 'blur':               if (onWindow) this.endDrag('cancel'); else this.blurKnob();  break;
+      case 'visibilitychange':   if (this.boundDocument?.hidden) this.endDrag('cancel');      break;
     }
   }
 
@@ -384,11 +349,11 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     this.normalizeValues();
 
-    if (this.body) {
-      this.target = [this.valToX(this.val[0]), this.valToX(this.val[1])];
-    }
+    if (!this.canPaint) this.trackW = this.jellyBox().width;
 
-    this.reflectKnobs();
+    this.target = [this.valToX(this.val[0]), this.valToX(this.val[1])];
+    this.reflectUnpaintedKnobs();
+
     this.syncA11y();
     this.syncFormValue();
     this.requestFrame();
@@ -398,6 +363,8 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     if (!Number.isFinite(value)) {
       return;
     }
+
+    if (!fromUser) this.endDrag('supersede');
 
     value = this.snap(value);
     value = i === 0 ? Math.min(value, this.val[1]) : Math.max(value, this.val[0]);
@@ -410,7 +377,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.target[i] = this.valToX(value);
     this.active    = i;
 
-    this.reflectKnobs();
+    this.reflectUnpaintedKnobs();
     this.syncA11y();
     this.syncFormValue();
 
@@ -421,21 +388,23 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.requestFrame();
   }
 
+  reflectUnpaintedKnobs (): void {
+    if (!this.canPaint) {
+      this.x = [...this.target];
+      this.reflectKnobs();
+    }
+  }
+
   reflectKnobs (): void {
     if (!this.knobs || !Number.isFinite(this.trackW)) {
       return;
     }
 
     const thumb = this.sizeConfig.thumb;
+    const sign  = isRTL(this) ? -1 : 1;
 
     this.knobs.forEach((knob, i) => {
-      const value = this.val[i];
-
-      if (value === undefined) {
-        return;
-      }
-
-      const center = this.trackW / 2 + this.logicalX(value);
+      const center = this.trackW / 2 + this.x[i]! * sign;
 
       knob.style.insetInlineStart = `${center - thumb / 2}px`;
     });
@@ -480,7 +449,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   nearest (x: number): ThumbIndex {
-    return Math.abs(x - this.valToX(this.val[0])) <= Math.abs(x - this.valToX(this.val[1])) ? 0 : 1;
+    return Math.abs(x - this.x[0]) <= Math.abs(x - this.x[1]) ? 0 : 1;
   }
 
   bindWindow (): void {
@@ -491,12 +460,13 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.windowBound = true;
 
     this.boundDocument = this.ownerDocument;
+    const view = this.boundDocument.defaultView;
+    view?.addEventListener('pointerdown', this.recoverOutsidePress, true);
 
-    window.addEventListener('pointerdown',   this);
-    window.addEventListener('pointermove',   this);
-    window.addEventListener('pointerup',     this);
-    window.addEventListener('pointercancel', this);
-    window.addEventListener('blur',          this);
+    view?.addEventListener('pointermove',   this);
+    view?.addEventListener('pointerup',     this);
+    view?.addEventListener('pointercancel', this);
+    view?.addEventListener('blur',          this);
     this.boundDocument.addEventListener('visibilitychange', this);
   }
 
@@ -507,39 +477,27 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     this.windowBound = false;
 
-    window.removeEventListener('pointerdown',   this);
-    window.removeEventListener('pointermove',   this);
-    window.removeEventListener('pointerup',     this);
-    window.removeEventListener('pointercancel', this);
-    window.removeEventListener('blur',          this);
+    const view = this.boundDocument?.defaultView;
+    view?.removeEventListener('pointerdown', this.recoverOutsidePress, true);
+    view?.removeEventListener('pointermove',   this);
+    view?.removeEventListener('pointerup',     this);
+    view?.removeEventListener('pointercancel', this);
+    view?.removeEventListener('blur',          this);
     this.boundDocument?.removeEventListener('visibilitychange', this);
     this.boundDocument = null;
   }
 
-  // Only one primary pointer per type is down at once, so a new one means the dragging pointer lifted unseen
-  isStalePress (event: PointerEvent): boolean {
-    return this.drag != null && (event.pointerId === this.pointerId || (event.isPrimary && event.pointerType === this.pointerType));
-  }
-
   down (event: PointerEvent, forced: ThumbIndex | null): void {
-    if (this.isDisabled) {
-      return;
-    }
+    if (this.isDisabled || event.button !== 0) return;
 
     if (this.drag != null) {
-      if (!this.isStalePress(event)) {
-        return;
-      }
-
-      this.abandonDrag();
-
-      // A change handler may have removed or disabled the host, or started a drag
-      if (!this.isConnected || this.isDisabled || this.drag != null) {
-        return;
-      }
+      if (!event.isPrimary || event.pointerType !== this.pointerType) return;
+      this.endDrag('recover');
+      if (!this.isConnected || this.isDisabled || this.drag != null) return;
     }
 
-    this.dragStart = this.value;
+    this.pointerType = event.pointerType;
+    this.dragStart = [...this.val];
 
     const local = this.toLocal(event.clientX, 0);
     const drag  = forced != null ? forced : this.nearest(local.x);
@@ -547,7 +505,6 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.drag        = drag;
     this.active      = drag;
     this.pointerId   = event.pointerId;
-    this.pointerType = event.pointerType;
 
     this.focus({ preventScroll: true });
 
@@ -584,7 +541,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     // Moving with no button held means its pointerup was lost
     if (event.buttons === 0) {
-      this.abandonDrag();
+      this.endDrag('recover');
       return;
     }
 
@@ -595,23 +552,22 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
   up (event: PointerEvent): void {
     if (this.drag != null && this.pointerId === event.pointerId) {
-      this.endDrag(true);
+      this.endDrag('commit');
     }
   }
 
-  // A press that takes over moves capture, so the previous captor's loss arrives during the new drag
-  lostCapture (event: PointerEvent): void {
-    if (this.drag != null && this.pointerId === event.pointerId && event.currentTarget === this.captor) {
-      this.abandonDrag();
-    }
+  cancel (event: PointerEvent): void {
+    if (event.pointerId === this.pointerId) this.endDrag('cancel');
   }
 
-  // For a drag whose release never arrived
-  abandonDrag (): void {
-    this.endDrag(this.value !== this.dragStart);
-  }
+  recoverOutsidePress = (event: PointerEvent): void => {
+    if (!event.isPrimary || event.button !== 0 || event.pointerType !== this.pointerType) return;
+    const path = event.composedPath();
+    if (path.includes(this.track) || this.knobs.some((knob) => path.includes(knob))) return;
+    this.endDrag('recover');
+  };
 
-  endDrag (commit: boolean): void {
+  endDrag (outcome: 'commit' | 'cancel' | 'recover' | 'supersede'): void {
     const drag = this.drag;
 
     if (drag == null) {
@@ -621,7 +577,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const id     = this.pointerId;
     const captor = this.captor;
 
-    this.thumbs?.[drag]?.release();
+    this.thumbs?.[drag]?.release(outcome === 'commit');
 
     this.drag      = null;
     this.pointerId = null;
@@ -634,7 +590,14 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.unbindWindow();
     this.requestFrame();
 
-    if (commit) {
+    const changed = this.val[0] !== this.dragStart[0] || this.val[1] !== this.dragStart[1];
+
+    if (outcome === 'cancel' && changed) {
+      const previous = this.value;
+      this.val = this.dragStart;
+      this.syncValueState();
+      if (this.value !== previous) emit(this, 'input');
+    } else if (outcome === 'commit' || (outcome === 'recover' && changed)) {
       emit(this, 'change');
     }
   }
@@ -713,6 +676,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const accent = this.resolveColor(`var(--jelly-accent, var(--droplet-accent, ${PALETTE['background-accent']}))`);
 
     let settled = true;
+    const [previousLow, previousHigh] = this.x;
 
     for (const i of [0, 1] as const) {
       if (this.reducedMotion) {
@@ -736,6 +700,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       }
     }
 
+    if (this.x[0] !== previousLow || this.x[1] !== previousHigh) this.reflectKnobs();
     this.clearCanvas();
 
     // Physical thumb positions, so RTL mirrors for free
@@ -804,11 +769,13 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   sync (name: string): void {
     switch (name) {
       case 'low':
+        this.endDrag('supersede');
         this.val[0] = numberAttribute(this, 'low', this.min);
         this.syncValueState();
         break;
 
       case 'high':
+        this.endDrag('supersede');
         this.val[1] = numberAttribute(this, 'high', this.max);
         this.syncValueState();
         break;
@@ -816,6 +783,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       case 'min':
       case 'max':
       case 'step':
+        this.endDrag('supersede');
         this.syncValueState();
         break;
 
@@ -871,6 +839,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
   // The low and high attributes are the authored defaults
   override formReset (): void {
+    this.endDrag('supersede');
     this.val[0] = numberAttribute(this, 'low', this.min);
     this.val[1] = numberAttribute(this, 'high', this.max);
     this.syncValueState();
@@ -880,6 +849,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const [low, high] = typeof state === 'string' ? state.split(',').map(Number) : [];
 
     if (Number.isFinite(low) && Number.isFinite(high)) {
+      this.endDrag('supersede');
       this.val[0] = low!;
       this.val[1] = high!;
       this.syncValueState();
@@ -888,7 +858,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
   override syncDisabled (): void {
     if (this.isDisabled) {
-      this.endDrag(false);
+      this.endDrag('cancel');
     }
 
     this.syncA11y();

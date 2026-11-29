@@ -50,19 +50,10 @@ const SWITCH_SIZES: Record<Size, SwitchSize> = {
  * @attr {boolean} required - The switch is invalid (`valueMissing`) while off, which blocks form submission.
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - On-state track hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset color
+ * @attrset intent
+ * @attrset physics
+ * @attrset idle
  *
  * @fires change - When the on/off state changes through user interaction.
  *
@@ -201,7 +192,7 @@ export class DropletSwitch extends FormControl(DropletElement) {
     this.input.addEventListener('keydown', (event) => {
       if (event.key === ' ' || event.key === 'Enter') {
         event.preventDefault();
-        this.setChecked(!this.checked, true);
+        if (!event.repeat && !this.isDisabled) this.setChecked(!this.checked, true);
       }
     });
 
@@ -230,21 +221,22 @@ export class DropletSwitch extends FormControl(DropletElement) {
   }
 
   onDown (event: PointerEvent): void {
-    if (this.isDisabled) {
+    if (this.isDisabled || event.button !== 0 || this.pointerId !== null) {
       return;
     }
 
     this.pointerId = event.pointerId;
     this.dragging  = false;
-    this.downX     = event.clientX;
+    const local = this.toLocal(event.clientX, event.clientY);
+    this.downX = local.x;
 
     try {
       this.track.setPointerCapture(event.pointerId);
     } catch {
-      // Pointer already gone
+      // Pointer gone
     }
 
-    this.pressAt(event.clientX, event.clientY, 0.8);
+    this.pressAt(event.clientX, event.clientY, 0.8, local);
     this.requestFrame();
   }
 
@@ -253,7 +245,9 @@ export class DropletSwitch extends FormControl(DropletElement) {
       return;
     }
 
-    if (Math.abs(event.clientX - this.downX) > 4) {
+    const x = this.toLocal(event.clientX, event.clientY).x;
+
+    if (Math.abs(x - this.downX) > 4) {
       this.dragging = true;
     }
 
@@ -261,10 +255,9 @@ export class DropletSwitch extends FormControl(DropletElement) {
       return;
     }
 
-    const local = this.toLocal(event.clientX, event.clientY);
-    const half  = this.travel / 2;
+    const half = this.travel / 2;
 
-    this.thumbTarget = clamp(local.x, -half, half);
+    this.thumbTarget = clamp(x, -half, half);
 
     this.requestFrame();
   }
@@ -274,35 +267,35 @@ export class DropletSwitch extends FormControl(DropletElement) {
       return;
     }
 
-    this.pointerId = null;
+    const x    = this.toLocal(event.clientX, event.clientY).x;
+    const drag = this.dragging || Math.abs(x - this.downX) > 4;
+    const next = drag ? (isRTL(this) ? x < 0 : x > 0) : !this.checked;
 
-    try {
-      this.track.releasePointerCapture(event.pointerId);
-    } catch {
-      // Capture already gone
-    }
-
-    this.releaseBody();
-
-    const onSide = isRTL(this) ? this.thumbX < 0 : this.thumbX > 0;
-    const next   = this.dragging ? onSide : !this.checked;
-
+    this.endPress(true);
     this.setChecked(next, true);
-
-    this.dragging = false;
   }
 
   onCancel (event: PointerEvent): void {
-    if (this.pointerId !== event.pointerId) {
-      return;
-    }
+    if (this.pointerId === event.pointerId) this.endPress();
+  }
+
+  endPress (hold = false): void {
+    const id = this.pointerId;
+
+    if (id === null) return;
 
     this.pointerId   = null;
     this.dragging    = false;
     this.thumbTarget = this.targetFor(this.checked);
 
-    this.releaseBody();
+    if (this.track.hasPointerCapture(id)) this.track.releasePointerCapture(id);
+    this.releaseBody(hold);
     this.requestFrame();
+  }
+
+  override disconnectedCallback (): void {
+    this.endPress();
+    super.disconnectedCallback();
   }
 
   setChecked (value: boolean, fromUser = false): void {
@@ -488,6 +481,7 @@ export class DropletSwitch extends FormControl(DropletElement) {
     }
 
     this.input.disabled = this.isDisabled;
+    if (this.isDisabled) this.endPress();
     this.syncHostFocusTarget();
   }
 

@@ -50,18 +50,9 @@ const DIR_SELECTOR = (): boolean => (dirSelector ??= typeof CSS !== 'undefined' 
  * @attr {"small"|"medium"|"large"} size - Text size, padding, and radius.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue. When unset, the control paints the theme surface.
  * @attr {string} color - Any CSS color for the fill. Overrides `intent` and `variant`. Text on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset intent
+ * @attrset physics
+ * @attrset idle
  *
  * @prop {string} value - The text that a copy writes: the `value` attribute, or the shown text when there is none. Setting null clears the override.
  * @prop {boolean} disabled - Reflects `disabled`.
@@ -390,7 +381,9 @@ export class DropletSnippet extends DropletElement {
     if (this.pressPointerId !== null || this.keyboardActive || this.buttonBody?.state.pointerActive) {
       this.pressPointerId = null;
       this.keyboardActive = false;
-      this.buttonBody?.release();
+      this.buttonBody?.release(false);
+    } else if (this.buttonBody?.tunedRate) {
+      this.buttonBody.release(false);
     }
 
     super.disconnectedCallback();
@@ -654,12 +647,12 @@ export class DropletSnippet extends DropletElement {
     return { x: dx * cos - dy * sin, y: dx * sin + dy * cos };
   }
 
-  override releaseBody (): void {
+  override releaseBody (hold = true): void {
     if (!this.buttonBody) {
       return;
     }
 
-    this.buttonBody.release();
+    this.buttonBody.release(hold);
     this.requestFrame();
   }
 
@@ -709,6 +702,7 @@ export class DropletSnippet extends DropletElement {
 
     switch (name) {
       case 'disabled':
+        if (this.effectivelyDisabled) this.cancelPress();
         this.button.disabled = this.effectivelyDisabled;
         this.syncHostFocusTarget();
         this.requestFrame();

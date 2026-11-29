@@ -18,7 +18,7 @@ test('defaults to the end side and presents as a modal dialog', () => {
   host.remove();
 });
 
-test('opening emits open, locks scroll and mirrors the heading name', () => {
+test('opening emits open, locks scroll and mirrors the heading name, following it while open', async () => {
   const host = mount('<droplet-drawer><h2>Filters</h2></droplet-drawer>');
   const el = host.querySelector('droplet-drawer') as DropletDrawer;
 
@@ -31,6 +31,10 @@ test('opening emits open, locks scroll and mirrors the heading name', () => {
   expect(opened).toBe(1);
   expect(document.body.style.overflow).toBe('hidden');
   expect(sheet.getAttribute('aria-label')).toBe('Filters');
+
+  el.querySelector('h2')!.textContent = 'Sort';
+  await new Promise((resolve) => queueMicrotask(() => resolve(null)));
+  expect(sheet.getAttribute('aria-label')).toBe('Sort');
 
   el.open = false;
   host.remove();
@@ -72,6 +76,9 @@ test('an authored open activates, reopening mid-exit wins, and removing open mid
 
   expect(el.modalActive).toBe(true);
   expect(host.inert).toBe(true);
+
+  el.removeAttribute('label');
+  expect(el.shadowRoot!.querySelector('.sheet')!.hasAttribute('aria-label')).toBe(false);
 
   el.open = false;
   expect(el.closing).toBe(true);

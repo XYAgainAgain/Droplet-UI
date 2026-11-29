@@ -3,7 +3,7 @@ export function inertOutside (el: HTMLElement): () => void {
 
   let node: HTMLElement | null = el;
 
-  while (node && node.parentElement && node !== document.body) {
+  while (node && node.parentElement && node !== el.ownerDocument.body) {
     for (const sibling of node.parentElement.children) {
       if (sibling === node || (sibling as HTMLElement).inert) continue;
       if (sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
@@ -24,7 +24,10 @@ export function inertOutside (el: HTMLElement): () => void {
 
 // End of body, so no ancestor clips it and a later modal paints over an earlier one
 export function portalToBody (el: HTMLElement): () => void {
-  if (el.parentNode === document.body && document.body.lastElementChild === el) {
+  const doc = el.ownerDocument;
+  const body = doc.body;
+
+  if (!body || (el.parentNode === body && body.lastElementChild === el)) {
     return () => {};
   }
 
@@ -34,10 +37,10 @@ export function portalToBody (el: HTMLElement): () => void {
     return () => {};
   }
 
-  const marker = document.createComment('droplet-portal');
+  const marker = doc.createComment('droplet-portal');
 
   parent.insertBefore(marker, el);
-  document.body.appendChild(el);
+  body.appendChild(el);
 
   return () => {
     try {
@@ -66,37 +69,44 @@ export interface Openers {
 
 export const noOpeners: Openers = { targets: [], stacked: false };
 
-const stack: StackedModal[] = [];
+interface ModalStack {
+  stack: StackedModal[];
+  inert: Set<HTMLElement>;
+  watch: MutationObserver | null;
+}
+
+const stacks = new WeakMap<Document, ModalStack>();
 const known = new WeakSet<StackedModal>();
 
-let stackInert = new Set<HTMLElement>();
-let inertWatch: MutationObserver | null = null;
-
 // An author's `inert` write on a stack-inerted element hands it back to the author
-function claimAuthorInert (records: MutationRecord[]): void {
+function claimAuthorInert (inert: Set<HTMLElement>, records: MutationRecord[]): void {
   for (const record of records) {
-    if ((record.target as HTMLElement).inert) stackInert.delete(record.target as HTMLElement);
+    if ((record.target as HTMLElement).inert) inert.delete(record.target as HTMLElement);
   }
 }
 
-export function topModal (): StackedModal | undefined {
-  return stack.slice().reverse().find((modal) => modal.isConnected);
+export function topModal (doc = document): StackedModal | undefined {
+  return stacks.get(doc)?.stack.slice().reverse().find((modal) => modal.isConnected && modal.ownerDocument === doc);
 }
 
 // Inerts everything outside the top modal; author-set inert stays
-export function syncModals (): void {
-  if (inertWatch) claimAuthorInert(inertWatch.takeRecords());
+export function syncModals (doc = document): void {
+  const state = stacks.get(doc);
+  if (!state) return;
+
+  const { inert, watch } = state;
+  if (watch) claimAuthorInert(inert, watch.takeRecords());
 
   const next = new Set<HTMLElement>();
 
-  let node: HTMLElement | null = topModal() ?? null;
+  let node: HTMLElement | null = topModal(doc) ?? null;
 
-  while (node && node.parentElement && node !== document.body) {
+  while (node && node.parentElement && node !== doc.body) {
     for (const child of node.parentElement.children) {
       const sibling = child as HTMLElement;
 
       if (sibling === node || sibling.tagName === 'SCRIPT' || sibling.tagName === 'STYLE') continue;
-      if (sibling.inert && !stackInert.has(sibling)) continue;
+      if (sibling.inert && !inert.has(sibling)) continue;
 
       next.add(sibling);
     }
@@ -104,7 +114,7 @@ export function syncModals (): void {
     node = node.parentElement;
   }
 
-  for (const el of stackInert) {
+  for (const el of inert) {
     if (!next.has(el)) el.inert = false;
   }
 
@@ -112,27 +122,32 @@ export function syncModals (): void {
     if (!el.inert) el.inert = true;
   }
 
-  stackInert = next;
+  state.inert = next;
 
   if (!next.size) {
-    inertWatch?.disconnect();
+    watch?.disconnect();
     return;
   }
 
-  inertWatch ??= new MutationObserver(claimAuthorInert);
+  state.watch ??= new MutationObserver((records) => claimAuthorInert(state.inert, records));
   // Discards the records of the writes above
-  inertWatch.takeRecords();
-  inertWatch.observe(document, { subtree: true, attributeFilter: ['inert'] });
+  state.watch.takeRecords();
+  state.watch.observe(doc, { subtree: true, attributeFilter: ['inert'] });
 }
 
 // A modal mid-exit passes the key down, as a closed native dialog would
 function onStackKey (event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || event.repeat) return;
-  // A native modal dialog sits in the top layer above every droplet modal and takes Escape
-  if (document.querySelector('dialog:modal')) return;
+  const doc = event.currentTarget as Document;
+  const state = stacks.get(doc);
+  if (!state) return;
 
-  for (const modal of stack.slice().reverse()) {
-    if (modal.closing || !modal.isConnected) continue;
+  // The event path can reveal a native modal inside an open shadow root.
+  if (doc.querySelector('dialog:modal') || event.composedPath().some((node) =>
+    (node as Node).nodeType === 1 && Element.prototype.matches.call(node, 'dialog:modal'))) return;
+
+  for (const modal of state.stack.slice().reverse()) {
+    if (modal.closing || !modal.isConnected || modal.ownerDocument !== doc) continue;
     if (!modal.yieldsEscape()) {
       event.preventDefault();
       modal.open = false;
@@ -143,6 +158,14 @@ function onStackKey (event: KeyboardEvent): void {
 
 // Call before the portal move so modals opened during it stack above; syncModals after
 export function pushModal (modal: StackedModal): void {
+  const doc = modal.ownerDocument;
+  let state = stacks.get(doc);
+  if (!state) {
+    state = { stack: [], inert: new Set(), watch: null };
+    stacks.set(doc, state);
+  }
+
+  const { stack } = state;
   const index = stack.indexOf(modal);
 
   if (index >= 0) stack.splice(index, 1);
@@ -150,34 +173,39 @@ export function pushModal (modal: StackedModal): void {
   known.add(modal);
   stack.push(modal);
 
-  if (stack.length === 1) document.addEventListener('keydown', onStackKey);
+  if (stack.length === 1) doc.addEventListener('keydown', onStackKey);
 }
 
 /** Whether the modal was the top one; false when it was never pushed. */
-export function releaseModal (modal: StackedModal): boolean {
+export function releaseModal (modal: StackedModal, doc = modal.ownerDocument): boolean {
+  const stack = stacks.get(doc)?.stack;
+  if (!stack) return false;
+
   const index = stack.indexOf(modal);
 
   if (index < 0) return false;
 
   stack.splice(index, 1);
 
-  if (stack.length === 0) document.removeEventListener('keydown', onStackKey);
+  if (stack.length === 0) doc.removeEventListener('keydown', onStackKey);
 
-  syncModals();
+  syncModals(doc);
 
   return index === stack.length;
 }
 
 function closedModalAround (target: Element): StackedModal | undefined {
+  const stack = stacks.get(target.ownerDocument)?.stack;
+
   for (let node: Element | null = target; node; node = node.parentElement) {
-    if (known.has(node as StackedModal) && !stack.includes(node as StackedModal)) return node as StackedModal;
+    if (known.has(node as StackedModal) && !stack?.includes(node as StackedModal)) return node as StackedModal;
   }
   return undefined;
 }
 
 // The focused element, then the openers of the open modal holding it, so a return can skip past closed modals
-export function captureOpeners (): Openers {
-  const target = document.activeElement;
+export function captureOpeners (doc = document): Openers {
+  const target = doc.activeElement;
 
   if (!target) return noOpeners;
 
@@ -187,23 +215,23 @@ export function captureOpeners (): Openers {
 }
 
 function topModalAround (target: Element): StackedModal | undefined {
-  return stack.slice().reverse().find((modal) => modal.contains(target));
+  return stacks.get(target.ownerDocument)?.stack.slice().reverse().find((modal) => modal.contains(target));
 }
 
-export function returnFocus (openers: Openers): void {
-  const top = topModal();
+export function returnFocus (openers: Openers, doc = document): void {
+  const top = topModal(doc);
 
   for (const target of openers.targets) {
-    if (!target.isConnected || closedModalAround(target) || (top && !top.contains(target))) continue;
+    if (!target.isConnected || target.ownerDocument !== doc || closedModalAround(target) || (top && !top.contains(target))) continue;
 
     (target as HTMLElement).focus?.();
-    if (document.activeElement === target) return;
+    if (doc.activeElement === target) return;
   }
 
   top?.focus();
 }
 
 // For a removed top modal: a lone one leaves focus alone, one opened from another modal hands focus back
-export function returnFocusIfStacked (openers: Openers): void {
-  if (topModal() || openers.stacked) returnFocus(openers);
+export function returnFocusIfStacked (openers: Openers, doc = document): void {
+  if (topModal(doc) || openers.stacked) returnFocus(openers, doc);
 }

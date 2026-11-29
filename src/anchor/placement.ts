@@ -26,9 +26,10 @@ interface Landing {
   top: number;
 }
 
-function landing (a: DOMRect, f: { width: number; height: number }, side: PhysicalPlacement, gap: number): Landing {
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
+function landing (a: DOMRect, f: { width: number; height: number }, side: PhysicalPlacement, gap: number, doc: Document): Landing {
+  const view = doc.defaultView;
+  const vw = view?.innerWidth ?? doc.documentElement?.clientWidth ?? 0;
+  const vh = view?.innerHeight ?? doc.documentElement?.clientHeight ?? 0;
 
   let resolved: PhysicalPlacement = side;
 
@@ -79,7 +80,7 @@ function place (
 ): { resolved: PhysicalPlacement; contained: boolean } {
   const f = size ?? floatEl.getBoundingClientRect();
 
-  const { resolved, left, top } = landing(anchorEl.getBoundingClientRect(), f, resolvePlacement(placement, anchorEl), gap);
+  const { resolved, left, top } = landing(anchorEl.getBoundingClientRect(), f, resolvePlacement(placement, anchorEl), gap, anchorEl.ownerDocument);
 
   // With a layout size, the corner is read from the center, which a center-origin scale leaves in place
   const corner = (r: DOMRect): { left: number; top: number } => size
@@ -133,14 +134,16 @@ export function trackAnchor (
   gap = 8,
   onHidden: (() => void) | null = null,
 ): () => void {
+  const view = anchorEl.ownerDocument.defaultView;
+
   const reposition = (): void => {
     placeAnchored(anchorEl, floatEl, placement, gap);
 
-    if (onHidden) {
+    if (onHidden && view) {
       const r = anchorEl.getBoundingClientRect();
 
-      if (r.bottom <= 0 || r.top >= window.innerHeight
-        || r.right <= 0 || r.left >= window.innerWidth) {
+      if (r.bottom <= 0 || r.top >= view.innerHeight
+        || r.right <= 0 || r.left >= view.innerWidth) {
         onHidden();
       }
     }
@@ -155,22 +158,45 @@ export function followAnchor (
   floatEl: HTMLElement,
   placement: Placement = 'bottom',
   gap = 8,
+  entrance?: Animation,
 ): () => void {
   let contained = false;
   let size      = { width: 0, height: 0 };
   let start     = { left: 0, top: 0 };
   let center    = { x: 0, y: 0 };
 
-  const measure = (): { width: number; height: number } => layoutSize(floatEl) ?? floatEl.getBoundingClientRect();
+  let tracking = true;
+  const watched = new WeakSet<Promise<Animation>>();
+  const restingSize = (): { width: number; height: number } | null =>
+    entrance && (entrance.playState === 'running' || entrance.playState === 'paused') ? layoutSize(floatEl) : null;
+
+  const watchAnimations = (): void => {
+    for (const animation of floatEl.getAnimations?.() ?? []) {
+      if (animation.playState === 'finished' || animation.playState === 'idle') continue;
+
+      const effect = animation.effect as KeyframeEffect | null;
+      if (animation !== entrance && !effect?.getKeyframes?.().some((frame) => 'scale' in frame || 'transform' in frame)) continue;
+
+      const finished = animation.finished;
+      if (watched.has(finished)) continue;
+
+      watched.add(finished);
+      const remeasure = (): void => {
+        if (tracking) replace();
+      };
+      void finished.then(remeasure, remeasure);
+    }
+  };
 
   const replace = (): void => {
     floatEl.style.translate = '';
+    watchAnimations();
 
-    const own = layoutSize(floatEl);
+    const own = restingSize();
 
     size      = own ?? floatEl.getBoundingClientRect();
     contained = place(anchorEl, floatEl, placement, gap, own ?? undefined).contained;
-    start     = landing(anchorEl.getBoundingClientRect(), size, resolvePlacement(placement, anchorEl), gap);
+    start     = landing(anchorEl.getBoundingClientRect(), size, resolvePlacement(placement, anchorEl), gap, anchorEl.ownerDocument);
     center    = middle(floatEl);
   };
 
@@ -180,7 +206,7 @@ export function followAnchor (
       return;
     }
 
-    const next = landing(anchorEl.getBoundingClientRect(), size, resolvePlacement(placement, anchorEl), gap);
+    const next = landing(anchorEl.getBoundingClientRect(), size, resolvePlacement(placement, anchorEl), gap, anchorEl.ownerDocument);
 
     const dx   = Math.round(next.left) - Math.round(start.left);
     const dy   = Math.round(next.top) - Math.round(start.top);
@@ -199,8 +225,14 @@ export function followAnchor (
 
   replace();
 
+  const onAnimationStart = (event: Event): void => {
+    if (event.target === floatEl) replace();
+  };
+  floatEl.addEventListener('animationstart', onAnimationStart);
+  floatEl.addEventListener('transitionrun', onAnimationStart);
+
   const resized = new ResizeObserver(() => {
-    const now = measure();
+    const now = restingSize() ?? floatEl.getBoundingClientRect();
 
     if (now.width !== size.width || now.height !== size.height) {
       replace();
@@ -212,24 +244,31 @@ export function followAnchor (
   const stop = listenAround(anchorEl, scroll, replace);
 
   return () => {
+    tracking = false;
     stop();
+    floatEl.removeEventListener('animationstart', onAnimationStart);
+    floatEl.removeEventListener('transitionrun', onAnimationStart);
     resized.disconnect();
     floatEl.style.translate = '';
   };
 }
 
-// Untransformed border box while an animation runs, so an entrance scale can't shift the landing; null otherwise
+// The layout box times the CSS scale property, which leaves out the entrance's transform
 function layoutSize (el: HTMLElement): { width: number; height: number } | null {
-  if (!el.getAnimations?.().some((animation) => animation.playState === 'running')) return null;
+  const style = el.ownerDocument.defaultView?.getComputedStyle(el);
+  if (!style) return null;
 
-  const style = getComputedStyle(el);
   const sum = (...props: string[]): number => props.reduce((total, prop) => total + (parseFloat(style.getPropertyValue(prop)) || 0), 0);
   const borderBox = style.boxSizing === 'border-box';
 
   const width  = parseFloat(style.width) + (borderBox ? 0 : sum('padding-left', 'padding-right', 'border-left-width', 'border-right-width'));
   const height = parseFloat(style.height) + (borderBox ? 0 : sum('padding-top', 'padding-bottom', 'border-top-width', 'border-bottom-width'));
+  const box    = Number.isFinite(width) && Number.isFinite(height) ? { width, height } : { width: el.offsetWidth, height: el.offsetHeight };
 
-  return Number.isFinite(width) && Number.isFinite(height) ? { width, height } : { width: el.offsetWidth, height: el.offsetHeight };
+  const factor = (token: string): number => parseFloat(token) / (token.endsWith('%') ? 100 : 1);
+  const [sx = 1, sy = sx] = !style.scale || style.scale === 'none' ? [] : style.scale.split(/\s+/).map(factor).filter(Number.isFinite);
+
+  return { width: box.width * Math.abs(sx), height: box.height * Math.abs(sy) };
 }
 
 function middle (el: HTMLElement): { x: number; y: number } {
@@ -240,7 +279,8 @@ function middle (el: HTMLElement): { x: number; y: number } {
 
 function listenAround (anchorEl: HTMLElement, onScroll: () => void, onResize: () => void): () => void {
   // Capture catches nested scrollers; shadow-root scrolls aren't composed, so each shadow root on the flat-tree path listens
-  const scrollTargets: EventTarget[] = [window];
+  const view = anchorEl.ownerDocument.defaultView;
+  const scrollTargets: EventTarget[] = view ? [view] : [];
 
   for (let node: Node | null = anchorEl; node; ) {
     if (node.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in node) {
@@ -255,13 +295,13 @@ function listenAround (anchorEl: HTMLElement, onScroll: () => void, onResize: ()
     target.addEventListener('scroll', onScroll, true);
   }
 
-  window.addEventListener('resize', onResize);
+  view?.addEventListener('resize', onResize);
 
   return () => {
     for (const target of scrollTargets) {
       target.removeEventListener('scroll', onScroll, true);
     }
 
-    window.removeEventListener('resize', onResize);
+    view?.removeEventListener('resize', onResize);
   };
 }

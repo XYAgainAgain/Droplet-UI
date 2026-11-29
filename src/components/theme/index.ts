@@ -30,6 +30,87 @@ function literal (fill: readonly number[]): string {
     : `rgba(${rgb.map((c) => Math.round(c * 255)).join(', ')}, ${fill[3]})`;
 }
 
+const ancestorWatches = new WeakMap<DropletTheme, MutationObserver>();
+const inlineTokens    = new WeakMap<Element, string>();
+
+// What an accent's var() or currentColor can read from a style attribute
+function inlineTokensOf (el: Element): string {
+  const style = (el as HTMLElement).style;
+
+  if (!style) {
+    return '';
+  }
+
+  let text = style.color;
+
+  for (let i = 0; i < style.length; i++) {
+    const name = style.item(i);
+
+    if (name.startsWith('--')) {
+      text += `;${name}:${style.getPropertyValue(name)}`;
+    }
+  }
+
+  return text;
+}
+
+// An accent that reads a token or currentColor follows what a flat-tree ancestor sets inline or through a class
+function watchAncestors (theme: DropletTheme): void {
+  ancestorWatches.get(theme)?.disconnect();
+
+  const accent = theme.getAttribute('accent');
+
+  if (!theme.isConnected || !accent || !/var\(|currentcolor/i.test(accent)) {
+    return;
+  }
+
+  let observer = ancestorWatches.get(theme);
+
+  if (!observer) {
+    ancestorWatches.set(theme, observer = new MutationObserver((records) => {
+      let moved   = false;
+      let slotted = false;
+
+      for (const { target, attributeName } of records) {
+        if (attributeName === 'style') {
+          // An ancestor may restyle every frame, so a write that leaves its tokens alone costs no rescore
+          const now = inlineTokensOf(target as Element);
+
+          moved ||= inlineTokens.get(target as Element) !== now;
+          inlineTokens.set(target as Element, now);
+        } else {
+          moved     = true;
+          slotted ||= attributeName === 'slot';
+        }
+      }
+
+      if (slotted) {
+        watchAncestors(theme);
+      }
+
+      if (moved) {
+        theme.frame ||= requestAnimationFrame(() => {
+          theme.frame = 0;
+          theme.sync(false);
+        });
+      }
+    }));
+  }
+
+  for (let node: Node | null = theme; node; ) {
+    node = (node as Element).assignedSlot ?? node.parentNode;
+
+    if (node?.nodeType === Node.DOCUMENT_FRAGMENT_NODE) {
+      node = (node as ShadowRoot).host ?? null;
+    }
+
+    if (node?.nodeType === Node.ELEMENT_NODE) {
+      inlineTokens.set(node as Element, inlineTokensOf(node as Element));
+      observer.observe(node, { attributes: true, attributeFilter: ['style', 'class', 'slot'] });
+    }
+  }
+}
+
 /**
  * A theme provider that scopes the design tokens to its subtree.
  *
@@ -57,7 +138,11 @@ export class DropletTheme extends HTMLElementBase {
   frame = 0;
 
   // The frame-later rescore heals a stale style read (suspected WebKit flush quirk)
-  onHostStyle = (): void => {
+  onHostStyle = (records: MutationRecord[]): void => {
+    if (records.some((record) => record.attributeName === 'slot')) {
+      watchAncestors(this);
+    }
+
     this.sync(false);
 
     this.frame ||= requestAnimationFrame(() => {
@@ -103,7 +188,8 @@ export class DropletTheme extends HTMLElementBase {
     window.addEventListener('droplet-theme-change', this.onSurfaceChange);
 
     this.styleObserver ??= new MutationObserver(this.onHostStyle);
-    this.styleObserver.observe(this, { attributes: true, attributeFilter: ['style', 'class'] });
+    this.styleObserver.observe(this, { attributes: true, attributeFilter: ['style', 'class', 'slot'] });
+    watchAncestors(this);
 
     this.sync();
   }
@@ -112,6 +198,7 @@ export class DropletTheme extends HTMLElementBase {
     this.schemeQuery?.removeEventListener?.('change', this.onSchemeChange);
     window.removeEventListener('droplet-theme-change', this.onSurfaceChange);
     this.styleObserver?.disconnect();
+    ancestorWatches.get(this)?.disconnect();
     cancelAnimationFrame(this.frame);
     this.frame = 0;
   }
@@ -122,6 +209,7 @@ export class DropletTheme extends HTMLElementBase {
 
   attributeChangedCallback (): void {
     if (this.isConnected) {
+      watchAncestors(this);
       this.sync();
     }
   }

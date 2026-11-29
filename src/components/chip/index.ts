@@ -26,19 +26,10 @@ import chipStyles        from './chip.css?inline';
  * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square.
  * @attr {"small"|"medium"|"large"} size - Chip size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Selected fill hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset color
+ * @attrset intent
+ * @attrset physics
+ * @attrset idle
  *
  * @fires change - When a selectable chip toggles.
  * @fires remove - Before a removable chip animates out. Cancelable.
@@ -184,7 +175,8 @@ export class DropletChip extends DropletElement {
       this.pressAt(event.clientX, event.clientY, interactive ? 1 : 0.7);
     });
 
-    const release = (): void => this.releaseBody();
+    // A cancel or a leave mid-press drops the dent at once
+    const release = (event: Event): void => this.releaseBody(event.type === 'pointerup' || !this.body?.state.pointerActive);
 
     chip.addEventListener('pointerup', release);
     chip.addEventListener('pointercancel', release);
@@ -295,6 +287,9 @@ export class DropletChip extends DropletElement {
         break;
 
       case 'disabled':
+        if (this.hasAttribute('disabled') && this.body?.state.pointerActive) {
+          this.releaseBody(false);
+        }
         if (this.main?.tagName === 'BUTTON') {
           (this.main as HTMLButtonElement).disabled = this.hasAttribute('disabled');
         }

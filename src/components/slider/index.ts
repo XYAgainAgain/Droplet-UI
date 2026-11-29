@@ -48,7 +48,7 @@ const SLIDER_SIZES: Record<Size, SliderSize> = {
   large:  { width: 300, height: 44, thumb: 34, track: 14 },
 };
 
-const LEGACY_THUMB_CONFIG: Partial<DropletConfig> = {
+export const LEGACY_THUMB_CONFIG: Partial<DropletConfig> = {
   membraneSpring:          82,
   membraneDamping:         14,
   waveCoupling:            170,
@@ -77,18 +77,9 @@ export const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, ma
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {string} origin - Where the accent fill starts: "start", "center", "end", or a value between min and max. Default: "start".
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent fill hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attrset color
+ * @attrset intent
+ * @attrset physics
  * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
  * @fires input - Continuously while the value changes, by drag or arrow keys.
@@ -130,7 +121,9 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   thumbTarget = 0;
   dragging = false;
   pointerId: number | null = null;
-  statePointerId: number | null = null;
+  dragStart = '';
+  pointerType = '';
+  dragWindow: Window | null = null;
 
   // Separate from the surface flag, so one failing painter spares the other
   trackPainterFailed = false;
@@ -237,7 +230,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     this.track.addEventListener('pointerup',     this);
     this.track.addEventListener('pointercancel', this);
 
-    this.trackDraggingState();
+    this.track.addEventListener('lostpointercapture', this);
   }
 
   handleEvent (event: Event): void {
@@ -247,8 +240,9 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       case 'keydown':       this.onKey(event as KeyboardEvent);  break;
       case 'pointerdown':   this.onDown(event as PointerEvent);  break;
       case 'pointermove':   this.onMove(event as PointerEvent);  break;
-      case 'pointerup':
-      case 'pointercancel': this.onUp(event as PointerEvent);    break;
+      case 'pointerup':          this.onUp(event as PointerEvent);     break;
+      case 'pointercancel':
+      case 'lostpointercapture': this.onCancel(event as PointerEvent); break;
     }
   }
 
@@ -270,26 +264,6 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
 
     this.committedValue = this.input.value;
     emit(this, 'change');
-  }
-
-  // Capture retargets the drag, so every ending arrives at the host
-  trackDraggingState (): void {
-    const clear = (event: PointerEvent): void => {
-      if (event.pointerId === this.statePointerId) {
-        this.clearDragging();
-      }
-    };
-
-    this.addEventListener('pointerup', clear);
-    this.addEventListener('pointercancel', clear);
-    this.addEventListener('lostpointercapture', clear);
-  }
-
-  clearDragging (): void {
-    this.dragging       = false;
-    this.pointerId      = null;
-    this.statePointerId = null;
-    this.internals.states.delete('dragging');
   }
 
   override onShape (): void {
@@ -476,20 +450,27 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   onDown (event: PointerEvent): void {
-    if (this.isDisabled || this.pointerId !== null) {
-      return;
+    if (this.isDisabled || event.button !== 0) return;
+
+    if (this.pointerId !== null) {
+      if (!event.isPrimary || event.pointerType !== this.pointerType) return;
+      this.endDrag('recover');
+      if (!this.isConnected || this.isDisabled || this.pointerId !== null) return;
     }
 
+    this.pointerType = event.pointerType;
+    this.dragWindow = this.ownerDocument.defaultView;
+    this.dragWindow?.addEventListener('pointerdown', this.recoverOutsidePress, true);
     this.dragging       = true;
     this.pointerId      = event.pointerId;
-    this.statePointerId = event.pointerId;
+    this.dragStart     = this.input.value;
 
     this.internals.states.add('dragging');
 
     try {
       this.track.setPointerCapture(event.pointerId);
     } catch {
-      // Pointer already gone
+      // Pointer gone
     }
 
     this.setFromClientX(event.clientX);
@@ -506,6 +487,11 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       return;
     }
 
+    if (event.buttons === 0) {
+      this.endDrag('recover');
+      return;
+    }
+
     this.setFromClientX(event.clientX);
   }
 
@@ -514,17 +500,45 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       return;
     }
 
-    this.clearDragging();
+    this.endDrag('commit');
+  }
 
-    try {
-      this.track.releasePointerCapture(event.pointerId);
-    } catch {
-      // Capture already gone
+  onCancel (event: PointerEvent): void {
+    if (event.pointerId === this.pointerId) this.endDrag('cancel');
+  }
+
+  recoverOutsidePress = (event: PointerEvent): void => {
+    if (!event.isPrimary || event.button !== 0 || event.pointerType !== this.pointerType) return;
+    const path = event.composedPath();
+    if (path.includes(this.track)) return;
+    this.endDrag('recover');
+  };
+
+  endDrag (outcome: 'commit' | 'cancel' | 'recover' | 'supersede'): void {
+    const id = this.pointerId;
+
+    if (id === null) return;
+
+    this.dragging  = false;
+    this.pointerId = null;
+    this.dragWindow?.removeEventListener('pointerdown', this.recoverOutsidePress, true);
+    this.dragWindow = null;
+    this.internals.states.delete('dragging');
+
+    if (this.track.hasPointerCapture(id)) this.track.releasePointerCapture(id);
+    this.thumbBody?.release(outcome === 'commit');
+
+    const changed = this.input.value !== this.dragStart;
+
+    if (outcome === 'cancel' && changed) {
+      const previous = this.input.value;
+      this.input.value = this.dragStart;
+      this.updateFromInput();
+      if (this.input.value !== previous) emit(this, 'input');
+    } else {
+      this.requestFrame();
+      if (outcome === 'commit' || (outcome === 'recover' && changed)) emit(this, 'change');
     }
-
-    this.thumbBody?.release();
-    this.requestFrame();
-    emit(this, 'change');
   }
 
   override waveTargets (): Array<{ body: DropletBody; cx: number }> {
@@ -697,19 +711,23 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   sync (name: string, value: string | null): void {
     switch (name) {
       case 'value':
+        this.endDrag('supersede');
         this.storedValue = value ?? '50';
         this.input.value = this.storedValue;
         break;
 
       case 'min':
+        this.endDrag('supersede');
         this.input.min = value ?? '0';
         break;
 
       case 'max':
+        this.endDrag('supersede');
         this.input.max = value ?? '100';
         break;
 
       case 'step':
+        this.endDrag('supersede');
         this.input.step = value ?? '1';
         break;
 
@@ -738,6 +756,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   set value (v: string) {
+    this.endDrag('supersede');
     this.storedValue = String(v);
 
     if (this.input) {
@@ -788,6 +807,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     }
 
     this.input.disabled = this.isDisabled;
+    if (this.isDisabled) this.endDrag('cancel');
     this.syncA11y();
   }
 
@@ -800,8 +820,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
 
   override disconnectedCallback (): void {
     super.disconnectedCallback();
-
-    this.clearDragging();
+    this.endDrag('cancel');
   }
 
 }

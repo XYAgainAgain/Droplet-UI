@@ -345,7 +345,7 @@ describe('droplet-slider contracts', () => {
     const down  = { bubbles: true, composed: true, pointerId: 7, isPrimary: true, clientY: rect.top + rect.height / 2 };
 
     track.dispatchEvent(new PointerEvent('pointerdown', { ...down, clientX: rect.left + rect.width * 0.25 }));
-    track.dispatchEvent(new PointerEvent('pointermove', { ...down, clientX: rect.left + rect.width * 0.5 }));
+    track.dispatchEvent(new PointerEvent('pointermove', { ...down, buttons: 1, clientX: rect.left + rect.width * 0.5 }));
     track.dispatchEvent(new PointerEvent('pointerup',   { ...down, clientX: rect.left + rect.width * 0.5 }));
 
     expect(onInput).toHaveBeenCalledTimes(2);
@@ -363,10 +363,20 @@ describe('droplet-slider contracts', () => {
     const rect  = track.getBoundingClientRect();
     const base  = { bubbles: true, composed: true, pointerId: 3, isPrimary: true, clientX: rect.left + 10, clientY: rect.top + rect.height / 2 };
 
-    track.dispatchEvent(new PointerEvent('pointerdown', base));
+    const start = el.value;
+    const change = vi.fn();
+    const inputs: string[] = [];
+    el.addEventListener('change', change);
+    el.addEventListener('input', () => inputs.push(el.value));
+    const touch = { ...base, pointerType: 'touch' };
+
+    track.dispatchEvent(new PointerEvent('pointerdown', touch));
     expect(el.matches(':state(dragging)')).toBe(true);
 
-    track.dispatchEvent(new PointerEvent('pointercancel', base));
+    track.dispatchEvent(new PointerEvent('pointercancel', touch));
+    expect(inputs).toEqual(['0', start]);
+    expect(el.value).toBe(start);
+    expect(change).not.toHaveBeenCalled();
     expect(el.matches(':state(dragging)')).toBe(false);
 
     host.remove();
@@ -407,12 +417,15 @@ describe('droplet-slider contracts', () => {
     }));
 
     expect(el.dragging).toBe(true);
+    const rollback = vi.fn();
+    el.addEventListener('input', rollback);
 
     track.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, composed: true, pointerId: 6 }));
 
     expect(el.matches(':state(dragging)')).toBe(false);
     expect(el.dragging).toBe(false);
     expect(el.pointerId).toBe(null);
+    expect(rollback).toHaveBeenCalledTimes(1);
 
     // frame() parks only when settled, so a stuck drag flag never ends this loop
     let live = true;
@@ -872,4 +885,93 @@ describe('droplet-slider width', () => {
     host.remove();
   });
 
+});
+
+test.each(['mouse', 'touch'])('recovers a missed %s pointerup and commits the changed value', async (pointerType) => {
+  const host = mount('<droplet-slider value="50"></droplet-slider>');
+  const el = host.firstElementChild as DropletSlider;
+  await settle(3);
+
+  const changes: string[] = [];
+  el.addEventListener('change', () => changes.push(el.value));
+  const rect = el.track.getBoundingClientRect();
+  const first = { pointerId: 17, pointerType, isPrimary: true, bubbles: true, clientX: rect.left };
+  const second = { ...first, pointerId: 18, clientX: rect.right };
+  el.track.dispatchEvent(new PointerEvent('pointerdown', first));
+
+  if (pointerType === 'mouse') {
+    el.track.dispatchEvent(new PointerEvent('pointermove', { ...first, buttons: 0, clientX: rect.right }));
+    expect(el.pointerId).toBeNull();
+  }
+
+  el.track.dispatchEvent(new PointerEvent('pointerdown', second));
+  expect(changes).toEqual(['0']);
+  expect(el.pointerId).toBe(18);
+  expect(el.value).toBe('100');
+  host.remove();
+});
+
+test('commits a missed touch release on a primary press outside the slider', async () => {
+  const host = mount('<droplet-slider value="30"></droplet-slider><button>Outside</button>');
+  const el = host.firstElementChild as DropletSlider;
+  const outside = host.querySelector('button')!;
+  await settle(3);
+
+  const changes: string[] = [];
+  el.addEventListener('change', () => changes.push(el.value));
+  const touch = { pointerId: 17, pointerType: 'touch', isPrimary: true, composed: true, bubbles: true };
+  el.track.dispatchEvent(new PointerEvent('pointerdown', { ...touch, clientX: el.track.getBoundingClientRect().left }));
+  expect(changes).toEqual([]);
+  outside.dispatchEvent(new PointerEvent('pointerdown', { ...touch, pointerId: 18 }));
+
+  expect(changes).toEqual(['0']);
+  expect(el.pointerId).toBeNull();
+  expect(el.dragWindow).toBeNull();
+  host.remove();
+});
+
+test.each(['reset', 'set', 'attribute', 'bounds', 'restore'])('preserves a %s applied during input when the drag ends later', async (action) => {
+  const host = mount('<form><droplet-slider value="30"></droplet-slider></form>');
+  const form = host.querySelector('form')!;
+  const el = form.firstElementChild as DropletSlider;
+  await settle(3);
+
+  for (const ending of ['pointercancel', 'pointerup', 'missed']) {
+    form.reset();
+    el.value = "65";
+    const inputs: string[] = [];
+    const changes: string[] = [];
+    const recordInput = (): void => { inputs.push(el.value); };
+    const recordChange = (): void => { changes.push(el.value); };
+    el.addEventListener('input', recordInput);
+    el.addEventListener('change', recordChange);
+    let expected = '';
+    el.addEventListener('input', () => {
+      if (action === 'reset') { form.reset(); expected = '30'; }
+      if (action === 'set') { el.value = "80"; expected = '80'; }
+      if (action === 'attribute') { el.setAttribute("value", "85"); expected = '85'; }
+      if (action === 'bounds') { el.setAttribute('max', '90'); expected = el.value; }
+      if (action === 'restore') { el.formRestore('82'); expected = '82'; }
+    }, { once: true });
+
+    const touch = { pointerId: 17, pointerType: 'touch', isPrimary: true, composed: true, bubbles: true };
+    el.track.dispatchEvent(new PointerEvent('pointerdown', { ...touch, clientX: el.track.getBoundingClientRect().left }));
+
+    if (ending === 'missed') {
+      form.dispatchEvent(new PointerEvent('pointerdown', { ...touch, pointerId: 18 }));
+    } else {
+      el.track.dispatchEvent(new PointerEvent(ending, touch));
+    }
+
+    expect(el.value).toBe(expected);
+    expect(inputs).toHaveLength(1);
+    expect(changes).toEqual([]);
+    expect(el.pointerId).toBeNull();
+    el.removeEventListener('input', recordInput);
+    el.removeEventListener('change', recordChange);
+    el.setAttribute('value', '30');
+    el.removeAttribute('max');
+  }
+
+  host.remove();
 });

@@ -40,9 +40,10 @@ function watchModality (doc: Document): void {
   doc.addEventListener('pointerdown', (event) => {
     keyboardLast.set(doc, false);
 
-    const target = event.composedPath()[0];
+    const target = event.composedPath()[0] as Node | undefined;
 
-    if (target instanceof Node) pressedAt.set(doc, new WeakRef(target));
+    // Not instanceof: a node in another frame comes from that frame's constructors
+    if (typeof target?.nodeType === 'number') pressedAt.set(doc, new WeakRef(target));
   }, true);
 }
 
@@ -52,7 +53,7 @@ function pointerFocused (tooltip: Element): boolean {
   while (node && !tooltip.contains(node)) {
     const root = node.getRootNode();
 
-    node = root instanceof ShadowRoot ? root.host : undefined;
+    node = 'host' in root ? (root as ShadowRoot).host : undefined;
   }
 
   return !!node;
@@ -112,6 +113,8 @@ export class DropletTooltip extends HTMLElementBase {
     if (value === null || value === undefined) this.removeAttribute('intensity');
     else this.setAttribute('intensity', String(value));
   }
+
+  private entrance?: Animation;
 
   connectedCallback (): void {
     replayProperties(this, ['intensity']);
@@ -190,7 +193,7 @@ export class DropletTooltip extends HTMLElementBase {
     }
 
     this.untrack?.();
-    this.untrack = followAnchor(this, this.bubble, (this.getAttribute('placement') as Placement | null) || 'top', 8);
+    this.untrack = followAnchor(this, this.bubble, (this.getAttribute('placement') as Placement | null) || 'top', 8, this.entrance);
   }
 
   // aria-describedby can't reach into this shadow root, so ARIA reflection sets it on the trigger
@@ -203,6 +206,8 @@ export class DropletTooltip extends HTMLElementBase {
   }
 
   show (): void {
+    if (!this.isConnected) return;
+
     clearTimeout(this.closeTimer);
 
     const bubble = this.bubble;
@@ -221,11 +226,12 @@ export class DropletTooltip extends HTMLElementBase {
     showing.set(this.registeredIn, open.add(this));
     bubble.setAttribute('data-show', '');
 
+    const existing = new Set(bubble.getAnimations?.());
+    springIn(bubble, 'center', motionGain(readKnob(this.getAttribute('intensity'))));
+    this.entrance = bubble.getAnimations?.().find((animation) => !existing.has(animation));
     this.reposition();
 
-    document.addEventListener('keydown', this.onDocumentKey);
-
-    springIn(bubble, 'center', motionGain(readKnob(this.getAttribute('intensity'))));
+    this.registeredIn.addEventListener('keydown', this.onDocumentKey);
   }
 
   hide (): void {
@@ -234,11 +240,12 @@ export class DropletTooltip extends HTMLElementBase {
     this.untrack?.();
     this.untrack = null;
 
-    document.removeEventListener('keydown', this.onDocumentKey);
-
+    this.entrance?.cancel();
+    this.entrance = undefined;
     this.bubble?.removeAttribute('data-show');
 
     if (this.registeredIn) {
+      this.registeredIn.removeEventListener('keydown', this.onDocumentKey);
       showing.get(this.registeredIn)?.delete(this);
     }
 

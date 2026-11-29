@@ -27,17 +27,8 @@ const RELATIVE_COLOR = (): boolean => (relativeColor ??= typeof CSS !== 'undefin
  * @attr {boolean} squish - Makes the card pressable. It then acts as a button.
  * @attr {"small"|"medium"|"large"} size - Padding and radius scale.
  * @attr {string} color - Any CSS color for the surface fill. Text on it turns white or near-black, whichever reads better.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset physics
+ * @attrset idle
  *
  * @fires click - When the keyboard activates a squish card: Enter on keydown, Space on keyup.
  *
@@ -55,7 +46,7 @@ export class DropletCard extends DropletElement {
   static override usesResolver = true;
 
   card!: HTMLElement;
-  pressing = false;
+  pointerId: number | null = null;
   squishWired = false;
   enterHeld = false;
   spaceArmed = false;
@@ -124,10 +115,10 @@ export class DropletCard extends DropletElement {
     } else {
       this.card.removeAttribute('tabindex');
       this.card.removeAttribute('role');
-      this.pressing = false;
+      this.endPress();
       this.enterHeld = false;
       this.spaceArmed = false;
-      this.releaseBody();
+      this.releaseBody(false);
     }
 
     if (!squish || this.squishWired) {
@@ -141,9 +132,10 @@ export class DropletCard extends DropletElement {
 
     this.useHostFocusTarget(this.card);
     this.trackFocus(this.card);
+    this.preventReleaseOutsideActivation(this.card);
 
     this.card.addEventListener('pointerdown', (event) => {
-      if (!this.hasAttribute('squish')) {
+      if (!this.hasAttribute('squish') || event.button !== 0 || this.pointerId !== null) {
         return;
       }
 
@@ -155,26 +147,25 @@ export class DropletCard extends DropletElement {
         }
       }
 
-      this.pressing = true;
+      this.pointerId = event.pointerId;
+      this.armPointerActivation(this.card, event);
       this.pressAt(event.clientX, event.clientY, 1);
       triggerHaptic();
     });
 
     this.card.addEventListener('pointermove', (event) => {
-      if (this.pressing) {
+      if (event.pointerId === this.pointerId) {
         this.moveAt(event.clientX, event.clientY);
       }
     });
 
-    const endPress = (): void => {
-      if (this.pressing) {
-        this.pressing = false;
-        this.releaseBody();
-      }
+    const endPress = (event: PointerEvent): void => {
+      if (event.pointerId === this.pointerId) this.endPress(event);
     };
 
     this.card.addEventListener('pointerup', endPress);
     this.card.addEventListener('pointercancel', endPress);
+    this.card.addEventListener('lostpointercapture', endPress);
     this.card.addEventListener('pointerleave', endPress);
 
     // Native timing: Enter clicks on keydown, Space on keyup; the target check skips slotted controls
@@ -214,21 +205,32 @@ export class DropletCard extends DropletElement {
       if (this.enterHeld || this.spaceArmed) {
         this.enterHeld = false;
         this.spaceArmed = false;
-        this.settleKeyPress();
+        this.settleKeyPress(false);
       }
     });
   }
 
   override disconnectedCallback (): void {
-    this.pressing = false;
+    this.endPress();
     this.enterHeld = false;
     this.spaceArmed = false;
     super.disconnectedCallback();
   }
 
-  settleKeyPress (): void {
-    if (!this.enterHeld && !this.spaceArmed && !this.pressing) {
-      this.releaseBody();
+  endPress (event?: PointerEvent): void {
+    const id = this.pointerId;
+
+    if (id === null) return;
+
+    this.pointerId = null;
+    this.finishPointerActivation(event);
+    if (this.card.hasPointerCapture(id)) this.card.releasePointerCapture(id);
+    this.releaseBody(event?.type === 'pointerup');
+  }
+
+  settleKeyPress (hold = true): void {
+    if (!this.enterHeld && !this.spaceArmed && this.pointerId === null) {
+      this.releaseBody(hold);
     }
   }
 

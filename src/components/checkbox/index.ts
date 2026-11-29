@@ -33,18 +33,9 @@ import checkboxStyles       from './checkbox.css?inline';
  * @attr {boolean} required - The checkbox is invalid (`valueMissing`) while unchecked, which blocks form submission.
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Checked fill hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
+ * @attrset color
+ * @attrset intent
+ * @attrset physics
  * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
  * @fires change - When the checked state changes through user interaction.
@@ -74,6 +65,9 @@ export class DropletCheckbox extends FormControl(DropletElement) {
 
   scale = 1;
   scaleVelocity = 0;
+  pressPointer: AbortController | null = null;
+  pressKey: string | null = null;
+  private pressKick = 0;
 
   static get observedAttributes (): string[] {
     return ['checked', 'disabled', 'indeterminate', 'label', 'size', 'value', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
@@ -125,6 +119,47 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     this.useHostFocusTarget(this.input);
     this.trackFocus(this.input);
 
+    const wrap = this.input.closest('label')!;
+    wrap.addEventListener('pointerdown', (event) => {
+      const view = this.ownerDocument.defaultView;
+
+      if (!view || this.isDisabled || this.reducedMotion || this.resolution().legacy || event.button !== 0 || this.pressPointer
+          || this.pressStartsOnControl(event, wrap) && event.target !== this.input) return;
+
+      const press = new AbortController();
+      this.pressPointer = press;
+      if (!this.pressKey) this.pressKick = -0.45 * this.motionGain;
+      this.requestFrame();
+
+      const end = (endEvent: PointerEvent): void => {
+        if (endEvent.pointerId !== event.pointerId) return;
+        press.abort();
+        this.pressPointer = null;
+        if (!this.pressKey) {
+          if (endEvent.type === 'pointerup') this.applyPressKick();
+          else this.pressKick = 0;
+        }
+        this.requestFrame();
+      };
+
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+        view.addEventListener(type, end, { capture: true, signal: press.signal });
+      }
+    });
+
+    this.input.addEventListener('keydown', (event) => {
+      if (this.isDisabled || this.reducedMotion || this.resolution().legacy || event.repeat || this.pressKey
+          || event.key !== ' ') return;
+      this.pressKey = event.key;
+      if (!this.pressPointer) this.pressKick = -0.45 * this.motionGain;
+      this.requestFrame();
+    });
+
+    this.input.addEventListener('keyup', (event) => {
+      if (event.key === this.pressKey) this.releaseKey();
+    });
+    this.input.addEventListener('blur', () => this.releaseKey(false));
+
     this.input.addEventListener('change', () => {
       this.indeterminate = false;
 
@@ -136,6 +171,36 @@ export class DropletCheckbox extends FormControl(DropletElement) {
 
       emit(this, 'change');
     });
+  }
+
+  releaseKey (hold = true): void {
+    if (!this.pressKey) return;
+    this.pressKey = null;
+    if (!this.pressPointer) {
+      if (hold) this.applyPressKick();
+      else this.pressKick = 0;
+    }
+    this.requestFrame();
+  }
+
+  clearPressCue (): void {
+    this.pressPointer?.abort();
+    this.pressPointer = null;
+    this.pressKick = 0;
+    this.releaseKey();
+    this.requestFrame();
+  }
+
+  override disconnectedCallback (): void {
+    this.clearPressCue();
+    this.scale = 1;
+    this.scaleVelocity = 0;
+    super.disconnectedCallback();
+  }
+
+  private applyPressKick (): void {
+    this.scaleVelocity += this.pressKick;
+    this.pressKick = 0;
   }
 
   pop (v: number): void {
@@ -159,12 +224,15 @@ export class DropletCheckbox extends FormControl(DropletElement) {
       return false;
     }
 
-    [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, 1, 260, calmDamping(260, 17, this.motionGain), dt);
+    const target = (this.pressPointer || this.pressKey) && !this.reducedMotion && !this.resolution().legacy ? 0.96 : 1;
+
+    this.applyPressKick();
+    [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, target, 260, calmDamping(260, 17, this.motionGain), dt);
 
     this.clearCanvas();
     this.paintBody(body, { fill: this.fill(), scaleX: this.scale, scaleY: this.scale, ring: this.focusRing() });
 
-    return Math.abs(1 - this.scale) > 0.0015 || Math.abs(this.scaleVelocity) > 0.0015;
+    return Math.abs(target - this.scale) > 0.0015 || Math.abs(this.scaleVelocity) > 0.0015;
   }
 
   syncFormValue (): void {
@@ -299,6 +367,7 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     }
 
     this.input.disabled = this.isDisabled;
+    if (this.isDisabled) this.clearPressCue();
     this.syncHostFocusTarget();
   }
 

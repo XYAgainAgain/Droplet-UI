@@ -60,19 +60,10 @@ const VIEWPORT_MARGIN = 8;
  * @attr {boolean} open - Reflects whether the option panel is open. The control sets it.
  * @attr {"small"|"medium"|"large"} size - Control size.
  * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue.
- * @attr {string} color - Any CSS color for the fill or accent. Overrides `intent` and `variant`. Text or a mark on it turns white or near-black, whichever reads better.
- * @attr {"accent"|"neutral"|"info"|"success"|"warning"|"danger"|"highlight"} intent - Semantic color role, not an ARIA role. Overrides `variant`.
- * @attr {string} feel - The registered feel preset that drives the physics. Inherits from a `data-droplet-feel` scope. On the feel knobs, 0.5 is neutral and an unset knob keeps the preset's value.
- * @attr {"low"|"medium"|"high"} quality - Caps the cost of the physics. Also accepts `med`, `lo`, and `hi`. Inherits from a `data-droplet-quality` scope.
- * @attr {string} material - The registered material preset: "matte" (default) or "gloss" (Experimental). Inherits from a `data-droplet-material` scope.
- * @attr {number} gloss - Sheen sharpness for a lit material, 0–1 (Experimental). Default: the material's sharpness.
- * @attr {number} softness - Feel knob, 0–1: how far the surface moves under a press. 0 is almost rigid, and 1 moves twice as far.
- * @attr {number} bounce - Feel knob, 0–1: how long the surface wobbles before it settles. 0 does not wobble, 0.5 rings about twice, and 1 rings several times.
- * @attr {number} viscosity - Feel knob, 0–1: how thick and slow the motion is. 0 is thin and quick, and 1 is thick and slow. A held press keeps its depth.
- * @attr {number} spread - Feel knob, 0–1: how wide a press reaches and how far a rim wave travels. At 0 the press is narrow and its wave stops within one lap. 1 travels the farthest.
- * @attr {number} depth - Feel knob, 0–1: how far a press pushes the surface back and tips it toward the pointer. 0 barely moves it, and 1 moves it twice as far.
- * @attr {number} intensity - Feel knob, 0–1: the strength of every push the surface takes. 0 is barely perceptible, and 1 is about twice as strong.
- * @attr {"none"} idle - "none" stops the resting ripple of the liquid, plasma, and gas feels. When unset, the feel decides.
+ * @attrset color
+ * @attrset intent
+ * @attrset physics
+ * @attrset idle
  *
  * @fires change - When the selection changes.
  *
@@ -125,8 +116,11 @@ export class DropletSelect extends FormControl(DropletElement) {
   typeaheadBuffer = '';
   typeaheadTimer: ReturnType<typeof setTimeout> | undefined;
 
+  private viewport: Window | null = null;
   visibilityObserver: IntersectionObserver | null = null;
   reposition = (): void => this.placePanel();
+  // Mirrors listenDoc in popover/index.ts
+  listenDoc: Document | null = null;
 
   static get observedAttributes (): string[] {
     return ['disabled', 'label', 'placeholder', 'size', 'value', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
@@ -224,25 +218,26 @@ export class DropletSelect extends FormControl(DropletElement) {
     super.disconnectedCallback();
 
     this.mutationObserver?.disconnect();
-    document.removeEventListener('pointerdown', this, true);
+    this.unlisten();
     this.unwatchViewport();
 
-    // A re-insert starts closed
-    if (this.isOpen) {
-      this.isOpen             = false;
-      this.openTarget         = 0;
-      this.openT              = 0;
-      this.openTargetVelocity = 0;
+    this.isOpen             = false;
+    this.openTarget         = 0;
+    this.openT              = 0;
+    this.openTargetVelocity = 0;
+    this.removeAttribute('open');
+    this.trigger?.setAttribute('aria-expanded', 'false');
+    this.trigger?.removeAttribute('aria-activedescendant');
+    this.hidePanelLayer();
 
-      this.removeAttribute('open');
-      this.trigger?.setAttribute('aria-expanded', 'false');
-      this.trigger?.removeAttribute('aria-activedescendant');
+    if (this.panel) {
+      this.panel.style.visibility = 'hidden';
+      this.panel.style.opacity = '0';
     }
   }
 
   handleEvent (event: Event): void {
-    // The capture-phase document listener
-    if (event.currentTarget === document) {
+    if (event.currentTarget === this.listenDoc) {
       if (this.isOpen && !event.composedPath().includes(this)) {
         this.close();
       }
@@ -256,7 +251,7 @@ export class DropletSelect extends FormControl(DropletElement) {
       case 'pointerdown':   this.pressTrigger(event as PointerEvent); break;
       case 'pointerup':
       case 'pointercancel':
-      case 'pointerleave':  this.releaseBody();                       break;
+      case 'pointerleave':  this.releaseBody(event.type === 'pointerup' || !this.body?.state.pointerActive); break;
       case 'pointermove':   this.onRowHover(event as PointerEvent);   break;
       case 'keydown':       this.onTriggerKey(event as KeyboardEvent); break;
       case 'focus':         this.setFocused(true);                    break;
@@ -371,7 +366,7 @@ export class DropletSelect extends FormControl(DropletElement) {
 
   sizePanelCanvas (): void {
     const { width, height } = this.panelSize;
-    const { pad, scale }    = this.fitCanvas(width, height, this.panelPad, Math.min(window.devicePixelRatio || 1, 3));
+    const { pad, scale }    = this.fitCanvas(width, height, this.panelPad, Math.min(this.ownerDocument.defaultView?.devicePixelRatio || 1, 3));
 
     const cssW = width + pad * 2;
     const cssH = height + pad * 2;
@@ -396,7 +391,7 @@ export class DropletSelect extends FormControl(DropletElement) {
     }
 
     const { width, height } = this.panelSize;
-    const next = this.nextOverhang(this.panelPad, need, this.padCeiling(width, height, Math.min(window.devicePixelRatio || 1, 3)));
+    const next = this.nextOverhang(this.panelPad, need, this.padCeiling(width, height, Math.min(this.ownerDocument.defaultView?.devicePixelRatio || 1, 3)));
 
     if (next <= this.panelPad) {
       return false;
@@ -440,7 +435,8 @@ export class DropletSelect extends FormControl(DropletElement) {
     const rect   = this.getBoundingClientRect();
     const height = parseFloat(this.panel.style.height) || this.panel.offsetHeight || 0;
 
-    const clipsBelow = rect.bottom + PANEL_MARGIN + height > window.innerHeight - VIEWPORT_MARGIN;
+    const viewportHeight = this.ownerDocument.defaultView?.innerHeight ?? this.ownerDocument.documentElement.clientHeight;
+    const clipsBelow = rect.bottom + PANEL_MARGIN + height > viewportHeight - VIEWPORT_MARGIN;
     const fitsAbove  = rect.top - PANEL_MARGIN - height > 0;
 
     this.panelSide = clipsBelow && fitsAbove ? 'top' : 'bottom';
@@ -484,12 +480,16 @@ export class DropletSelect extends FormControl(DropletElement) {
   }
 
   watchViewport (): void {
-    window.addEventListener('scroll', this.reposition, true);
-    window.addEventListener('resize', this.reposition);
+    const view = this.ownerDocument.defaultView;
+    if (!view) return;
+
+    this.viewport = view;
+    view.addEventListener('scroll', this.reposition, true);
+    view.addEventListener('resize', this.reposition);
 
     // A clipped-away trigger has nothing to fold into, so the panel goes at once
-    this.visibilityObserver = new IntersectionObserver((entries) => {
-      if (this.isOpen && entries.some((entry) => !entry.isIntersecting)) {
+    this.visibilityObserver = new IntersectionObserver((entries, observer) => {
+      if (observer === this.visibilityObserver && this.isOpen && entries.some((entry) => !entry.isIntersecting)) {
         this.close();
 
         this.openT              = 0;
@@ -501,11 +501,17 @@ export class DropletSelect extends FormControl(DropletElement) {
   }
 
   unwatchViewport (): void {
-    window.removeEventListener('scroll', this.reposition, true);
-    window.removeEventListener('resize', this.reposition);
+    this.viewport?.removeEventListener('scroll', this.reposition, true);
+    this.viewport?.removeEventListener('resize', this.reposition);
+    this.viewport = null;
 
     this.visibilityObserver?.disconnect();
     this.visibilityObserver = null;
+  }
+
+  unlisten (): void {
+    this.listenDoc?.removeEventListener('pointerdown', this, true);
+    this.listenDoc = null;
   }
 
   toggle (): void {
@@ -544,7 +550,8 @@ export class DropletSelect extends FormControl(DropletElement) {
       this.panelBody.pulseAt(0, edge, 0.8);
     }
 
-    document.addEventListener('pointerdown', this, true);
+    this.listenDoc = this.ownerDocument;
+    this.listenDoc.addEventListener('pointerdown', this, true);
     triggerHaptic();
     this.requestFrame();
   }
@@ -561,7 +568,7 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.trigger.setAttribute('aria-expanded', 'false');
     this.trigger.removeAttribute('aria-activedescendant');
 
-    document.removeEventListener('pointerdown', this, true);
+    this.unlisten();
     this.unwatchViewport();
 
     // A close from scrolling away must not drag the trigger back into view
@@ -1022,6 +1029,10 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.trigger.disabled = this.isDisabled;
 
     if (this.isDisabled) {
+      if (this.body?.state.pointerActive) {
+        this.releaseBody(false);
+      }
+
       this.focused = false;
       this.close();
     }

@@ -31,7 +31,7 @@ export const COMPONENTS = [
       {
         "name": "accent",
         "type": "palette name | CSS color",
-        "description": "Overrides --droplet-color-background-accent for the subtree. A palette name (e.g. \"mint\") maps through the active token set; any valid CSS color is used directly, including alpha-bearing colors. Invalid colors fall back to the theme accent."
+        "description": "Overrides --droplet-color-background-accent for the subtree. A palette name (e.g. \"mint\") maps through the active token set; any valid CSS color is used directly, including alpha-bearing colors. Invalid colors fall back to the theme accent. An accent that reads a token or currentColor, such as var(--brand), follows that value when an ancestor changes it inline, through a class, or through a slot change. A stylesheet edit, :hover, or a media query on an ancestor is not seen."
       }
     ],
     "properties": [
@@ -93,67 +93,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "variant",
@@ -164,12 +164,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "size",
@@ -266,7 +266,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "slots": [
@@ -334,7 +334,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -372,67 +372,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "label",
@@ -454,12 +454,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "size",
@@ -499,7 +499,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "slots": [
@@ -557,7 +557,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -601,61 +601,61 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
@@ -707,12 +707,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "label",
@@ -734,7 +734,7 @@ export const COMPONENTS = [
       {
         "name": "value",
         "type": "string",
-        "description": "Gets/sets the submitted form value; defaults to \"on\"."
+        "description": "Gets or sets the submitted form value. Default: \"on\"."
       }
     ],
     "methods": [
@@ -744,7 +744,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion. A no-op here: the box never steps its body."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion. It does nothing here: the box never steps its body."
       }
     ],
     "events": [
@@ -823,7 +823,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       },
       {
         "name": "--droplet-label",
@@ -866,67 +866,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -1057,7 +1057,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "parts": [
@@ -1113,7 +1113,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -1306,12 +1306,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "disabled",
@@ -1442,61 +1442,61 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
@@ -1542,12 +1542,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "label",
@@ -1564,7 +1564,7 @@ export const COMPONENTS = [
       {
         "name": "value",
         "type": "string",
-        "description": "Gets/sets the submitted form value; defaults to \"on\"."
+        "description": "Gets or sets the submitted form value. Default: \"on\"."
       }
     ],
     "methods": [
@@ -1574,7 +1574,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion. A no-op here: the dot never steps its body."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion. It does nothing here: the dot never steps its body."
       }
     ],
     "events": [
@@ -1648,7 +1648,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       },
       {
         "name": "--droplet-label",
@@ -1790,61 +1790,61 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
@@ -1923,12 +1923,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "name",
@@ -1944,7 +1944,7 @@ export const COMPONENTS = [
       },
       {
         "name": "change",
-        "description": "Fired when an adjustment is committed: on pointer release/cancel after a drag, or after each keyboard step. Composed and bubbling.",
+        "description": "Fired when an adjustment is committed: on pointer release after a drag, or after each keyboard step. A canceled drag restores the values the drag started from and fires input, never change. Composed and bubbling.",
         "detail": "null"
       }
     ],
@@ -1962,7 +1962,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion. The thumbs carry it: an angle sends one round each, a point picks the nearer thumb."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion. The thumbs carry it: an angle sends one around each, and a point picks the nearer thumb."
       }
     ],
     "slots": [],
@@ -2018,7 +2018,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2128,67 +2128,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2237,13 +2237,13 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
       {
         "name": "change",
-        "detail": "-",
+        "detail": "{ value }",
         "description": "Fires when the selected segment changes (composed, bubbles)."
       }
     ],
@@ -2304,7 +2304,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2340,67 +2340,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -2433,19 +2433,19 @@ export const COMPONENTS = [
       },
       {
         "name": "variant",
-        "description": "Accent hue used for the focus ring, focused border, active-row highlight and selected tick: rose, azure, mint, amber, or graphite. Unset, the accent follows the theme's --droplet-color-background-accent.",
+        "description": "Accent hue used for the focus ring, focused border, active-row highlight and selected tick: white, rose, amber, azure, mint, platinum, or graphite. Unset, the accent follows the theme's --droplet-color-background-accent.",
         "type": "string",
         "default": "theme accent"
       },
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "open",
@@ -2480,7 +2480,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "slots": [
@@ -2580,7 +2580,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2634,61 +2634,61 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
@@ -2751,12 +2751,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "name",
@@ -2778,7 +2778,7 @@ export const COMPONENTS = [
       },
       {
         "name": "change",
-        "description": "Fired when a value is committed: on pointer release/cancel after a drag, or after each keyboard step. Composed and bubbling.",
+        "description": "Fired when a value is committed: on pointer release after a drag, or after each keyboard step. A canceled drag restores the value the drag started from and fires input, never change. Composed and bubbling.",
         "detail": "null"
       }
     ],
@@ -2801,7 +2801,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion. The thumb carries the wave."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion. The thumb carries the wave."
       }
     ],
     "slots": [],
@@ -2852,7 +2852,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -2908,67 +2908,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "checked",
@@ -3008,12 +3008,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "label",
@@ -3030,7 +3030,7 @@ export const COMPONENTS = [
       {
         "name": "value",
         "type": "string",
-        "description": "Gets/sets the submitted form value; defaults to \"on\"."
+        "description": "Gets or sets the submitted form value. Default: \"on\"."
       }
     ],
     "methods": [
@@ -3040,7 +3040,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
@@ -3123,7 +3123,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       },
       {
         "name": "--droplet-label",
@@ -3166,67 +3166,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -3336,7 +3336,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "parts": [
@@ -3407,7 +3407,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -3448,67 +3448,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "tone",
@@ -3540,7 +3540,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
@@ -3635,67 +3635,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "variant",
@@ -3706,12 +3706,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "size",
@@ -3750,7 +3750,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [],
@@ -3787,7 +3787,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [],
@@ -3807,67 +3807,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "value",
@@ -3900,12 +3900,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "label",
@@ -3928,7 +3928,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [],
@@ -3966,67 +3966,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "shape",
@@ -4039,7 +4039,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [],
@@ -4072,61 +4072,61 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
@@ -4149,12 +4149,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "size",
@@ -4173,7 +4173,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion. A no-op with type=\"dots\", which renders as SVG."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion. It does nothing with type=\"dots\", which renders as SVG."
       }
     ],
     "events": [],
@@ -4329,67 +4329,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "squish",
@@ -4411,7 +4411,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
@@ -4489,67 +4489,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "selectable",
@@ -4575,12 +4575,12 @@ export const COMPONENTS = [
       {
         "name": "color",
         "type": "string (any CSS color)",
-        "description": "Fills the control with any CSS color the browser understands (#beef69, oklch(), named colors), beating intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. Anything that is not a color is ignored with one console warning."
+        "description": "Fills the control with any CSS color the browser understands, such as #beef69, oklch(), or a named color. It overrides intent and variant. The label or mark on it turns white or near-black, whichever has the stronger contrast. A value that is not a color is ignored with one console warning."
       },
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "size",
@@ -4614,7 +4614,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
@@ -4871,67 +4871,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       },
       {
         "name": "key",
@@ -4959,7 +4959,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
@@ -4997,7 +4997,7 @@ export const COMPONENTS = [
       {
         "name": "--droplet-ring-alpha",
         "default": "0.5",
-        "description": "Opacity of the canvas focus ring, 0–1 or a percentage; inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, the same legacy-first read every token uses."
+        "description": "Opacity of the canvas focus ring, 0–1 or a percentage. It is inherited, so one value on :root or a container covers every control inside it. A --jelly-ring-alpha set higher up still wins over a scoped --droplet-ring-alpha, by the legacy-first read every token uses."
       }
     ],
     "keyboard": [
@@ -5080,7 +5080,7 @@ export const COMPONENTS = [
       {
         "name": "intent",
         "type": "\"accent\" | \"neutral\" | \"info\" | \"success\" | \"warning\" | \"danger\" | \"highlight\"",
-        "description": "The color role, mapped onto the theme hues (danger is rose, success mint, warning amber, info azure; highlight is a clear highlighter yellow). It beats variant and never implies an ARIA role."
+        "description": "The color role, mapped onto the theme hues: danger is rose, success is mint, warning is amber, info is azure, and highlight is a clear highlighter yellow. It overrides variant. It never implies an ARIA role."
       },
       {
         "name": "color",
@@ -5091,67 +5091,67 @@ export const COMPONENTS = [
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
         "default": "gel, or the nearest data-droplet-feel scope",
-        "description": "Physics preset driving the soft body; gel is jello (it rings a couple of times after a press), and solid is a gummy bear: a firm press dents a little and comes straight back. Inherits from the closest ancestor carrying data-droplet-feel; the element attribute wins. Unknown names fall back to gel with one console warning per name. Register your own with registerPreset('feel', name, record)."
+        "description": "The feel preset that drives the soft body. Gel is jello: it rings about twice after a press. Solid is a gummy bear: a firm press dents it a little, and it comes straight back. Inherits from the closest ancestor that carries data-droplet-feel, and the element attribute wins. An unknown name falls back to gel with one console warning per name. Register a new feel with registerPreset('feel', name, record)."
       },
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps physics cost: low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor carrying data-droplet-quality; the element attribute wins."
+        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
       },
       {
         "name": "material",
         "type": "string (a registered material preset; \"matte\" and \"gloss\" are built in)",
         "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Experimental. How the surface takes light: matte (the default) paints its fill unchanged until the page sets lights, then shades softly toward them; gloss adds a wet sheen and a rim on the lit edge and lights itself from above when the page sets none. Lights come from setLights() in droplet-ui/experimental or a data-droplet-light direction. Unknown names paint as matte with one console warning per name."
+        "description": "Experimental. Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. Lights come from setLights() in droplet-ui/experimental or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name."
       },
       {
         "name": "gloss",
         "type": "number (0–1)",
         "default": "the material's sharpness (0.6 for gloss)",
-        "description": "Experimental. Sheen sharpness for a lit material: low is a broad wet glow, high a tighter highlight."
+        "description": "Experimental. Sheen sharpness for a lit material. A low value is a broad wet glow, and a high value is a tighter highlight."
       },
       {
         "name": "softness",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How far the surface gives under a press or a passing rim wave: 0 is almost rigid (a press lands near 4% of gel's), 0.5 is gel, and 1 gives twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far the surface moves under a press or a passing rim wave. 0 is almost rigid: a press lands near 4% of gel’s. 0.5 is gel, and 1 moves twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "bounce",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How long it keeps wobbling before it settles, and how many times a rim wave rebounds: 0 is dead (it eases back with no overshoot), 0.5 is gel (a couple of rings after a press), and 1 rings several times (a damping ratio near 0.23). A held press keeps its depth at any bounce; the ring is the overshoot on the way in and out. Damping is re-solved whenever stiffness moves. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How long the surface wobbles before it settles, and how many times a rim wave rebounds. At 0 it eases back with no overshoot. 0.5 is gel, which rings about twice after a press. 1 rings several times, at a damping ratio near 0.23. A held press keeps its depth at any bounce. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "viscosity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How thick and slow it moves: mostly a tempo, so a thick body returns, spins, and drifts slower and its rim wave travels slower and dies sooner, while a held press keeps its depth and a ripple() its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How thick and slow the motion is. It is mostly a tempo: a thick body returns, spins, and drifts slower, and its rim wave travels slower and stops sooner. A held press keeps its depth, and a ripple() keeps its height. 0 is thin and quick, 0.5 is gel, and 1 is thick and slow. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "spread",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How wide a press reaches, how wide a rim wave’s fronts run, and how far they carry: 0 is a narrow press whose wave dies within a lap, 0.5 is gel, and 1 carries widest. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How wide a press reaches, how wide the fronts of a rim wave are, and how far they travel. At 0 a press is narrow and its wave stops within one lap. 0.5 is gel, and 1 travels the farthest. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "depth",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. How much substance sits between the surface and the page, so how far a press pushes it back: the pressed side recedes and the body tips toward the pointer (a keyboard press sinks the middle), and a gloss sheen slides toward the side that lifts. 0 barely goes in, 0.5 is gel, and 1 goes twice as far. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. How far a press pushes the substance toward the back of the page. The pressed side recedes, and the body tips toward the pointer. A keyboard press sinks the middle. A gloss sheen slides toward the side that lifts. 0 barely moves it, 0.5 is gel, and 1 moves it twice as far. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (the feel preset's setting, else neutral)",
-        "description": "Feel knob. Master gain on every push the surface takes, rim waves and the resting ripple included: at 0 every push is barely perceptible (a press lands near 4% of gel's) and the resting ripple and flares stop, 0.5 is gel, and 1 is about twice. Below 0.5 it also fades a sliding thumb’s lean and the overshoot of a switch, slider, or range thumb’s travel and a checkbox or radio’s pop, while the travel itself completes; popovers, menus, tooltips, dialogs, and drawers take an intensity attribute of their own for their opening overshoot. Scales one family of physics fields relative to the component and feel preset overlay, so a value means the same thing on every control; setting it replaces whatever the feel preset's bundle chose for that dial."
+        "description": "Feel knob. The strength of every push the surface takes, rim waves and the resting ripple included. At 0 every push is barely perceptible (a press lands near 4% of gel’s), and the resting ripple and flares stop. 0.5 is gel, and 1 is about twice as strong. Below 0.5 it also fades the lean of a sliding thumb, the overshoot of a switch, slider, or range thumb, and the pop of a checkbox or radio. The travel itself always completes. Popovers, menus, tooltips, dialogs, and drawers take a separate intensity attribute for their opening overshoot. A value means the same on every control. It replaces the value the feel preset chose for this knob."
       },
       {
         "name": "idle",
         "type": "\"none\"",
         "default": "unset (the feel decides; liquid, plasma, and gas ripple at rest)",
-        "description": "Resting motion. \"none\" stills the feel’s resting ripple on this control; unset leaves the feel in charge. Plasma’s ripple throws off an occasional flare, a bulge that launches a small rim wave, and gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab, and at most 12 controls on a page ripple at once."
+        "description": "Resting motion. \"none\" stops the feel’s resting ripple on this control. When unset, the feel decides. Plasma’s ripple sends an occasional flare: a bulge that launches a small rim wave. Gas’s billow drifts and turns instead of spinning. The ripple also stops under reduced motion, at quality=\"low\", at intensity 0, off screen, and in a hidden tab. At most 12 controls on a page ripple at once."
       }
     ],
     "properties": [
@@ -5187,7 +5187,7 @@ export const COMPONENTS = [
       },
       {
         "signature": "ripple(at?, strength?)",
-        "description": "Sends a wave both ways round the rim from at: an angle in radians from the center (0 at the right, clockwise; the top by default) or a viewport point such as a PointerEvent. The fronts meet opposite and rebound home, carried by the feel’s bounce, viscosity, and spread. A press or keyboard activation on a liquid, plasma, or gas control launches one by itself. Without a strength, a feel that launches none of its own (gel, solid, goo) stays still; pass one, as in ripple(undefined, 1), to ripple it anyway. A strength that isn’t a positive number does nothing. No-op under reduced motion."
+        "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
     "events": [
@@ -5550,8 +5550,8 @@ export const COMPONENTS = [
     "events": [
       {
         "name": "change",
-        "detail": "-",
-        "description": "Fires when the active tab changes (not on initial mount)."
+        "detail": "{ value }",
+        "description": "Fires when the active tab changes (not on initial mount). It also fires when code sets value."
       }
     ],
     "slots": [
@@ -5593,7 +5593,7 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (as 0.5)",
-        "description": "How far the opening animation overshoots before it settles: 0.5 and above as designed, fading below to almost none at 0 while the opening itself still plays. Reduced motion skips the animation entirely."
+        "description": "How far the opening animation overshoots before it settles. At 0.5 and above it is as designed. Below 0.5 it fades, to almost none at 0. The opening itself always plays. Reduced motion skips the animation."
       },
       {
         "name": "open",
@@ -5603,7 +5603,7 @@ export const COMPONENTS = [
       {
         "name": "label",
         "type": "string",
-        "description": "Accessible name (falls back to the first h1–h3)."
+        "description": "Accessible name. When unset, the dialog uses the first h1–h3 or the first element with data-dialog-title, and follows that heading while it is open."
       }
     ],
     "properties": [
@@ -5694,7 +5694,7 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (as 0.5)",
-        "description": "How far the opening animation overshoots before it settles: 0.5 and above as designed, fading below to almost none at 0 while the opening itself still plays. Reduced motion skips the animation entirely."
+        "description": "How far the opening animation overshoots before it settles. At 0.5 and above it is as designed. Below 0.5 it fades, to almost none at 0. The opening itself always plays. Reduced motion skips the animation."
       },
       {
         "name": "open",
@@ -5710,7 +5710,7 @@ export const COMPONENTS = [
       {
         "name": "label",
         "type": "string",
-        "description": "Accessible name (falls back to the first h1–h3)."
+        "description": "Accessible name. When unset, the drawer uses the first h1–h3 or the first element with data-drawer-title, and follows that heading while it is open."
       }
     ],
     "properties": [
@@ -5785,14 +5785,14 @@ export const COMPONENTS = [
   {
     "tag": "droplet-menu",
     "group": "Overlays",
-    "summary": "A dropdown action menu with roving focus, typeahead keyboard support and declarative light-DOM items.",
+    "summary": "A dropdown action menu with roving focus and declarative light-DOM items.",
     "description": "Items are <droplet-menu-item> children, re-read on every open so dynamic additions always appear. Focus roves between rows (arrows wrap and skip disabled items); Escape or Tab closes and returns focus to the trigger.",
     "attributes": [
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (as 0.5)",
-        "description": "How far the opening animation overshoots before it settles: 0.5 and above as designed, fading below to almost none at 0 while the opening itself still plays. Reduced motion skips the animation entirely."
+        "description": "How far the opening animation overshoots before it settles. At 0.5 and above it is as designed. Below 0.5 it fades, to almost none at 0. The opening itself always plays. Reduced motion skips the animation."
       },
       {
         "name": "placement",
@@ -5817,7 +5817,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "open()",
-        "description": "Opens the menu and focuses the first enabled item."
+        "description": "Opens the menu and focuses the first enabled item. Does nothing while the element is not connected."
       },
       {
         "signature": "close()",
@@ -5977,13 +5977,13 @@ export const COMPONENTS = [
     "tag": "droplet-popover",
     "group": "Overlays",
     "summary": "A click-triggered floating panel: non-modal, anchored to its trigger, dismissed by Escape or clicking outside.",
-    "description": "Focus moves into the panel on open and returns to the trigger on close. The trigger is resolved live from its slot, so swapping it never leaves a stale reference.",
+    "description": "On open, focus moves to the first focusable control in the content, or to the panel. On close, focus returns to the trigger, except when the trigger scrolled out of view. The trigger is resolved live from its slot, so swapping it never leaves a stale reference.",
     "attributes": [
       {
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (as 0.5)",
-        "description": "How far the opening animation overshoots before it settles: 0.5 and above as designed, fading below to almost none at 0 while the opening itself still plays. Reduced motion skips the animation entirely."
+        "description": "How far the opening animation overshoots before it settles. At 0.5 and above it is as designed. Below 0.5 it fades, to almost none at 0. The opening itself always plays. Reduced motion skips the animation."
       },
       {
         "name": "placement",
@@ -6013,7 +6013,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "open()",
-        "description": "Opens the panel."
+        "description": "Opens the panel. Does nothing while the element is not connected."
       },
       {
         "signature": "close()",
@@ -6086,7 +6086,7 @@ export const COMPONENTS = [
         "name": "intensity",
         "type": "number (0–1)",
         "default": "unset (as 0.5)",
-        "description": "How far the opening animation overshoots before it settles: 0.5 and above as designed, fading below to almost none at 0 while the opening itself still plays. Reduced motion skips the animation entirely."
+        "description": "How far the opening animation overshoots before it settles. At 0.5 and above it is as designed. Below 0.5 it fades, to almost none at 0. The opening itself always plays. Reduced motion skips the animation."
       },
       {
         "name": "text",
@@ -6110,7 +6110,7 @@ export const COMPONENTS = [
     "methods": [
       {
         "signature": "show()",
-        "description": "Shows the bubble (positions + tracks the trigger)."
+        "description": "Shows the bubble (positions + tracks the trigger). Does nothing while the element is not connected."
       },
       {
         "signature": "hide()",

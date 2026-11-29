@@ -68,4 +68,4 @@ To add a new icon, drop its 24×24 SVG from [microsoft/fluentui-system-icons](ht
 
 ## Publishing
 
-There is no Pages workflow yet; it returns once the Droplet site identity is ready. `npm run build:site` runs the full `npm run build`, regenerates the docs data, and assembles a clean `_site/` carrying only the single-file bundle.
+There is no Pages workflow yet; it returns once the Droplet site identity is ready. `npm run build:site` runs the full `npm run build`, regenerates the docs data, and assembles a clean `_site/` carrying the single-file bundle, its `jelly.js` stub, and `package.js`, and not the module tree.

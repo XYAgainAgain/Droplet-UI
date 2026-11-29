@@ -74,6 +74,10 @@ export interface DropletBodyOptions {
 
 // s, just over 1/60 so a 60 fps frame is one step; stiff neighbor coupling can't take a longer one
 const MAX_STEP = 1 / 58;
+// Hz the feels were tuned at: droplet-* bodies step no coarser, so a slower display converges on the same motion
+const VOLUME_RATE = 240;
+// s of body time one update() advances at most: 24 substeps
+const MAX_BODY_DT = 0.1;
 
 // px between rim-wave samples
 const WAVE_SPACING = 6;
@@ -382,9 +386,23 @@ export class DropletBody {
   sizeAwareReach = true;
   // False: a hard maxBulge and maxDent clamp, which flattens every sample that reaches it
   softLimits = true;
+  // false on jelly-* tags, which keep Jelly UI's 1/58 s step and per-call volume correction
+  tunedRate = true;
+  influenceLocal = 0;
+  influenceHalo = 0;
+  influenceLocalWidth = 0;
+  influenceHaloWidth = 0;
+  influenceBoost = 1;
+  heldD = 0;
+  heldZ = 0;
+  scratchRing: { x: Float64Array; y: Float64Array; z: Float64Array; d: Float64Array; dz: Float64Array; a: Float64Array; az: Float64Array } | null = null;
   // update() no-ops, so a repaint shows the last stepped shape
   frozen = false;
   stepCount = 0;
+  // update() calls with dt > 0; a held release waits for the first one after its press
+  private timedSteps = 0;
+  private pressStep = -1;
+  private releaseDue = false;
 
   // Rim-wave ring in outward px and px/s, null until the first wave()
   waveD: Float64Array | null = null;
@@ -942,15 +960,15 @@ export class DropletBody {
   }
 
   insidePointInfluence (index: number): { local: number; halo: number } {
-    const point = this.membrane[index]!;
+    this.influencePrep();
+    this.influenceAt(index);
 
-    const dx                = point.x - this.state.pointerLocalX;
-    const dy                = point.y - this.state.pointerLocalY;
-    const distanceFromClick = Math.hypot(dx, dy);
+    return { local: this.influenceLocal, halo: this.influenceHalo };
+  }
 
+  // The pointer's widths and edge boost, which influenceAt() reads for every sample of one pass
+  influencePrep (): void {
     const reach = this.reach;
-    const local = gaussian(distanceFromClick, this.config.insidePointInfluenceWidth * reach);
-    const halo  = gaussian(distanceFromClick, this.config.insidePointHaloWidth * reach);
 
     const pointerRadius = clamp(
       Math.hypot(
@@ -961,29 +979,53 @@ export class DropletBody {
       1,
     );
 
-    const edgeBoost = 1 + smoothstep(0.12, 0.82, pointerRadius) * this.config.insidePointEdgeBoost;
+    this.influenceLocalWidth = this.config.insidePointInfluenceWidth * reach;
+    this.influenceHaloWidth  = this.config.insidePointHaloWidth * reach;
+    this.influenceBoost      = 1 + smoothstep(0.12, 0.82, pointerRadius) * this.config.insidePointEdgeBoost;
+  }
 
-    return {
-      local: local * edgeBoost,
-      halo:  Math.max(halo - local * 0.34, 0),
-    };
+  // Writes influenceLocal and influenceHalo, so the per-substep loops allocate nothing; call influencePrep() first
+  influenceAt (index: number): void {
+    const point = this.membrane[index]!;
+
+    const dx                = point.x - this.state.pointerLocalX;
+    const dy                = point.y - this.state.pointerLocalY;
+    const distanceFromClick = Math.hypot(dx, dy);
+
+    const local = gaussian(distanceFromClick, this.influenceLocalWidth);
+    const halo  = gaussian(distanceFromClick, this.influenceHaloWidth);
+
+    this.influenceLocal = local * this.influenceBoost;
+    this.influenceHalo  = Math.max(halo - local * 0.34, 0);
   }
 
   heldMembraneOffsets (index: number): { d: number; z: number } {
-    const insidePoint = this.insidePointInfluence(index);
-    const heldScale   = Math.sqrt(this.reach);
+    this.influencePrep();
+    this.heldAt(index);
 
-    return {
-      d: this.state.insideCurveHold *
-         (this.config.insideHeldBulgeAmount * heldScale * insidePoint.local -
-          this.config.insideHeldHaloAmount * heldScale * insidePoint.halo),
-      z: -this.state.insideCurveHold *
-         this.config.insideHeldDepthAmount *
-         insidePoint.local,
-    };
+    return { d: this.heldD, z: this.heldZ };
   }
 
-  smoothArrayValue (values: number[], index: number): number {
+  // Call influencePrep() first
+  heldAt (index: number): void {
+    if (this.state.insideCurveHold === 0) {
+      this.heldD = 0;
+      this.heldZ = 0;
+      return;
+    }
+
+    this.influenceAt(index);
+    const heldScale = Math.sqrt(this.reach);
+
+    this.heldD = this.state.insideCurveHold *
+      (this.config.insideHeldBulgeAmount * heldScale * this.influenceLocal -
+       this.config.insideHeldHaloAmount * heldScale * this.influenceHalo);
+    this.heldZ = -this.state.insideCurveHold *
+      this.config.insideHeldDepthAmount *
+      this.influenceLocal;
+  }
+
+  smoothArrayValue (values: ArrayLike<number>, index: number): number {
     const length = values.length;
 
     return (
@@ -997,16 +1039,39 @@ export class DropletBody {
 
   // `offset` px out along each normal, so a focus ring follows the jiggle
   getSurfacePoints (offset = 0): SurfacePoint[] {
+    const { x, y, z } = this.surfaceInto(offset);
     const points: SurfacePoint[] = [];
+
+    for (let i = 0; i < x.length; i++) points.push({ x: x[i]!, y: y[i]!, z: z[i]! });
+
+    return points;
+  }
+
+  // Scratch arrays, reused per body and resized with the ring
+  scratch (length: number): { x: Float64Array; y: Float64Array; z: Float64Array; d: Float64Array; dz: Float64Array; a: Float64Array; az: Float64Array } {
+    if (this.scratchRing?.x.length !== length) {
+      const make = (): Float64Array => new Float64Array(length);
+
+      this.scratchRing = { x: make(), y: make(), z: make(), d: make(), dz: make(), a: make(), az: make() };
+    }
+
+    return this.scratchRing;
+  }
+
+  // The surface getSurfacePoints() builds, written into scratch arrays that the next call overwrites
+  surfaceInto (offset: number): { x: Float64Array; y: Float64Array; z: Float64Array } {
     const length = this.membrane.length;
-    const totalD: number[] = new Array(length);
-    const totalZ: number[] = new Array(length);
+    const ring   = this.scratch(length);
+    const totalD = ring.d;
+    const totalZ = ring.dz;
+
+    this.influencePrep();
 
     for (let i = 0; i < length; i++) {
-      const held = this.heldMembraneOffsets(i);
+      this.heldAt(i);
 
-      totalD[i] = this.smoothedMembraneValue(i, 'd') + held.d;
-      totalZ[i] = this.smoothedMembraneValue(i, 'z') + held.z;
+      totalD[i] = this.smoothedMembraneValue(i, 'd') + this.heldD;
+      totalZ[i] = this.smoothedMembraneValue(i, 'z') + this.heldZ;
     }
 
     const half  = Math.max(this.width, this.height) / 2 || 1;
@@ -1045,10 +1110,12 @@ export class DropletBody {
 
       const planeDepth = -(xNorm * this.state.tiltY + yNorm * this.state.tiltX) * tip + sink;
 
-      points.push({ x, y, z: planeDepth + smoothedZ });
+      ring.x[i] = x;
+      ring.y[i] = y;
+      ring.z[i] = planeDepth + smoothedZ;
     }
 
-    return points;
+    return ring;
   }
 
   projectPoint (point: SurfacePoint): SurfacePoint {
@@ -1090,6 +1157,8 @@ export class DropletBody {
 
     this.state.pointerIndex  = index;
     this.state.pointerActive = true;
+    this.pressStep           = this.timedSteps;
+    this.releaseDue          = false;
 
     const { insideWeight } = this.updatePressTargets(localX, localY, influence);
     const force            = strength * 1.15 * influence;
@@ -1145,17 +1214,32 @@ export class DropletBody {
     );
   }
 
-  release (): void {
-    this.state.pointerActive         = false;
+  release (hold = true): void {
+    // A cancel with nothing pressed clears the targets without the release kick
+    const idle = !hold && this.tunedRate && !this.releaseDue && !this.state.pointerActive;
+
+    // A tap whose up lands before the first step keeps the held dent for that step, so its press paints
+    const held = hold && (this.releaseDue || (this.tunedRate && !this.frozen && this.state.pointerActive && this.pressStep === this.timedSteps));
+
+    this.state.pointerActive       = false;
+    this.state.pointerInsideWeight = 0;
+    this.releaseDue                = held;
+
+    if (!held) {
+      this.releaseTargets(!idle);
+    }
+  }
+
+  private releaseTargets (kick = true): void {
+    this.releaseDue                  = false;
     this.state.targetClickDepth      = 0;
     this.state.targetInsidePress     = 0;
     this.state.targetPress           = 0;
     this.state.targetInsideCurveHold = 0;
     this.state.targetTiltX           = 0;
     this.state.targetTiltY           = 0;
-    this.state.pointerInsideWeight   = 0;
 
-    this.state.pressV -= 0.55;
+    if (kick) this.state.pressV -= 0.55;
   }
 
   updateGlobal (dt: number): void {
@@ -1202,12 +1286,20 @@ export class DropletBody {
     const length   = this.membrane.length;
     const c        = this.config;
 
-    const points    = this.getSurfacePoints();
-    const area      = polygonArea(points);
+    const surface   = this.surfaceInto(0);
+    let twice       = 0;
+
+    for (let i = 0; i < length; i++) {
+      const j = wrap(i + 1, length);
+
+      twice += surface.x[i]! * surface.y[j]! - surface.x[j]! * surface.y[i]!;
+    }
+
+    const area      = Math.abs(twice) * 0.5;
     const areaError = this.baseArea > 0 ? clamp((this.baseArea - area) / this.baseArea, -0.08, 0.08) : 0;
 
-    const membraneAccel: number[] = new Array(length);
-    const depthAccel: number[]    = new Array(length);
+    const membraneAccel = this.scratch(length).a;
+    const depthAccel    = this.scratch(length).az;
 
     for (let i = 0; i < length; i++) {
       const p    = this.membrane[i]!;
@@ -1230,11 +1322,13 @@ export class DropletBody {
     }
 
     if (this.state.pointerActive && this.state.pointerInsideWeight > 0.02) {
-      for (let i = 0; i < length; i++) {
-        const influence = this.insidePointInfluence(i);
+      this.influencePrep();
 
-        membraneAccel[i]! += c.insideLocalHoldBulgeForce * influence.local * this.state.pointerInsideWeight;
-        membraneAccel[i]! -= c.insideLocalHoldBulgeForce * 0.18 * influence.halo * this.state.pointerInsideWeight;
+      for (let i = 0; i < length; i++) {
+        this.influenceAt(i);
+
+        membraneAccel[i]! += c.insideLocalHoldBulgeForce * this.influenceLocal * this.state.pointerInsideWeight;
+        membraneAccel[i]! -= c.insideLocalHoldBulgeForce * 0.18 * this.influenceHalo * this.state.pointerInsideWeight;
       }
     }
 
@@ -1257,21 +1351,27 @@ export class DropletBody {
       average += p.d;
     }
     average /= length;
+
+    // Per 1/240 s of body time, the rate the feels were tuned at; Jelly UI takes it once per call
+    const bleed = this.tunedRate ? 1 - (1 - clamp(c.volumeCorrection, 0, 1)) ** (dt * VOLUME_RATE) : c.volumeCorrection;
+
     for (const p of this.membrane) {
-      p.d -= average * c.volumeCorrection;
+      p.d -= average * bleed;
     }
   }
 
   update (dt: number): void {
-    if (this.frozen) {
+    if (this.frozen || !(dt >= 0) || !Number.isFinite(dt)) {
       return;
     }
 
-    dt *= this.timeScale;
+    // A long frame or a tab wake advances at most MAX_BODY_DT, so a droplet-* body's substeps stay bounded
+    dt = this.tunedRate ? Math.min(dt * this.timeScale, MAX_BODY_DT) : dt * this.timeScale;
 
     this.stepCount += 1;
+    if (dt > 0) this.timedSteps += 1;
 
-    const steps = Math.max(1, Math.ceil(dt / MAX_STEP));
+    const steps = Math.max(1, Math.ceil(dt / (this.tunedRate ? 1 / VOLUME_RATE : MAX_STEP) - 1e-9));
     const h     = dt / steps;
 
     for (let i = 0; i < steps; i++) {
@@ -1284,6 +1384,10 @@ export class DropletBody {
     }
 
     this.recoverIfUnstable();
+
+    if (dt > 0 && this.releaseDue) {
+      this.releaseTargets();
+    }
   }
 
   // Backstop: any non-finite value resets all motion

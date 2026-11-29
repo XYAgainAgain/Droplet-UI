@@ -16,7 +16,6 @@ defineInput({ strict: false });
 defineTextarea({ strict: false });
 defineCompat();
 
-// A foreign form-associated element that claims to be a submit button
 class SubmitProbe extends HTMLElement {
   static formAssociated = true;
 
@@ -334,7 +333,7 @@ test('aria-invalid tokens are case-insensitive: false, empty, and absent paint v
 });
 
 // Hide ARIA element reflection so the text fallback path runs in every engine
-function withoutLabelReflection (run: () => void): void {
+async function withoutLabelReflection (run: () => void | Promise<void>): Promise<void> {
   let owner: object | null = HTMLInputElement.prototype;
 
   while (owner && !Object.hasOwn(owner, 'ariaLabelledByElements')) {
@@ -348,7 +347,7 @@ function withoutLabelReflection (run: () => void): void {
   }
 
   try {
-    run();
+    await run();
   } finally {
     if (owner && descriptor) {
       Object.defineProperty(owner, 'ariaLabelledByElements', descriptor);
@@ -356,8 +355,8 @@ function withoutLabelReflection (run: () => void): void {
   }
 }
 
-test('without element reflection the label text fallback clears once its label is gone', () => {
-  withoutLabelReflection(() => {
+test('without element reflection the label text fallback clears once its label is gone', async () => {
+  await withoutLabelReflection(() => {
     const host = mount(`
       <label for="ff-fallback">Caption</label><droplet-input id="ff-fallback"></droplet-input>
       <label for="ff-own">Other</label><droplet-input id="ff-own" aria-label="Own"></droplet-input>`);
@@ -378,6 +377,33 @@ test('without element reflection the label text fallback clears once its label i
 
     host.remove();
   });
+});
+
+test('a field moved out of a wrapping label and across roots in one turn drops the name, and the next field takes it', async () => {
+  const run = async (reflect: boolean): Promise<void> => {
+    const host   = mount('<label>Wrap <span><droplet-input></droplet-input></span> <droplet-input></droplet-input></label><div></div>');
+    const [moved, next] = Array.from(host.querySelectorAll('droplet-input')) as DropletInput[];
+    const shadow = host.querySelector('div')!.attachShadow({ mode: 'open' });
+    const name   = (el: DropletInput): string => reflect
+      ? ((control(el) as HTMLInputElement & { ariaLabelledByElements?: Element[] | null }).ariaLabelledByElements ?? []).map((label) => label.textContent!.trim()).join()
+      : control(el).getAttribute('aria-label') ?? '';
+
+    await settle(1);
+    expect([name(moved!), name(next!)]).toEqual(['Wrap', '']);
+
+    host.append(moved!);
+    shadow.append(moved!);
+    await settle(1);
+    expect([name(moved!), name(next!)]).toEqual(['', 'Wrap']);
+
+    host.remove();
+  };
+
+  if ('ariaLabelledByElements' in HTMLInputElement.prototype) {
+    await run(true);
+  }
+
+  await withoutLabelReflection(() => run(false));
 });
 
 test('an IDREF target inserted after connect links when the field takes focus', async () => {

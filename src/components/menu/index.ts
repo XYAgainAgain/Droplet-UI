@@ -71,12 +71,16 @@ export class DropletMenu extends HTMLElementBase {
   built = false;
   isOpen = false;
   openSeq = 0;
+  private exit?: Animation;
   active = 0;
 
   menu!: HTMLElement;
   items: DropletMenuItem[] = [];
 
   untrack: (() => void) | null = null;
+
+  // Mirrors listenDoc in popover/index.ts
+  listenDoc: Document | null = null;
 
   onDocumentPointer = (event: PointerEvent): void => {
     if (this.isOpen && !event.composedPath().includes(this)) {
@@ -135,15 +139,16 @@ export class DropletMenu extends HTMLElementBase {
   }
 
   disconnectedCallback (): void {
-    if (this.isOpen) {
-      this.isOpen = false;
-      this.untrack?.();
-      this.untrack = null;
+    this.isOpen = false;
+    this.openSeq++;
+    this.exit?.cancel();
+    this.exit = undefined;
+    this.reflectTrigger();
+    this.untrack?.();
+    this.untrack = null;
+    this.unlisten();
 
-      document.removeEventListener('pointerdown', this.onDocumentPointer, true);
-
-      this.menu?.removeAttribute('data-open');
-    }
+    this.menu?.removeAttribute('data-open');
   }
 
   adoptedCallback (): void {
@@ -195,12 +200,14 @@ export class DropletMenu extends HTMLElementBase {
 
   // Re-reads items each open so added or removed entries show
   open (): void {
-    if (this.isOpen) {
+    if (this.isOpen || !this.isConnected) {
       return;
     }
 
     this.isOpen = true;
     this.openSeq++;
+    this.exit?.cancel();
+    this.exit = undefined;
     this.reflectTrigger();
     this.items = [...this.querySelectorAll<DropletMenuItem>(anyTag('menuItem'))];
 
@@ -214,7 +221,8 @@ export class DropletMenu extends HTMLElementBase {
     this.place();
     springIn(this.menu, 'top center', motionGain(readKnob(this.getAttribute('intensity'))));
 
-    document.addEventListener('pointerdown', this.onDocumentPointer, true);
+    this.listenDoc = this.ownerDocument;
+    this.listenDoc.addEventListener('pointerdown', this.onDocumentPointer, true);
 
     const rows  = this.rows();
     const first = rows.findIndex((row) => row.getAttribute('aria-disabled') !== 'true');
@@ -250,22 +258,29 @@ export class DropletMenu extends HTMLElementBase {
 
     this.untrack?.();
     this.untrack = null;
-
-    document.removeEventListener('pointerdown', this.onDocumentPointer, true);
+    this.unlisten();
 
     const seq = this.openSeq;
+    const existing = new Set(this.menu.getAnimations?.());
 
     springOut(this.menu, () => {
       if (seq === this.openSeq) {
+        this.exit = undefined;
         this.menu.removeAttribute('data-open');
       }
     });
+    this.exit = this.menu.getAnimations?.().find((animation) => !existing.has(animation));
 
     if (returnFocus) {
       this.trigger?.focus?.();
     }
 
     emit(this, 'close');
+  }
+
+  unlisten (): void {
+    this.listenDoc?.removeEventListener('pointerdown', this.onDocumentPointer, true);
+    this.listenDoc = null;
   }
 
   highlight (row: HTMLElement | null): void {

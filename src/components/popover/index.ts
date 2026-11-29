@@ -51,10 +51,14 @@ export class DropletPopover extends HTMLElementBase {
   built = false;
   isOpen = false;
   openSeq = 0;
+  private exit?: Animation;
 
   panel!: HTMLElement;
 
   untrack: (() => void) | null = null;
+
+  // Where open() listened, since adoption changes ownerDocument before disconnectedCallback runs
+  listenDoc: Document | null = null;
 
   onDocumentPointer = (event: PointerEvent): void => {
     if (this.isOpen && !event.composedPath().includes(this)) {
@@ -122,17 +126,16 @@ export class DropletPopover extends HTMLElementBase {
   }
 
   disconnectedCallback (): void {
-    if (this.isOpen) {
-      this.isOpen = false;
-      this.reflectTrigger();
-      this.untrack?.();
-      this.untrack = null;
+    this.isOpen = false;
+    this.openSeq++;
+    this.exit?.cancel();
+    this.exit = undefined;
+    this.reflectTrigger();
+    this.untrack?.();
+    this.untrack = null;
+    this.unlisten();
 
-      document.removeEventListener('pointerdown', this.onDocumentPointer, true);
-      document.removeEventListener('keydown', this.onDocumentKey);
-
-      this.panel?.removeAttribute('data-open');
-    }
+    this.panel?.removeAttribute('data-open');
   }
 
   adoptedCallback (): void {
@@ -191,12 +194,14 @@ export class DropletPopover extends HTMLElementBase {
   }
 
   open (): void {
-    if (this.isOpen) {
+    if (this.isOpen || !this.isConnected) {
       return;
     }
 
     this.isOpen = true;
     this.openSeq++;
+    this.exit?.cancel();
+    this.exit = undefined;
     this.reflectTrigger();
 
     this.panel.setAttribute('data-open', '');
@@ -204,8 +209,9 @@ export class DropletPopover extends HTMLElementBase {
 
     springIn(this.panel, 'top center', motionGain(readKnob(this.getAttribute('intensity'))));
 
-    document.addEventListener('pointerdown', this.onDocumentPointer, true);
-    document.addEventListener('keydown', this.onDocumentKey);
+    this.listenDoc = this.ownerDocument;
+    this.listenDoc.addEventListener('pointerdown', this.onDocumentPointer, true);
+    this.listenDoc.addEventListener('keydown', this.onDocumentKey);
 
     const candidates = this.querySelectorAll<HTMLElement>(
       '[slot="content"] a, [slot="content"] button, [slot="content"] input, [slot="content"] [tabindex]',
@@ -249,23 +255,30 @@ export class DropletPopover extends HTMLElementBase {
 
     this.untrack?.();
     this.untrack = null;
-
-    document.removeEventListener('pointerdown', this.onDocumentPointer, true);
-    document.removeEventListener('keydown', this.onDocumentKey);
+    this.unlisten();
 
     const seq = this.openSeq;
+    const existing = new Set(this.panel.getAnimations?.());
 
     springOut(this.panel, () => {
       if (seq === this.openSeq) {
+        this.exit = undefined;
         this.panel.removeAttribute('data-open');
       }
     });
+    this.exit = this.panel.getAnimations?.().find((animation) => !existing.has(animation));
 
     if (returnFocus) {
       this.trigger?.focus?.();
     }
 
     emit(this, 'close');
+  }
+
+  unlisten (): void {
+    this.listenDoc?.removeEventListener('pointerdown', this.onDocumentPointer, true);
+    this.listenDoc?.removeEventListener('keydown', this.onDocumentKey);
+    this.listenDoc = null;
   }
 
   override focus (options?: FocusOptions): void {

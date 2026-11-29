@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 
+import { defineCompat } from '../../compat/index.js';
 import { mount, settle } from '../../testing/index.js';
 
 import type { DropletCheckbox } from './index.js';
@@ -39,6 +40,22 @@ test('a user toggle fires change and updates the attribute', async () => {
   el.addEventListener('change', () => { fired += 1; });
 
   const input = el.shadowRoot!.querySelector('input') as HTMLInputElement;
+  const touch = { pointerId: 17, pointerType: 'touch', bubbles: true, composed: true };
+  input.dispatchEvent(new PointerEvent('pointerdown', touch));
+  el.frame(1 / 60);
+  expect(el.scale).toBeLessThan(1);
+  input.dispatchEvent(new PointerEvent('lostpointercapture', touch));
+  expect(el.pressPointer).toBeNull();
+
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+  expect(el.pressKey).toBeNull();
+
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ' }));
+  const velocity = el.scaleVelocity;
+  input.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', repeat: true }));
+  expect(el.scaleVelocity).toBe(velocity);
+  input.dispatchEvent(new KeyboardEvent('keyup', { key: ' ' }));
+
   input.click();
 
   expect(fired).toBe(1);
@@ -70,5 +87,21 @@ test('participates in a form when checked, an empty value included', async () =>
   expect(data.get('agree')).toBe('yes');
   expect(data.get('blank')).toBe('');
 
+  host.remove();
+});
+
+test('matches the resolved legacy motion rule for the held cue', async () => {
+  defineCompat({ strict: false });
+  const host = mount('<jelly-checkbox>Plain</jelly-checkbox><div data-droplet-feel="gel"><jelly-checkbox>Scoped</jelly-checkbox></div>');
+  const [plain, scoped] = [...host.querySelectorAll('jelly-checkbox')] as [DropletCheckbox, DropletCheckbox];
+  await settle(3);
+
+  for (const el of [plain, scoped]) {
+    const target = el.shadowRoot!.querySelector('input')!;
+    target.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true }));
+  }
+
+  expect(plain.pressKey).toBeNull();
+  expect(scoped.pressKey).toBe(' ');
   host.remove();
 });

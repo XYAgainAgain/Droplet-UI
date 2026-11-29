@@ -100,24 +100,27 @@ export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
     if (typeof value === 'number' && Number.isFinite(value)) knobs[name as keyof Knobs] = Math.min(1, Math.max(0, value));
   }
 
-  // A jelly-* tag gets press depth only when its page sets the depth dial
+  // A jelly-* tag gets press depth only from the depth dial, never from a preset bundle a document registered
   if (inputs.legacy) {
-    config.pressSink = knobs.depth === undefined ? 0 : DROPLET_BASELINE.pressSink!;
-    config.pressTilt = knobs.depth === undefined ? 0 : DROPLET_BASELINE.pressTilt!;
+    const asked = Number.isFinite(inputs.knobs?.depth);
+
+    config.pressSink = asked ? DROPLET_BASELINE.pressSink! : 0;
+    config.pressTilt = asked ? DROPLET_BASELINE.pressTilt! : 0;
   }
 
-  for (const key of applyKnobs(config, knobs, inputs.legacy ? 1 : DROPLET_RING)) {
-    config[key] = clampToBounds(key, config[key]);
-    provenance[key] = 'knob';
-  }
+  const springBefore = config.membraneSpring;
+  const knobbed = applyKnobs(config, knobs, inputs.legacy ? 1 : DROPLET_RING);
+  for (const key of knobbed) provenance[key] = 'knob';
+  // The ratio the dials made, before a raw membraneSpring replaces it
+  const stiffer = springBefore > 0 && config.membraneSpring > 0 ? config.membraneSpring / springBefore : 1;
 
   applyLayer(config, provenance, inputs.raw, 'raw');
 
   // A key the page set in raw wins over a derived setting from any layer
-  for (const [key, from] of applyDerived(config, new Set(CONFIG_KEYS.filter((key) => provenance[key] === 'raw')))) {
-    config[key] = clampToBounds(key, config[key]);
-    provenance[key] = provenance[from];
-  }
+  const derived = applyDerived(config, new Set(CONFIG_KEYS.filter((key) => provenance[key] === 'raw')), stiffer);
+  for (const [key, from] of derived) provenance[key] = provenance[from];
+  // Clamped after the derived settings, so ring lifts a knob's value before any bound cuts it
+  for (const key of [...knobbed, ...derived.map(([key]) => key)]) config[key] = clampToBounds(key, config[key]);
 
   const quality = parseQuality(inputs.quality);
   for (const [key, cap] of Object.entries(QUALITY_CAPS[quality])) {
