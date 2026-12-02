@@ -1,4 +1,5 @@
 import { PALETTE } from './tokens.js';
+import { THEME_TOKENS } from './token-names.js';
 
 interface VariantToken {
   fill: string;
@@ -26,13 +27,8 @@ const INTENT_TOKENS: Record<string, VariantToken> = {
   highlight: { fill: 'background-highlight', on: 'foreground-on-highlight' },
 };
 
-const LITERALS: Record<string, string> = {
-  'background-highlight':    'oklch(0.9 0.18 100)',
-  'foreground-on-highlight': 'oklch(0.2 0 0)',
-};
-
 function themeColor (token: string): string {
-  return `var(--jelly-color-${token}, var(--droplet-color-${token}, ${PALETTE[token] ?? LITERALS[token]}))`;
+  return `var(--jelly-color-${token}, var(--droplet-color-${token}, ${PALETTE[token] ?? THEME_TOKENS.unthemed[token]}))`;
 }
 
 // Written by syncColorPick in pick.ts
@@ -49,7 +45,7 @@ ${Object.entries(VARIANT_TOKENS).map(([name, { fill, on }]) =>
   `  :host([variant="${name}"]) { --jelly-fill: ${themeColor(fill)}; --jelly-label: ${themeColor(on)}; }`
 ).join('\n')}
 ${Object.entries(INTENT_TOKENS).map(([name, { fill, on }]) =>
-  `  :host([intent="${name}"]) { --jelly-fill: ${themeColor(fill)}; --jelly-label: ${themeColor(on)}; }`
+  `  :host([intent="${name}"]:where([data-droplet-intent])) { --jelly-fill: ${themeColor(fill)}; --jelly-label: ${themeColor(on)}; }`
 ).join('\n')}
   :host([data-droplet-pick]) { --jelly-fill: ${PICK}; --jelly-label: ${PICK_ON}; }
 `;
@@ -77,7 +73,7 @@ export function variantColors ({ color, on = null, ring = null }: VariantColorPr
   // Later rules win at equal specificity, so color beats intent and intent beats variant
   return [
     ...Object.entries(VARIANT_TOKENS).map(([name, token]) => `  :host([variant="${name}"]) { ${decls(themeColor(token.fill), themeColor(token.on))} }`),
-    ...Object.entries(INTENT_TOKENS).map(([name, token]) => `  :host([intent="${name}"]) { ${decls(themeColor(token.fill), themeColor(token.on))} }`),
+    ...Object.entries(INTENT_TOKENS).map(([name, token]) => `  :host([intent="${name}"]:where([data-droplet-intent])) { ${decls(themeColor(token.fill), themeColor(token.on))} }`),
     `  :host([data-droplet-pick]) { ${decls(PICK, PICK_ON)} }`,
   ].join('\n');
 }

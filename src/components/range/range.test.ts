@@ -201,7 +201,7 @@ test('disabling mid-drag ends the drag, and a disabled knob ignores keys', async
   expect(el.pointerId).toBe(7);
 
   el.setAttribute('disabled', '');
-  expect([el.drag, el.windowBound]).toEqual([null, false]);
+  expect([el.drag, el.gesture.bound]).toEqual([null, false]);
 
   const before = el.value;
   lowKnob.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -298,7 +298,7 @@ test('commits a missed touch release on a primary press outside the range', asyn
 
   expect(changes).toEqual(['0,75']);
   expect(el.pointerId).toBeNull();
-  expect(el.windowBound).toBe(false);
+  expect(el.gesture.bound).toBe(false);
   host.remove();
 });
 

@@ -1,19 +1,22 @@
 import { FOCUS_RING }   from './tokens.js';
 import { LIGHT_TOKENS } from './tokens.js';
+import { THEME_TOKENS } from './token-names.js';
 
 type Relinked = readonly [name: string, syntax: string, initial: string];
 
 // A dependency cycle of registered typed properties inherits; fonts and box shadows have no typed syntax.
 // <image> because the background shorthand took gradients; percentages because rgba() takes them.
-const COLORS: ReadonlyArray<Relinked> = Object.entries(LIGHT_TOKENS).map(([key, value]) =>
-  [`color-${key}`, key === 'shadow' ? '<number># | <percentage>#' : '<color> | <image>', value]);
+const COLORS: ReadonlyArray<Relinked> = THEME_TOKENS.colors.map((key) =>
+  [`color-${key}`, key === 'shadow' ? '<number># | <percentage>#' : '<color> | <image>', LIGHT_TOKENS[key]!]);
 
 // Widths feed border and outline, so their keywords stay valid; canvas reads numbers through parseFloat()
-const RINGS: ReadonlyArray<Relinked> = [
-  ['ring-width', '<length-percentage> | <number> | thin | medium | thick', `${FOCUS_RING.width}px`],
-  ['ring-gap',   '<length-percentage> | <number>',                         `${FOCUS_RING.gap}px`],
-  ['ring-color', '<color>',                                                'transparent'],
-];
+const RING_TYPES: Record<(typeof THEME_TOKENS.rings)[number], readonly [syntax: string, initial: string]> = {
+  'ring-width': ['<length-percentage> | <number> | thin | medium | thick', `${FOCUS_RING.width}px`],
+  'ring-gap':   ['<length-percentage> | <number>',                         `${FOCUS_RING.gap}px`],
+  'ring-color': ['<color>',                                                'transparent'],
+};
+
+const RINGS: ReadonlyArray<Relinked> = THEME_TOKENS.rings.map((name) => [name, ...RING_TYPES[name]]);
 
 // Shared across library copies on one page, since a second registration throws
 const REGISTERED = Symbol.for('droplet.relinked');

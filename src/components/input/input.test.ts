@@ -253,14 +253,14 @@ test('a disabled fieldset disables the inner input without touching the host att
   fieldset.disabled = true;
   expect(inner(el).disabled).toBe(true);
   expect(el.hasAttribute('disabled')).toBe(false);
-  expect(el.fieldDisabled).toBe(true);
+  expect(el.isDisabled).toBe(true);
   expect(el.matches(':disabled')).toBe(true);
   expect(getComputedStyle(el).pointerEvents).toBe('none');
   expect(new FormData(form).has('q')).toBe(false);
 
   fieldset.disabled = false;
   expect(inner(el).disabled).toBe(false);
-  expect(el.fieldDisabled).toBe(false);
+  expect(el.isDisabled).toBe(false);
 
   host.remove();
 });

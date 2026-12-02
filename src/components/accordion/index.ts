@@ -1,15 +1,12 @@
 import { canonicalizeSize }    from '../../utilities/index.js';
 import { propagateSize }       from '../../utilities/index.js';
 
-import { ensureThemeTokens }   from '../../theme/index.js';
-
 import { DropletCollapsible }      from '../collapsible/index.js';
-import { HTMLElementBase }     from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { anyTag, defineStrict, TAGS }  from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import accordionStyles         from './accordion.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A group controller for `<droplet-collapsible>` items.
@@ -23,7 +20,7 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @fires toggle - When a child collapsible opens or closes. The event bubbles from the child.
  */
-export class DropletAccordion extends HTMLElementBase {
+export class DropletAccordion extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineAccordion(options);
@@ -35,8 +32,8 @@ export class DropletAccordion extends HTMLElementBase {
     return ['single', 'size'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
 
     if (this.built) {
@@ -45,13 +42,10 @@ export class DropletAccordion extends HTMLElementBase {
 
     this.built = true;
 
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${accordionStyles}</style>
+    this.buildShadow(accordionStyles, `
 
       <slot></slot>
-    `;
+    `, true);
 
     this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => {
       propagateSize(this, anyTag('collapsible'));
@@ -76,10 +70,6 @@ export class DropletAccordion extends HTMLElementBase {
         }
       }
     });
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

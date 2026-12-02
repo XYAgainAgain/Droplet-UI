@@ -2,13 +2,11 @@ import { emit }              from '../../utilities/index.js';
 import { horizontalStep }    from '../../utilities/index.js';
 import { isRTL }             from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import resizableStyles       from './resizable.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 type ResizableSizes = number[] | { cols: number[]; rows: number[] };
 
@@ -25,7 +23,7 @@ type ResizableSizes = number[] | { cols: number[]; rows: number[] };
  *
  * @csspart container - The pane container.
  */
-export class DropletResizable extends HTMLElementBase {
+export class DropletResizable extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineResizable(options);
@@ -45,8 +43,8 @@ export class DropletResizable extends HTMLElementBase {
     return ['direction'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
 
     if (this.built) {
       return;
@@ -54,7 +52,7 @@ export class DropletResizable extends HTMLElementBase {
 
     this.built = true;
 
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
+    this.buildShadow(resizableStyles, '', true);
 
     this.render();
 
@@ -68,10 +66,6 @@ export class DropletResizable extends HTMLElementBase {
 
   disconnectedCallback (): void {
     this.endDrag?.();
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (): void {
@@ -148,7 +142,7 @@ export class DropletResizable extends HTMLElementBase {
     }
 
     this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${resizableStyles}</style>
+      ${this.shadowStyle(resizableStyles)}
 
       <div class="container" part="container">${inner}</div>
     `;

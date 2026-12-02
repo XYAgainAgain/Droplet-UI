@@ -3,14 +3,12 @@ import { toastOut }          from '../../anchor/index.js';
 
 import { dropletIcon }         from '../../icons/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-
 import { installScopeBridge }               from '../../cascade/index.js';
 import { anyTag, defineStrict, LOG_PREFIX, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import type { Quality }                     from '../../resolve/index.js';
 
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { PALETTE }           from '../../theme/index.js';
 
 import { canonicalizeQualityAttribute } from '../../element/configure.js';
@@ -21,7 +19,6 @@ import { writeNamedAxis }               from '../../element/configure.js';
 import { writeQuality }                 from '../../element/configure.js';
 
 import toastStyles           from './toast.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'danger';
 
@@ -52,7 +49,7 @@ const TONES: Record<ToastTone, { color: string; spoken: string }> = {
  * @csspart dot - The tone indicator dot.
  * @csspart close - The dismiss button.
  */
-export class DropletToaster extends HTMLElementBase {
+export class DropletToaster extends DropletPlainElement {
 
   built = false;
 
@@ -68,10 +65,10 @@ export class DropletToaster extends HTMLElementBase {
     return defineToaster(options);
   }
 
-  connectedCallback (): void {
+  override connectedCallback (): void {
     replayProperties(this, REPLAYED);
 
-    ensureThemeTokens(this.ownerDocument);
+    super.connectedCallback();
     installScopeBridge(this.ownerDocument);
     canonicalizeQualityAttribute(this);
 
@@ -81,13 +78,10 @@ export class DropletToaster extends HTMLElementBase {
 
     this.built = true;
 
-    this.attachShadow({ mode: 'open' });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${toastStyles}</style>
+    this.buildShadow(toastStyles, `
 
       <div class="rail" aria-live="polite"></div>
-    `;
+    `);
 
     // A toast the page removes must not leave a live timeout holding it
     this.#removals = new MutationObserver((records) => {
@@ -99,10 +93,6 @@ export class DropletToaster extends HTMLElementBase {
     });
 
     this.#removals.observe(this.shadowRoot!.querySelector('.rail')!, { childList: true });
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

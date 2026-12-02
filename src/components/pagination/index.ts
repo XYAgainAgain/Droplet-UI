@@ -2,15 +2,12 @@ import { canonicalizeSize }  from '../../utilities/index.js';
 import { emit }              from '../../utilities/index.js';
 import { isRTL }             from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-
 import { DropletButton }          from '../button/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { defineStrict, isLegacy, LEGACY_TAGS, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import paginationStyles      from './pagination.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 interface PageButtonOptions {
   current?: boolean;
@@ -29,7 +26,7 @@ interface PageButtonOptions {
  *
  * @fires change - With `detail.page` when the page changes.
  */
-export class DropletPagination extends HTMLElementBase {
+export class DropletPagination extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return definePagination(options);
@@ -44,8 +41,8 @@ export class DropletPagination extends HTMLElementBase {
     return ['total', 'page', 'size'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
 
     // Re-renders the arrows on a dir flip
@@ -58,13 +55,10 @@ export class DropletPagination extends HTMLElementBase {
 
     this.built = true;
 
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${paginationStyles}</style>
+    this.buildShadow(paginationStyles, `
 
       <div class="row" role="navigation" aria-label="Pagination"></div>
-    `;
+    `, true);
 
     this.row = this.shadowRoot!.querySelector('.row')!;
 
@@ -73,10 +67,6 @@ export class DropletPagination extends HTMLElementBase {
 
   disconnectedCallback (): void {
     window.removeEventListener('droplet-theme-change', this.onDirectionChange);
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

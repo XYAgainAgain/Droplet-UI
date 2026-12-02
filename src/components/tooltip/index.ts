@@ -5,15 +5,11 @@ import type { Placement }    from '../../anchor/index.js';
 import { uniqueId }          from '../../utilities/index.js';
 import { canonicalizeSize }  from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletIntensityElement } from '../../element/plain.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import tooltipStyles         from './tooltip.css?inline';
-import { hostRelink } from '../../theme/relink.js';
-import { motionGain, readKnob } from '../../resolve/index.js';
-import { replayProperties } from '../../element/configure.js';
 
 // ms; bridges the trigger-to-bubble gap for a pointer (WCAG 2.2 SC 1.4.13)
 const HOVER_CLOSE_DELAY = 200;
@@ -72,7 +68,7 @@ function pointerFocused (tooltip: Element): boolean {
  * @attr {"small"|"medium"|"large"} size - Bubble size.
  * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
  */
-export class DropletTooltip extends HTMLElementBase {
+export class DropletTooltip extends DropletIntensityElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineTooltip(options);
@@ -104,21 +100,10 @@ export class DropletTooltip extends HTMLElementBase {
     return ['text', 'size'];
   }
 
-  /* 0–1 like the feel dials; null when unset */
-  get intensity (): number | null {
-    return readKnob(this.getAttribute('intensity'));
-  }
-
-  set intensity (value: number | string | null | undefined) {
-    if (value === null || value === undefined) this.removeAttribute('intensity');
-    else this.setAttribute('intensity', String(value));
-  }
-
   private entrance?: Animation;
 
-  connectedCallback (): void {
-    replayProperties(this, ['intensity']);
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
     watchModality(this.ownerDocument);
 
@@ -130,15 +115,12 @@ export class DropletTooltip extends HTMLElementBase {
 
     const id = uniqueId('droplet-tooltip');
 
-    this.attachShadow({ mode: 'open' });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${tooltipStyles}</style>
+    this.buildShadow(tooltipStyles, `
 
       <slot></slot>
 
       <div class="bubble" role="tooltip" id="${id}"><slot name="content"></slot></div>
-    `;
+    `);
 
     this.bubble      = this.shadowRoot!.querySelector('.bubble')!;
     this.contentSlot = this.shadowRoot!.querySelector('slot[name="content"]')!;
@@ -160,10 +142,6 @@ export class DropletTooltip extends HTMLElementBase {
     this.hovered = false;
     this.focused = false;
     this.hide();
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -227,7 +205,7 @@ export class DropletTooltip extends HTMLElementBase {
     bubble.setAttribute('data-show', '');
 
     const existing = new Set(bubble.getAnimations?.());
-    springIn(bubble, 'center', motionGain(readKnob(this.getAttribute('intensity'))));
+    springIn(bubble, 'center', this.entranceGain);
     this.entrance = bubble.getAnimations?.().find((animation) => !existing.has(animation));
     this.reposition();
 

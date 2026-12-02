@@ -346,7 +346,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
   startPressCue (event: Event): boolean {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.segment');
 
-    if (!button || button.disabled || this.isDisabled || this.reducedMotion || this.resolution().legacy || this.pressPointer || this.pressKey) {
+    if (!button || button.disabled || this.isDisabled || this.reducedMotion || !this.resolution().motion.pressCues || this.pressPointer || this.pressKey) {
       return false;
     }
 
@@ -522,7 +522,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
       if (!this.pressAlpha) this.pressedButton = null;
     }
 
-    if (this.pressedButton && this.pressAlpha > 0 && !this.reducedMotion && !this.resolution().legacy) {
+    if (this.pressedButton && this.pressAlpha > 0 && !this.reducedMotion && this.resolution().motion.pressCues) {
       const index = Number(this.pressedButton.dataset.index);
       const color = getComputedStyle(this.pressedButton).color;
 

@@ -8,13 +8,18 @@ import type { PainterFrame }    from '../../element/index.js';
 import type { Shape }           from '../../element/index.js';
 
 import { buildFrame }           from '../../element/painter.js';
+import { ACCENT_COLOR, TRACK_COLOR } from '../../element/thumb.js';
+import { fillTrack }            from '../../element/thumb.js';
+import { LEGACY_THUMB_CONFIG, THUMB_CONFIG } from '../../element/thumb.js';
+import { ThumbDrag, ThumbMotion } from '../../element/thumb.js';
+import { thumbSizeKey, thumbSizes, thumbTravel, trackShape } from '../../element/thumb.js';
+import type { DragHost, DragOutcome, ThumbSize } from '../../element/thumb.js';
 
 import { defineStrict }         from '../../registry/index.js';
 import { LOG_PREFIX, TAGS }     from '../../registry/index.js';
 import type { DefineOptions }   from '../../registry/index.js';
 import type { DefineResult }    from '../../registry/index.js';
 
-import type { Resolved }        from '../../resolve/index.js';
 
 import { DropletBody }        from '../../core/index.js';
 import type { DropletConfig } from '../../core/index.js';
@@ -26,40 +31,15 @@ import { horizontalStep }   from '../../utilities/index.js';
 import { isRTL }            from '../../utilities/index.js';
 import type { Size }        from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
-import { integrateSpring }  from '../../utilities/index.js';
-import { calmDamping }      from '../../utilities/index.js';
 
-import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
 
 import sliderStyles         from './slider.css?inline';
 
-interface SliderSize {
-  width: number;
-  height: number;
-  thumb: number;
-  track: number;
-}
+export { LEGACY_THUMB_CONFIG, THUMB_CONFIG } from '../../element/thumb.js';
 
-// px, mirroring slider.css
-const SLIDER_SIZES: Record<Size, SliderSize> = {
-  small:  { width: 200, height: 30, thumb: 24, track: 9 },
-  medium: { width: 240, height: 36, thumb: 28, track: 12 },
-  large:  { width: 300, height: 44, thumb: 34, track: 14 },
-};
-
-export const LEGACY_THUMB_CONFIG: Partial<DropletConfig> = {
-  membraneSpring:          82,
-  membraneDamping:         14,
-  waveCoupling:            170,
-  pressure:                700,
-  volumeCorrection:        0.14,
-  insideLocalBulgeImpulse: 330,
-  rippleWidth:             10,
-};
-
-// The cap is lowered with the impulse, since wave() sizes a ripple from it
-export const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, maxBulge: 20.31 };
+// Mirrors slider.css
+const SLIDER_SIZES = thumbSizes(200, 240, 300);
 
 /**
  * A single-value range slider with a squishy soft-body thumb.
@@ -93,7 +73,7 @@ export const THUMB_CONFIG: Partial<DropletConfig> = { ...LEGACY_THUMB_CONFIG, ma
  * @cssprop [--droplet-track] - Empty-track color.
  * @cssprop [--droplet-slider-width] - Host width, inherited from any ancestor. Default by size: 200px, 240px, or 300px.
  */
-export class DropletSlider extends FormControl(DropletElement) implements EventListenerObject {
+export class DropletSlider extends FormControl(DropletElement) implements DragHost {
 
   static formAssociated = true;
 
@@ -109,26 +89,16 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   track!: HTMLElement;
   thumbBody: DropletBody | null = null;
 
-  thumbRecord: Resolved | undefined = undefined;
-
   // Survives a write before build
   storedValue: string | null = null;
 
   committedValue: string | null = null;
 
-  thumbX = 0;
-  thumbXVelocity = 0;
-  thumbTarget = 0;
-  dragging = false;
-  pointerId: number | null = null;
-  dragStart = '';
-  pointerType = '';
-  dragWindow: Window | null = null;
+  motion  = new ThumbMotion();
+  gesture = new ThumbDrag(this);
 
   // Separate from the surface flag, so one failing painter spares the other
   trackPainterFailed = false;
-  pressScale = 1;
-  pressScaleVelocity = 0;
   trackW = 0;
   trackH = 0;
 
@@ -150,29 +120,25 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     return defineSlider(options);
   }
 
+  get thumbX (): number { return this.motion.x; }
+  set thumbX (x: number) { this.motion.x = x; }
+
+  get thumbXVelocity (): number { return this.motion.velocity; }
+  set thumbXVelocity (velocity: number) { this.motion.velocity = velocity; }
+
+  get thumbTarget (): number { return this.motion.target; }
+  set thumbTarget (target: number) { this.motion.target = target; }
+
+  get dragging (): boolean {
+    return this.gesture.active;
+  }
+
+  get pointerId (): number | null {
+    return this.gesture.pointerId;
+  }
+
   get thumbConfig (): Readonly<DropletConfig> {
-    return (this.thumbRecord ?? this.resolveThumb()).config;
-  }
-
-  override resolve (): Resolved {
-    const resolved = super.resolve();
-
-    this.resolveThumb();
-
-    return resolved;
-  }
-
-  override legacyProfile (profile: Partial<DropletConfig>): Partial<DropletConfig> {
-    return profile === THUMB_CONFIG ? LEGACY_THUMB_CONFIG : profile;
-  }
-
-  resolveThumb (): Resolved {
-    const resolved = this.resolveFor(THUMB_CONFIG);
-
-    this.thumbRecord = resolved;
-    this.applyResolved(resolved, this.thumbBody);
-
-    return resolved;
+    return ((this.thumbBody && this.bodyRecord(this.thumbBody)) ?? this.resolveFor(THUMB_CONFIG, LEGACY_THUMB_CONFIG)).config;
   }
 
   override styles (): string {
@@ -187,20 +153,15 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       </div>`;
   }
 
-  // The base body is the track capsule; the thumb rides on top
   override shape (width: number, height: number): Shape {
-    const trackH = height || this.sizeConfig.track;
-
-    return { width, height: trackH, radius: trackH / 2 };
+    return trackShape(width, height, this.sizeConfig.track);
   }
 
   get sizeKey (): Size {
-    const size = (this.getAttribute('size') || 'medium').toLowerCase();
-
-    return size === 'small' || size === 'large' ? size : 'medium';
+    return thumbSizeKey(this);
   }
 
-  get sizeConfig (): SliderSize {
+  get sizeConfig (): ThumbSize {
     return SLIDER_SIZES[this.sizeKey];
   }
 
@@ -273,23 +234,17 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
     const thumb = this.sizeConfig.thumb;
 
     if (!this.thumbBody) {
-      // Born with its record, so the first shape never rebuilds it
-      const record = this.thumbRecord ?? this.resolveThumb();
-
-      this.thumbBody = this.adoptBody(new DropletBody({ width: thumb, height: thumb, radius: thumb / 2, config: { ...record.config } }));
-      this.seedResolved(this.thumbBody, record);
+      this.thumbBody = this.createBody({ width: thumb, height: thumb, radius: thumb / 2 }, THUMB_CONFIG, LEGACY_THUMB_CONFIG);
     } else {
       this.thumbBody.resize(thumb, thumb, thumb / 2);
     }
 
-    this.thumbTarget    = this.valueToX();
-    this.thumbX         = this.thumbTarget;
-    this.thumbXVelocity = 0;
+    this.motion.target = this.valueToX();
+    this.motion.snap();
   }
 
-  // px
   get travel (): number {
-    return Math.max(0, this.trackW - this.sizeConfig.thumb);
+    return thumbTravel(this.trackW, this.sizeConfig.thumb);
   }
 
   get bounds (): [number, number] {
@@ -317,7 +272,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   // In thumbX space
   originX (): number {
     const edge   = isRTL(this) ? this.trackW / 2 : -this.trackW / 2;
-    const origin = this.origin;
+    const origin = this.motionProfile.extras ? this.origin : 'start';
 
     if (origin === 'start') return edge;
     if (origin === 'end')   return -edge;
@@ -330,7 +285,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   updateFromInput (): void {
-    this.thumbTarget = this.valueToX();
+    this.motion.target = this.valueToX();
 
     this.syncA11y();
     this.internals.setFormValue(this.input.value);
@@ -450,28 +405,11 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   onDown (event: PointerEvent): void {
-    if (this.isDisabled || event.button !== 0) return;
+    if (this.isDisabled || event.button !== 0 || !this.gesture.admit(event)) return;
 
-    if (this.pointerId !== null) {
-      if (!event.isPrimary || event.pointerType !== this.pointerType) return;
-      this.endDrag('recover');
-      if (!this.isConnected || this.isDisabled || this.pointerId !== null) return;
-    }
-
-    this.pointerType = event.pointerType;
-    this.dragWindow = this.ownerDocument.defaultView;
-    this.dragWindow?.addEventListener('pointerdown', this.recoverOutsidePress, true);
-    this.dragging       = true;
-    this.pointerId      = event.pointerId;
-    this.dragStart     = this.input.value;
-
+    this.gesture.begin(event);
     this.internals.states.add('dragging');
-
-    try {
-      this.track.setPointerCapture(event.pointerId);
-    } catch {
-      // Pointer gone
-    }
+    this.gesture.capture(this.track, event.pointerId);
 
     this.setFromClientX(event.clientX);
 
@@ -483,12 +421,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   onMove (event: PointerEvent): void {
-    if (!this.dragging || this.pointerId !== event.pointerId) {
-      return;
-    }
-
-    if (event.buttons === 0) {
-      this.endDrag('recover');
+    if (this.gesture.pointerId !== event.pointerId || this.gesture.lostRelease(event)) {
       return;
     }
 
@@ -496,53 +429,34 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
   }
 
   onUp (event: PointerEvent): void {
-    if (this.pointerId !== event.pointerId) {
-      return;
-    }
-
-    this.endDrag('commit');
+    this.gesture.endFor(event, 'commit');
   }
 
   onCancel (event: PointerEvent): void {
-    if (event.pointerId === this.pointerId) this.endDrag('cancel');
+    this.gesture.endFor(event, 'cancel');
   }
 
-  recoverOutsidePress = (event: PointerEvent): void => {
-    if (!event.isPrimary || event.button !== 0 || event.pointerType !== this.pointerType) return;
-    const path = event.composedPath();
-    if (path.includes(this.track)) return;
-    this.endDrag('recover');
-  };
+  pressedInside (path: EventTarget[]): boolean {
+    return path.includes(this.track);
+  }
 
-  endDrag (outcome: 'commit' | 'cancel' | 'recover' | 'supersede'): void {
-    const id = this.pointerId;
+  endDrag (outcome: DragOutcome): void {
+    this.gesture.end(outcome);
+  }
 
-    if (id === null) return;
-
-    this.dragging  = false;
-    this.pointerId = null;
-    this.dragWindow?.removeEventListener('pointerdown', this.recoverOutsidePress, true);
-    this.dragWindow = null;
+  dragReleased (commit: boolean): void {
     this.internals.states.delete('dragging');
+    this.thumbBody?.release(commit);
+    this.requestFrame();
+  }
 
-    if (this.track.hasPointerCapture(id)) this.track.releasePointerCapture(id);
-    this.thumbBody?.release(outcome === 'commit');
-
-    const changed = this.input.value !== this.dragStart;
-
-    if (outcome === 'cancel' && changed) {
-      const previous = this.input.value;
-      this.input.value = this.dragStart;
-      this.updateFromInput();
-      if (this.input.value !== previous) emit(this, 'input');
-    } else {
-      this.requestFrame();
-      if (outcome === 'commit' || (outcome === 'recover' && changed)) emit(this, 'change');
-    }
+  restoreValue (value: string): void {
+    this.input.value = value;
+    this.updateFromInput();
   }
 
   override waveTargets (): Array<{ body: DropletBody; cx: number }> {
-    return this.thumbBody ? [{ body: this.thumbBody, cx: this.thumbX }] : [];
+    return this.thumbBody ? [{ body: this.thumbBody, cx: this.motion.x }] : [];
   }
 
   override frame (dt: number): boolean {
@@ -552,56 +466,24 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       return false;
     }
 
-    if (this.reducedMotion) {
-      this.thumbX         = this.thumbTarget;
-      this.thumbXVelocity = 0;
-    } else {
-      [this.thumbX, this.thumbXVelocity] = integrateSpring(this.thumbX, this.thumbXVelocity, this.thumbTarget, 310, calmDamping(310, 22, this.motionGain), dt);
-    }
+    const motion  = this.motion;
+    const accent = this.resolveColor(ACCENT_COLOR);
 
-    // An uneven stretch forms a pointy tail
-    const speed = Math.abs(this.thumbXVelocity);
-
-    if (speed > 6) {
-      thumb.lean = Math.sign(this.thumbXVelocity);
-    }
-
-    const drive = this.reducedMotion ? 0 : Math.min(1, speed / 550) * this.motionGain;
-
-    thumb.leanAmount = this.reducedMotion ? 0 : Math.min(thumb.height * 0.12, speed * 0.0045);
-
-    const pressTarget = this.dragging && !this.reducedMotion ? 1 + 0.12 * this.motionGain : 1;
-    const pressAccel  = (pressTarget - this.pressScale) * 420 - this.pressScaleVelocity * 28;
-
-    this.pressScaleVelocity += pressAccel * dt;
-    this.pressScale         += this.pressScaleVelocity * dt;
-
-    const stretchX = (1 + drive * 0.32) * this.pressScale;
-    const stretchY = (1 / Math.sqrt(1 + drive * 0.32)) * this.pressScale;
-
-    thumb.update(dt);
-
-    const accent = this.resolveColor(`var(--jelly-accent, var(--droplet-accent, ${PALETTE['background-accent']}))`);
+    motion.step(thumb, dt, this.dragging, this.motionGain, this.reducedMotion);
 
     this.clearCanvas();
     this.paintTrackPass();
 
     this.paintBody(thumb, {
       fill:   accent,
-      cx:     this.thumbX,
-      scaleX: stretchX,
-      scaleY: stretchY,
+      cx:     motion.x,
+      scaleX: motion.scaleX,
+      scaleY: motion.scaleY,
       ring:   this.focusRing(),
     });
 
-    const settled =
-      thumb.isResting() &&
-      Math.abs(this.thumbTarget - this.thumbX) < 0.2 &&
-      Math.abs(this.thumbXVelocity) < 0.5 &&
-      Math.abs(this.pressScale - 1) < 0.001 &&
-      Math.abs(this.pressScaleVelocity) < 0.001;
-
-    return !settled || this.dragging;
+    // After paint, since a custom paintTrack can wake the thumb with ripple()
+    return !motion.resting(thumb) || this.dragging;
   }
 
   paintTrackPass (ctx: CanvasRenderingContext2D = this.ctx): void {
@@ -631,6 +513,7 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       dpr:     this.dpr,
       width:   this.cssW,
       height:  this.cssH,
+      tension: this.paintTension,
     });
 
     ctx.save();
@@ -663,35 +546,18 @@ export class DropletSlider extends FormControl(DropletElement) implements EventL
       } finally {
         target.restore();
       }
-    }, () => [this.resolveColor(`var(--jelly-accent, var(--droplet-accent, ${PALETTE['background-accent']}))`)]);
+    }, () => [this.resolveColor(ACCENT_COLOR)]);
   }
 
   trackColor (): string {
-    return this.resolveColor(`var(--jelly-track, var(--droplet-track, ${PALETTE['background-neutral']}))`);
+    return this.resolveColor(TRACK_COLOR);
   }
 
   // Overridable painter slot; ctx is canvas space
   paintTrack (frame: PainterFrame): void {
-    const ctx    = frame.ctx;
-    const cx     = frame.width / 2;
-    const cy     = frame.height / 2;
-    const tW     = this.trackW;
     const trackH = this.trackH || this.sizeConfig.track;
-    const track  = this.trackColor();
-    const accent = this.resolveColor(`var(--jelly-accent, var(--droplet-accent, ${PALETTE['background-accent']}))`);
 
-    ctx.beginPath();
-    ctx.roundRect(cx - tW / 2, cy - trackH / 2, tW, trackH, trackH / 2);
-    ctx.fillStyle = track;
-    ctx.fill();
-    ctx.clip();
-    ctx.fillStyle = accent;
-
-    const from  = this.originX();
-    const left  = Math.min(from, this.thumbX);
-    const right = Math.max(from, this.thumbX);
-
-    ctx.fillRect(cx + left, cy - trackH / 2, right - left, trackH);
+    fillTrack(frame.ctx, frame.width / 2, frame.height / 2, this.trackW, trackH, this.trackColor(), this.resolveColor(ACCENT_COLOR), this.originX(), this.motion.x);
   }
 
   attributeChangedCallback (name: string): void {

@@ -73,11 +73,13 @@ test('an outside press closes the panel only in the document the select lives in
     document.body.append(frame);
     frame.contentDocument!.body.append(host);
     expect(el.isOpen).toBe(false);
-    expect(unlisten).toHaveBeenCalledWith('pointerdown', el, true);
+    expect(unlisten).toHaveBeenCalledWith('pointerdown', expect.any(Function), true);
 
     trigger.click();
     press(document);
     expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(el.isOpen).toBe(true);
 
     panel.style.top = '999px';
     window.dispatchEvent(new Event('resize'));
@@ -89,6 +91,10 @@ test('an outside press closes the panel only in the document the select lives in
     expect(el.openT).toBeGreaterThan(0.02);
     press(frame.contentDocument!);
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
+
+    trigger.click();
+    frame.contentDocument!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(el.isOpen).toBe(false);
 
     document.body.append(host);
     expect(el.openT).toBe(0);

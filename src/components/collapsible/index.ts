@@ -2,14 +2,12 @@ import { canonicalizeSize }  from '../../utilities/index.js';
 import { emit }              from '../../utilities/index.js';
 import { uniqueId }          from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-
 import { installScopeBridge }                 from '../../cascade/index.js';
 import { defineStrict, TAGS }                 from '../../registry/index.js';
 import type { DefineOptions, DefineResult }   from '../../registry/index.js';
 import type { Quality }                       from '../../resolve/index.js';
 
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 
 import { canonicalizeQualityAttribute } from '../../element/configure.js';
 import { readNamedAxis }                from '../../element/configure.js';
@@ -19,7 +17,6 @@ import { writeNamedAxis }               from '../../element/configure.js';
 import { writeQuality }                 from '../../element/configure.js';
 
 import collapsibleStyles     from './collapsible.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
 
@@ -39,7 +36,7 @@ const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
  *
  * @csspart header - The header button.
  */
-export class DropletCollapsible extends HTMLElementBase {
+export class DropletCollapsible extends DropletPlainElement {
 
   built = false;
 
@@ -64,10 +61,10 @@ export class DropletCollapsible extends HTMLElementBase {
     return defineCollapsible(options);
   }
 
-  connectedCallback (): void {
+  override connectedCallback (): void {
     replayProperties(this, REPLAYED);
 
-    ensureThemeTokens(this.ownerDocument);
+    super.connectedCallback();
     installScopeBridge(this.ownerDocument);
     canonicalizeSize(this);
     canonicalizeQualityAttribute(this);
@@ -82,10 +79,6 @@ export class DropletCollapsible extends HTMLElementBase {
 
   disconnectedCallback (): void {
     this.#internals.states.delete('open');
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string, previous: string | null, next: string | null): void {
@@ -157,10 +150,7 @@ export class DropletCollapsible extends HTMLElementBase {
   #build (): void {
     const id = uniqueId('droplet-collapsible');
 
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${collapsibleStyles}</style>
+    this.buildShadow(collapsibleStyles, `
 
       <button class="head" part="header" id="${id}-header" aria-expanded="${this.hasAttribute('open')}" aria-controls="${id}-panel">
         <span class="label"><slot name="header">Details</slot></span>
@@ -172,7 +162,7 @@ export class DropletCollapsible extends HTMLElementBase {
           <div class="inner"><slot></slot></div>
         </div>
       </div>
-    `;
+    `, true);
 
     this.head = this.shadowRoot!.querySelector('.head')!;
     this.head.addEventListener('click', () => this.toggle());

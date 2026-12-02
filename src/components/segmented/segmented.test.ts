@@ -99,7 +99,7 @@ test('an authored tabindex="-1" stays on the host and leaves no segment in the T
   host.remove();
 });
 
-test('matches the resolved legacy motion rule for the held cue', async () => {
+test('a jelly-* tag gets no held cue, even under a feel scope', async () => {
   defineCompat({ strict: false });
   const host = mount('<jelly-segmented><jelly-segment value="one">One</jelly-segment></jelly-segmented><div data-droplet-feel="gel"><jelly-segmented><jelly-segment value="one">One</jelly-segment></jelly-segmented></div>');
   const [plain, scoped] = [...host.querySelectorAll('jelly-segmented')] as [DropletSegmented, DropletSegmented];
@@ -111,6 +111,6 @@ test('matches the resolved legacy motion rule for the held cue', async () => {
   }
 
   expect(plain.pressAlpha).toBe(0);
-  expect(scoped.pressAlpha).toBe(0.06);
+  expect(scoped.pressAlpha).toBe(0);
   host.remove();
 });

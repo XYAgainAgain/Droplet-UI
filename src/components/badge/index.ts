@@ -144,11 +144,7 @@ export class DropletBadge extends DropletElement {
       return;
     }
 
-    if (this.keyboardActive || this.pressPointerId !== null) {
-      this.keyboardActive = false;
-      this.pressPointerId = null;
-      this.releaseBody(false);
-    }
+    this.cancelPress();
   }
 
   override connectedCallback (): void {

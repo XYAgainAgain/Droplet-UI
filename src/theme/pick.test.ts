@@ -6,7 +6,8 @@ import { defineCompat } from '../compat/index.js';
 
 import type { DropletElement } from '../element/index.js';
 
-import { onColorFor, parseColor } from './pick.js';
+import { parseColor } from '../utilities/color.js';
+import { onColorFor } from './pick.js';
 
 defineCompat();
 
@@ -130,12 +131,27 @@ describe('color="..." (the #beef69 fixture)', () => {
     host.remove();
   });
 
-  test('works on a legacy jelly-* tag too', async () => {
+  test('a jelly-* tag ignores it', async () => {
     const host = mount('<jelly-button color="#beef69" style="width: 200px">Legacy</jelly-button>');
 
     await settle(40);
 
-    expect(near(pixel(host.firstElementChild as DropletElement, 100, 31), [0xbe, 0xef, 0x69])).toBe(true);
+    expect(host.firstElementChild!.hasAttribute('data-droplet-pick')).toBe(false);
+    expect(near(pixel(host.firstElementChild as DropletElement, 100, 31), [0xbe, 0xef, 0x69])).toBe(false);
+
+    host.remove();
+  });
+
+  test('a jelly-* tag ignores intent but keeps variant', async () => {
+    const host = mount('<jelly-button style="width: 200px">A</jelly-button><jelly-button intent="danger" style="width: 200px">B</jelly-button><jelly-button variant="mint" intent="danger" style="width: 200px">C</jelly-button><jelly-button variant="mint" style="width: 200px">D</jelly-button>');
+    const [plain, intent, both, mint] = [...host.children] as DropletElement[];
+
+    await settle(40);
+
+    expect(intent!.hasAttribute('data-droplet-intent')).toBe(false);
+    expect(near(pixel(intent!, 100, 31), pixel(plain!, 100, 31), 2)).toBe(true);
+    expect(near(pixel(both!, 100, 31), pixel(mint!, 100, 31), 2)).toBe(true);
+    expect(near(pixel(both!, 100, 31), pixel(plain!, 100, 31), 2)).toBe(false);
 
     host.remove();
   });

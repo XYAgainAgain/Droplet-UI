@@ -90,7 +90,7 @@ test('participates in a form when checked, an empty value included', async () =>
   host.remove();
 });
 
-test('matches the resolved legacy motion rule for the held cue', async () => {
+test('a jelly-* tag gets no held cue, even under a feel scope', async () => {
   defineCompat({ strict: false });
   const host = mount('<jelly-checkbox>Plain</jelly-checkbox><div data-droplet-feel="gel"><jelly-checkbox>Scoped</jelly-checkbox></div>');
   const [plain, scoped] = [...host.querySelectorAll('jelly-checkbox')] as [DropletCheckbox, DropletCheckbox];
@@ -102,6 +102,6 @@ test('matches the resolved legacy motion rule for the held cue', async () => {
   }
 
   expect(plain.pressKey).toBeNull();
-  expect(scoped.pressKey).toBe(' ');
+  expect(scoped.pressKey).toBeNull();
   host.remove();
 });

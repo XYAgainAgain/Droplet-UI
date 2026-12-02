@@ -4,7 +4,7 @@ import { userEvent } from 'vitest/browser';
 import { mount, settle } from '../../testing/index.js';
 
 import { DropletBody } from '../../core/index.js';
-import { parseColor } from '../../theme/pick.js';
+import { parseColor } from '../../utilities/color.js';
 
 import type { DropletCard } from './index.js';
 import '../../testing/define-all.js';
@@ -154,6 +154,37 @@ test('a squish press keeps its pointer and suppresses a captured outside click',
   card.dispatchEvent(new PointerEvent('pointerdown', touch));
   card.dispatchEvent(new PointerEvent('lostpointercapture', touch));
   expect(el.body!.state.pointerActive).toBe(false);
+  host.remove();
+});
+
+test('a pointer release lets the dent go even while Space is held', async () => {
+  const { host, card } = await squishCard();
+  const el = host.firstElementChild as DropletCard;
+  const pointer = { pointerId: 21, bubbles: true, composed: true, clientX: 0, clientY: 0 };
+
+  key(card, 'keydown', { key: ' ' });
+  card.dispatchEvent(new PointerEvent('pointerdown', pointer));
+  expect(el.body!.state.pointerActive).toBe(true);
+  card.dispatchEvent(new PointerEvent('pointerup', pointer));
+  expect(el.body!.state.pointerActive).toBe(false);
+
+  host.remove();
+});
+
+test('a second wirePress replaces the first wiring and its callbacks', async () => {
+  const { host, card, clicks } = await squishCard();
+  const el = host.firstElementChild as DropletCard;
+  const release = vi.fn();
+  const activate = vi.fn();
+
+  el.wirePress(card, { mode: 'button', release });
+  el.wirePress(card, { mode: 'button', activate });
+  key(card, 'keydown', { key: 'Enter' });
+  key(card, 'keyup', { key: 'Enter' });
+  expect(activate).toHaveBeenCalledTimes(1);
+  expect(clicks()).toBe(0);
+  expect(release).not.toHaveBeenCalled();
+
   host.remove();
 });
 

@@ -1,21 +1,11 @@
-import { placeAnchored }     from '../../anchor/index.js';
-import { trackAnchor }       from '../../anchor/index.js';
-import { springIn }          from '../../anchor/index.js';
-import { springOut }         from '../../anchor/index.js';
-import type { Placement }    from '../../anchor/index.js';
-
 import { emit }              from '../../utilities/index.js';
-import { canonicalizeSize }  from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
+import { DropletAnchoredOverlay } from '../../element/overlay.js';
 import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import menuStyles            from './menu.css?inline';
-import { hostRelink } from '../../theme/relink.js';
-import { motionGain, readKnob } from '../../resolve/index.js';
-import { replayProperties } from '../../element/configure.js';
 
 /**
  * One declarative menu entry (value, disabled, danger). Rendered by the parent.
@@ -28,7 +18,7 @@ import { replayProperties } from '../../element/configure.js';
  * @attr {boolean} disabled - Whether this item cannot be picked.
  * @attr {boolean} danger - Styles the item as a destructive action.
  */
-export class DropletMenuItem extends HTMLElementBase {
+export class DropletMenuItem extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineMenuItem(options);
@@ -62,61 +52,28 @@ export class DropletMenuItem extends HTMLElementBase {
  *
  * @csspart menu - The floating menu surface.
  */
-export class DropletMenu extends HTMLElementBase {
+export class DropletMenu extends DropletAnchoredOverlay {
 
   static define (options?: DefineOptions): DefineResult {
     return defineMenu(options);
   }
 
-  built = false;
-  isOpen = false;
-  openSeq = 0;
-  private exit?: Animation;
   active = 0;
 
   menu!: HTMLElement;
   items: DropletMenuItem[] = [];
 
-  untrack: (() => void) | null = null;
-
-  // Mirrors listenDoc in popover/index.ts
-  listenDoc: Document | null = null;
-
-  onDocumentPointer = (event: PointerEvent): void => {
-    if (this.isOpen && !event.composedPath().includes(this)) {
-      this.close();
-    }
-  };
-
-  static get observedAttributes (): string[] {
-    return ['placement', 'size'];
+  protected get surface (): HTMLElement {
+    return this.menu;
   }
 
-  /* 0–1 like the feel dials; null when unset */
-  get intensity (): number | null {
-    return readKnob(this.getAttribute('intensity'));
+  protected get popupRole (): string {
+    return 'menu';
   }
 
-  set intensity (value: number | string | null | undefined) {
-    if (value === null || value === undefined) this.removeAttribute('intensity');
-    else this.setAttribute('intensity', String(value));
-  }
-
-  connectedCallback (): void {
-    replayProperties(this, ['intensity']);
-    ensureThemeTokens(this.ownerDocument);
-    canonicalizeSize(this);
-
-    if (this.built) {
-      return;
-    }
-
-    this.built = true;
-
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${menuStyles}</style>
+  protected build (root: ShadowRoot): void {
+    root.innerHTML = `
+      ${this.shadowStyle(menuStyles)}
 
       <slot name="trigger"></slot>
 
@@ -125,162 +82,38 @@ export class DropletMenu extends HTMLElementBase {
       <div class="menu" part="menu" role="menu"></div>
     `;
 
-    this.menu = this.shadowRoot!.querySelector('.menu')!;
-
-    const triggerSlot = this.shadowRoot!.querySelector('slot[name="trigger"]')!;
-
-    triggerSlot.addEventListener('click', () => this.toggle());
-    triggerSlot.addEventListener('slotchange', () => this.reflectTrigger());
-    this.reflectTrigger();
+    this.menu = root.querySelector('.menu')!;
 
     this.menu.addEventListener('click', (event) => this.pick(this.rowFrom(event)));
     this.menu.addEventListener('pointermove', (event) => this.highlight(this.rowFrom(event)));
     this.menu.addEventListener('keydown', (event) => this.onKey(event as KeyboardEvent));
   }
 
-  disconnectedCallback (): void {
-    this.isOpen = false;
-    this.openSeq++;
-    this.exit?.cancel();
-    this.exit = undefined;
-    this.reflectTrigger();
-    this.untrack?.();
-    this.untrack = null;
-    this.unlisten();
-
-    this.menu?.removeAttribute('data-open');
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
-  }
-
-  attributeChangedCallback (name: string): void {
-    if (name === 'size') {
-      canonicalizeSize(this);
-    }
-
-    if (this.isOpen) {
-      this.place();
-    }
-  }
-
   rowFrom (event: Event): HTMLElement | null {
     return (event.target as HTMLElement).closest('.item');
-  }
-
-  get trigger (): HTMLElement {
-    const slot = this.shadowRoot?.querySelector('slot[name="trigger"]') as HTMLSlotElement | null;
-
-    return (slot?.assignedElements()[0] as HTMLElement | undefined) || this;
-  }
-
-  reflectTrigger (): void {
-    const trigger = this.trigger;
-
-    if (!trigger || trigger === this) {
-      return;
-    }
-
-    trigger.setAttribute('aria-haspopup', 'menu');
-    trigger.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
   }
 
   rows (): HTMLElement[] {
     return [...this.menu.querySelectorAll<HTMLElement>('.item')];
   }
 
-  toggle (): void {
-    if (this.isOpen) {
-      this.close();
-    } else {
-      this.open();
-    }
-  }
-
   // Re-reads items each open so added or removed entries show
-  open (): void {
-    if (this.isOpen || !this.isConnected) {
-      return;
-    }
-
-    this.isOpen = true;
-    this.openSeq++;
-    this.exit?.cancel();
-    this.exit = undefined;
-    this.reflectTrigger();
+  protected override beforeOpen (): void {
     this.items = [...this.querySelectorAll<DropletMenuItem>(anyTag('menuItem'))];
 
     this.menu.innerHTML = this.items
       .map((item, i) => `<div class="item" role="menuitem" tabindex="-1" data-i="${i}"
         ${item.disabled ? 'aria-disabled="true"' : ''} ${item.hasAttribute('danger') ? 'data-danger' : ''}>${item.innerHTML}</div>`)
       .join('');
+  }
 
-    this.menu.setAttribute('data-open', '');
-
-    this.place();
-    springIn(this.menu, 'top center', motionGain(readKnob(this.getAttribute('intensity'))));
-
-    this.listenDoc = this.ownerDocument;
-    this.listenDoc.addEventListener('pointerdown', this.onDocumentPointer, true);
-
+  protected focusOpened (): void {
     const rows  = this.rows();
     const first = rows.findIndex((row) => row.getAttribute('aria-disabled') !== 'true');
 
     this.active = Math.max(0, first);
 
     rows[this.active]?.focus({ preventScroll: true });
-
-    emit(this, 'open');
-  }
-
-  place (): void {
-    if (!this.menu) {
-      return;
-    }
-
-    const anchor    = this.trigger;
-    const placement = (this.getAttribute('placement') as Placement | null) || 'bottom';
-
-    placeAnchored(anchor, this.menu, placement, 8);
-
-    this.untrack?.();
-    this.untrack = trackAnchor(anchor, this.menu, placement, 8, () => this.close({ returnFocus: false }));
-  }
-
-  close ({ returnFocus = true }: { returnFocus?: boolean } = {}): void {
-    if (!this.isOpen) {
-      return;
-    }
-
-    this.isOpen = false;
-    this.reflectTrigger();
-
-    this.untrack?.();
-    this.untrack = null;
-    this.unlisten();
-
-    const seq = this.openSeq;
-    const existing = new Set(this.menu.getAnimations?.());
-
-    springOut(this.menu, () => {
-      if (seq === this.openSeq) {
-        this.exit = undefined;
-        this.menu.removeAttribute('data-open');
-      }
-    });
-    this.exit = this.menu.getAnimations?.().find((animation) => !existing.has(animation));
-
-    if (returnFocus) {
-      this.trigger?.focus?.();
-    }
-
-    emit(this, 'close');
-  }
-
-  unlisten (): void {
-    this.listenDoc?.removeEventListener('pointerdown', this.onDocumentPointer, true);
-    this.listenDoc = null;
   }
 
   highlight (row: HTMLElement | null): void {
@@ -313,11 +146,6 @@ export class DropletMenu extends HTMLElementBase {
     const rows = this.rows();
 
     switch (event.key) {
-      case 'Escape':
-        event.preventDefault();
-        this.close();
-        break;
-
       case 'Tab':
         this.close();
         break;
@@ -370,10 +198,6 @@ export class DropletMenu extends HTMLElementBase {
     this.active = i;
 
     rows[i]?.focus({ preventScroll: true });
-  }
-
-  override focus (options?: FocusOptions): void {
-    this.trigger?.focus?.(options);
   }
 
 }

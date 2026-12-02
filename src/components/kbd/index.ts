@@ -106,7 +106,7 @@ function shortcutsOff (el: Element): boolean {
  *
  * @csspart cap - The keycap surface.
  */
-export class DropletKbd extends DropletElement implements EventListenerObject {
+export class DropletKbd extends DropletElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineKbd(options);
@@ -121,12 +121,10 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
   onDocumentKeyDown: ((event: KeyboardEvent) => void) | null = null;
   onDocumentKeyUp: ((event: KeyboardEvent) => void) | null = null;
-  // Mirrors listenDoc in popover/index.ts
+  // Where the listeners went, since adoption changes ownerDocument before disconnectedCallback runs
   mirrorDoc: Document | null = null;
 
-  pointerPressed = false;
   mirrorPressed = false;
-  spaceArmed = false;
 
   static get observedAttributes (): string[] {
     return ['key', 'decorative', 'tabindex', ...DropletElement.AXIS_ATTRIBUTES];
@@ -160,13 +158,18 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     this.syncDecorative();
     this.trackFocus(this);
 
-    this.addEventListener('pointerdown', this);
-    this.addEventListener('pointerup', this);
-    this.addEventListener('pointercancel', this);
-    this.addEventListener('pointerleave', this);
-    this.addEventListener('keydown', this);
-    this.addEventListener('keyup', this);
-    this.addEventListener('blur', this);
+    this.wirePress(this, {
+      mode: 'button',
+      disabled: () => false,
+      haptic: false,
+      follow: false,
+      cancelable: true,
+      oneKey: true,
+      armed: () => !this.decorative,
+      activate: () => this.click(),
+      press: (event) => this.press(event?.clientX, event?.clientY),
+      release: (hold) => this.release(hold),
+    });
 
     this.armKeyMirror();
   }
@@ -284,81 +287,6 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
     }
   }
 
-  handleEvent (event: Event): void {
-    switch (event.type) {
-      case 'pointerdown': {
-        const pointer = event as PointerEvent;
-        try {
-          this.setPointerCapture(pointer.pointerId);
-        } catch {
-          // Pointer gone
-        }
-        this.pointerPressed = true;
-        this.press(pointer.clientX, pointer.clientY);
-        break;
-      }
-
-      case 'pointerup':
-      case 'pointercancel':
-      case 'pointerleave':
-        this.pointerPressed = false;
-        this.release(event.type === 'pointerup');
-        break;
-
-      case 'keydown': {
-        const keyEvent = event as KeyboardEvent;
-        // Keys from a slotted control are left to that control
-        if ((keyEvent.key !== 'Enter' && keyEvent.key !== ' ') || keyEvent.target !== this || keyEvent.defaultPrevented) {
-          return;
-        }
-
-        keyEvent.preventDefault();
-
-        if (this.keyboardActive || keyEvent.repeat) {
-          return;
-        }
-        this.keyboardActive = true;
-        this.press();
-
-        if (!this.decorative) {
-          if (keyEvent.key === 'Enter') {
-            this.click();
-          } else {
-            this.spaceArmed = true;
-          }
-        }
-        break;
-      }
-
-      case 'keyup': {
-        const keyEvent = event as KeyboardEvent;
-        if ((keyEvent.key !== 'Enter' && keyEvent.key !== ' ') || keyEvent.target !== this) {
-          return;
-        }
-        const canceled = keyEvent.defaultPrevented;
-
-        keyEvent.preventDefault();
-        this.keyboardActive = false;
-        this.release();
-
-        if (keyEvent.key === ' ' && this.spaceArmed) {
-          this.spaceArmed = false;
-
-          if (!canceled) {
-            this.click();
-          }
-        }
-        break;
-      }
-
-      case 'blur':
-        this.keyboardActive = false;
-        this.spaceArmed = false;
-        this.release(false);
-        break;
-    }
-  }
-
   press (clientX?: number, clientY?: number): void {
     this.classList.add('pressed');
 
@@ -378,7 +306,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
   /* hold is false for a cancel, a leave, a blur, or a teardown, which drop the dent at once */
   release (hold = true): void {
-    if (this.pointerPressed || this.keyboardActive || this.mirrorPressed || !this.classList.contains('pressed')) {
+    if (this.pressPointerId !== null || this.keyboardActive || this.mirrorPressed || !this.classList.contains('pressed')) {
       return;
     }
 
@@ -388,9 +316,7 @@ export class DropletKbd extends DropletElement implements EventListenerObject {
 
   // A detached cap never hears its pending pointerup or keyup
   override disconnectedCallback (): void {
-    this.pointerPressed = false;
-    this.keyboardActive = false;
-    this.spaceArmed = false;
+    this.cancelPress();
     this.disarmKeyMirror();
     this.release(false);
 

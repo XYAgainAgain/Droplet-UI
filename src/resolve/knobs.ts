@@ -4,18 +4,24 @@
 import type { DropletConfig } from '../core/index.js';
 import { SAFETY_BOUNDS } from './bounds.js';
 
-export type Knob = 'softness' | 'bounce' | 'viscosity' | 'spread' | 'depth' | 'intensity';
+export const KNOBS = Object.freeze(['softness', 'bounce', 'viscosity', 'spread', 'depth', 'intensity'] as const);
 
-export const KNOBS: readonly Knob[] = ['softness', 'bounce', 'viscosity', 'spread', 'depth', 'intensity'];
+export type Knob = typeof KNOBS[number];
+
+const KNOB_SET: ReadonlySet<string> = new Set(KNOBS);
+
+export function isKnob (name: string): name is Knob {
+  return KNOB_SET.has(name);
+}
 
 export type Knobs = Partial<Record<Knob, number>>;
 
 type Key = keyof DropletConfig;
 
 // Push size, in three families that answer to stiffness and damping differently
-const IMPULSES: readonly Key[] = ['insideLocalBulgeImpulse', 'outsideDentImpulse', 'outsideSideBulgeImpulse', 'outsideOppositeBulgeImpulse'];
-const FORCES: readonly Key[] = ['insideLocalHoldBulgeForce', 'outsideHoldForce'];
-const TARGETS: readonly Key[] = ['insideHeldBulgeAmount', 'insideHeldHaloAmount', 'outsideHeldDentAmount', 'outsideHeldSideBulgeAmount', 'maxDent', 'maxBulge'];
+const IMPULSES: readonly Key[] = ['insideLocalBulgeImpulse'];
+const FORCES: readonly Key[] = ['insideLocalHoldBulgeForce'];
+const TARGETS: readonly Key[] = ['insideHeldBulgeAmount', 'insideHeldHaloAmount', 'maxDent', 'maxBulge'];
 
 const SPRINGS: ReadonlyArray<readonly [spring: Key, damping: Key]> = [
   ['membraneSpring', 'membraneDamping'],
@@ -31,10 +37,7 @@ const SPRINGS: ReadonlyArray<readonly [spring: Key, damping: Key]> = [
 const SPREAD: readonly Key[] = ['waveCoupling'];
 const SPREAD_WIDTHS: readonly Key[] = ['rippleWidth', 'insidePointInfluenceWidth', 'insidePointHaloWidth', 'waveWidth'];
 
-const DEPTH: readonly Key[] = [
-  'axisDepth', 'depthImpulse', 'depthBulgeImpulse', 'maxDepthIn', 'maxDepthOut', 'holdPressAmount',
-  'insideHeldDepthAmount', 'outsideHeldDepthAmount', 'outsideHoldDepthForce', 'zRotateImpulse', 'pressSink',
-];
+const DEPTH: readonly Key[] = ['axisDepth', 'maxDepthIn', 'maxDepthOut', 'holdPressAmount', 'insideHeldDepthAmount', 'pressSink'];
 
 // Below this damping ratio the integrator rings for seconds; above it, motion goes dead
 const MIN_RATIO = 0.18;

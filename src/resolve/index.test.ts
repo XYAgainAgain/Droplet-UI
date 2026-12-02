@@ -12,6 +12,7 @@ describe('resolveConfig', () => {
     expect(r.knobs).toEqual({});
     expect(r.provenance.samples).toBe('baseline');
     expect(r.feel).toBe('gel');
+    expect(resolveConfig({ knobs: { depth: 0.2, wobble: 1 } as never }).knobs).toEqual({ depth: 0.2 });
   });
 
   it('applies profile, then raw, and records provenance', () => {

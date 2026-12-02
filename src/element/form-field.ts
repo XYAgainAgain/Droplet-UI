@@ -9,6 +9,8 @@ import { forwardAria }      from '../utilities/index.js';
 import { reflectAttribute } from '../utilities/index.js';
 import { replayProperties } from './configure.js';
 import { SUBMIT_BUTTON }    from './submitter.js';
+import { FormSurface }      from './form-control.js';
+import type { RestoreState } from './form-control.js';
 import { unwatchLabels }    from './label-watch.js';
 import { liveLabels }       from './label-watch.js';
 import { watchLabels }      from './label-watch.js';
@@ -122,7 +124,7 @@ export function implicitlySubmit (form: HTMLFormElement): void {
   }
 }
 
-export abstract class DropletFormField extends DropletElement implements EventListenerObject {
+export abstract class DropletFormField extends FormSurface(DropletElement) implements EventListenerObject {
 
   static formAssociated = true;
 
@@ -131,7 +133,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   // Copied verbatim onto the inner control
   static CONSTRAINTS: readonly string[] = ['required', 'minlength', 'maxlength', 'inputmode', 'enterkeyhint'];
 
-  internals: ElementInternals;
+  override internals: ElementInternals;
   focused = false;
 
   control: FieldControl | null = null;
@@ -140,10 +142,6 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   dirty = false;
 
   pendingValue: string | null = null;
-
-  customMessage = '';
-
-  formDisabled = false;
 
   // Set when the user commits an edit or a submit finds the field invalid
   userInteracted = false;
@@ -255,9 +253,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
         break;
 
       case 'disabled':
-        control.disabled = this.fieldDisabled;
-        this.syncHostFocusTarget();
-        this.requestFrame();
+        this.syncDisabled();
         break;
 
       case 'readonly':
@@ -290,6 +286,16 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     }
 
     this.updateValidity();
+  }
+
+  override syncDisabled (): void {
+    if (!this.control) {
+      return;
+    }
+
+    this.control.disabled = this.isDisabled;
+    this.syncHostFocusTarget();
+    this.requestFrame();
   }
 
   syncConstraint (name: string): void {
@@ -387,7 +393,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   onValueApplied (): void {}
 
   // Anchored on the control so native invalid-submit focuses it; a barred control has no message, hence the fallback
-  updateValidity (): void {
+  override updateValidity (): void {
     const control = this.control;
 
     if (!control) {
@@ -429,10 +435,6 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     }
   }
 
-  get fieldDisabled (): boolean {
-    return this.hasAttribute('disabled') || this.formDisabled;
-  }
-
   // aria-invalid tokens are case-insensitive; absent, empty, and false mean valid
   get paintsInvalid (): boolean {
     const aria = this.getAttribute('aria-invalid')?.trim().toLowerCase() ?? '';
@@ -445,7 +447,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   }
 
   override fill (): string {
-    if (this.fieldDisabled) {
+    if (this.isDisabled) {
       return this.resolveColor(`var(--jelly-color-background-neutral, var(--droplet-color-background-neutral, ${PALETTE['background-neutral']}))`);
     }
 
@@ -526,29 +528,23 @@ export abstract class DropletFormField extends DropletElement implements EventLi
   handleHostClick (event: Event): void {
     const control = this.control;
 
-    if (control && event.composedPath()[0] === this && !this.fieldDisabled && this.shadowRoot!.activeElement !== control) {
+    if (control && event.composedPath()[0] === this && !this.isDisabled && this.shadowRoot!.activeElement !== control) {
       control.focus();
     }
   }
 
-  formResetCallback (): void {
+  override formReset (): void {
     this.dirty          = false;
     this.pendingValue   = null;
     this.userInteracted = false;
 
     if (this.control) {
       this.applyValue(this.defaultValue);
-      this.updateValidity();
     }
   }
 
-  formDisabledCallback (disabled: boolean): void {
-    this.formDisabled = disabled;
-    this.sync('disabled');
-  }
-
   // File selections never restore, as natively; a string state would throw in the file value setter
-  formStateRestoreCallback (state: string | File | FormData | null): void {
+  override formRestore (state: RestoreState): void {
     if (typeof state === 'string' && !this.fileField) {
       this.value = state;
     }
@@ -587,30 +583,6 @@ export abstract class DropletFormField extends DropletElement implements EventLi
 
   set defaultValue (v: string) {
     reflectAttribute(this, 'value', v);
-  }
-
-  get name (): string {
-    return this.getAttribute('name') ?? '';
-  }
-
-  set name (v: string) {
-    reflectAttribute(this, 'name', v);
-  }
-
-  get disabled (): boolean {
-    return this.hasAttribute('disabled');
-  }
-
-  set disabled (v: boolean) {
-    this.toggleAttribute('disabled', Boolean(v));
-  }
-
-  get required (): boolean {
-    return this.hasAttribute('required');
-  }
-
-  set required (v: boolean) {
-    this.toggleAttribute('required', Boolean(v));
   }
 
   get readOnly (): boolean {
@@ -653,35 +625,7 @@ export abstract class DropletFormField extends DropletElement implements EventLi
     writeLength(this, 'maxlength', v);
   }
 
-  get form (): HTMLFormElement | null {
-    return this.internals.form;
-  }
-
-  get labels (): NodeList {
-    return this.internals.labels;
-  }
-
-  get validity (): ValidityState {
-    return this.internals.validity;
-  }
-
-  get validationMessage (): string {
-    return this.internals.validationMessage;
-  }
-
-  get willValidate (): boolean {
-    return this.internals.willValidate;
-  }
-
-  checkValidity (): boolean {
-    return this.internals.checkValidity();
-  }
-
-  reportValidity (): boolean {
-    return this.internals.reportValidity();
-  }
-
-  setCustomValidity (message: string): void {
+  override setCustomValidity (message: string): void {
     this.customMessage = message === null ? '' : String(message);
     this.control?.setCustomValidity(this.customMessage);
 

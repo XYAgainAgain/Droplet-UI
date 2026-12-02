@@ -277,7 +277,7 @@ function middle (el: HTMLElement): { x: number; y: number } {
   return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
-function listenAround (anchorEl: HTMLElement, onScroll: () => void, onResize: () => void): () => void {
+export function listenAround (anchorEl: HTMLElement, onScroll: () => void, onResize: () => void): () => void {
   // Capture catches nested scrollers; shadow-root scrolls aren't composed, so each shadow root on the flat-tree path listens
   const view = anchorEl.ownerDocument.defaultView;
   const scrollTargets: EventTarget[] = view ? [view] : [];

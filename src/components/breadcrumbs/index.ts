@@ -1,13 +1,11 @@
 import { canonicalizeSize }  from '../../utilities/index.js';
 import { escapeHTML }        from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import breadcrumbsStyles     from './breadcrumbs.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A breadcrumb trail built from light-DOM `<a>` or `<span>` children.
@@ -18,7 +16,7 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @attr {"small"|"medium"|"large"} size - Typography scale.
  */
-export class DropletBreadcrumbs extends HTMLElementBase {
+export class DropletBreadcrumbs extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineBreadcrumbs(options);
@@ -31,13 +29,13 @@ export class DropletBreadcrumbs extends HTMLElementBase {
     return ['size'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
 
     if (!this.built) {
       this.built = true;
-      this.attachShadow({ mode: 'open', delegatesFocus: true });
+      this.buildShadow(breadcrumbsStyles, '', true);
     }
 
     this.render();
@@ -49,10 +47,6 @@ export class DropletBreadcrumbs extends HTMLElementBase {
   disconnectedCallback (): void {
     this.mutationObserver?.disconnect();
     this.mutationObserver = null;
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -69,7 +63,7 @@ export class DropletBreadcrumbs extends HTMLElementBase {
     }));
 
     this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${breadcrumbsStyles}</style>
+      ${this.shadowStyle(breadcrumbsStyles)}
 
       <nav aria-label="Breadcrumb"><ol>${items
         .map((item, i) => {

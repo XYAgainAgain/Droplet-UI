@@ -1,14 +1,12 @@
 import { DropletElement }     from '../../element/index.js';
 import { FORM_ATTRIBUTES }    from '../../element/form-control.js';
-import { FormControl }        from '../../element/form-control.js';
-import type { RestoreState }  from '../../element/form-control.js';
+import { Checkable }          from '../../element/checkable.js';
+import { ScalePop }           from '../../element/checkable.js';
 import type { Shape }       from '../../element/index.js';
 
 import { canonicalizeSize } from '../../utilities/index.js';
 import { emit }             from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
-import { integrateSpring }  from '../../utilities/index.js';
-import { calmDamping }      from '../../utilities/index.js';
 
 import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
@@ -47,7 +45,7 @@ import checkboxStyles       from './checkbox.css?inline';
  * @cssprop [--droplet-on] - Checked fill color.
  * @cssprop [--droplet-checkbox-mark] - Check-mark color.
  */
-export class DropletCheckbox extends FormControl(DropletElement) {
+export class DropletCheckbox extends ScalePop(Checkable(DropletElement)) {
 
   static define (options?: DefineOptions): DefineResult {
     return defineCheckbox(options);
@@ -63,8 +61,6 @@ export class DropletCheckbox extends FormControl(DropletElement) {
 
   input!: HTMLInputElement;
 
-  scale = 1;
-  scaleVelocity = 0;
   pressPointer: AbortController | null = null;
   pressKey: string | null = null;
   private pressKick = 0;
@@ -123,7 +119,7 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     wrap.addEventListener('pointerdown', (event) => {
       const view = this.ownerDocument.defaultView;
 
-      if (!view || this.isDisabled || this.reducedMotion || this.resolution().legacy || event.button !== 0 || this.pressPointer
+      if (!view || this.isDisabled || this.reducedMotion || !this.resolution().motion.pressCues || event.button !== 0 || this.pressPointer
           || this.pressStartsOnControl(event, wrap) && event.target !== this.input) return;
 
       const press = new AbortController();
@@ -148,7 +144,7 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     });
 
     this.input.addEventListener('keydown', (event) => {
-      if (this.isDisabled || this.reducedMotion || this.resolution().legacy || event.repeat || this.pressKey
+      if (this.isDisabled || this.reducedMotion || !this.resolution().motion.pressCues || event.repeat || this.pressKey
           || event.key !== ' ') return;
       this.pressKey = event.key;
       if (!this.pressPointer) this.pressKick = -0.45 * this.motionGain;
@@ -203,20 +199,6 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     this.pressKick = 0;
   }
 
-  pop (v: number): void {
-    if (this.reducedMotion) {
-      return;
-    }
-
-    this.scaleVelocity += v * this.motionGain;
-    this.requestFrame();
-  }
-
-  // Paints this.body without stepping it, so a wave would never move
-  override waveTargets (): [] {
-    return [];
-  }
-
   override frame (dt: number): boolean {
     const body = this.body;
 
@@ -224,15 +206,11 @@ export class DropletCheckbox extends FormControl(DropletElement) {
       return false;
     }
 
-    const target = (this.pressPointer || this.pressKey) && !this.reducedMotion && !this.resolution().legacy ? 0.96 : 1;
+    const target = (this.pressPointer || this.pressKey) && !this.reducedMotion && this.resolution().motion.pressCues ? 0.96 : 1;
 
     this.applyPressKick();
-    [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, target, 260, calmDamping(260, 17, this.motionGain), dt);
 
-    this.clearCanvas();
-    this.paintBody(body, { fill: this.fill(), scaleX: this.scale, scaleY: this.scale, ring: this.focusRing() });
-
-    return Math.abs(target - this.scale) > 0.0015 || Math.abs(this.scaleVelocity) > 0.0015;
+    return this.stepScale(body, target, dt);
   }
 
   syncFormValue (): void {
@@ -290,14 +268,6 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     }
   }
 
-  get checked (): boolean {
-    return this.hasAttribute('checked');
-  }
-
-  set checked (value: boolean) {
-    this.toggleAttribute('checked', Boolean(value));
-  }
-
   get indeterminate (): boolean {
     return this.hasAttribute('indeterminate');
   }
@@ -306,69 +276,16 @@ export class DropletCheckbox extends FormControl(DropletElement) {
     this.toggleAttribute('indeterminate', Boolean(value));
   }
 
-  get value (): string {
-    return this.getAttribute('value') ?? 'on';
-  }
-
-  set value (value: string) {
-    this.setAttribute('value', String(value));
-  }
-
-  override focus (options?: FocusOptions): void {
-    this.input?.focus(options);
-  }
-
-  defaultCheckedValue: boolean | null = null;
-
-  // Captured at first connect, since checked is the live attribute
-  get defaultChecked (): boolean {
-    return this.defaultCheckedValue ?? this.hasAttribute('checked');
-  }
-
-  set defaultChecked (value: boolean) {
-    this.defaultCheckedValue = Boolean(value);
-  }
-
-  override connectedCallback (): void {
-    this.defaultCheckedValue ??= this.hasAttribute('checked');
-
-    super.connectedCallback();
-  }
-
   override formAnchor (): HTMLElement | null {
     return this.input ?? null;
-  }
-
-  override formValueMissing (): boolean {
-    return !this.checked;
-  }
-
-  override formOwnLabels (): Element[] {
-    const label = this.shadowRoot?.querySelector('.label');
-
-    return label ? [label] : [];
   }
 
   override formActivate (): void {
     this.input?.click();
   }
 
-  override formReset (): void {
-    this.checked = this.defaultChecked;
-  }
-
-  override formRestore (state: RestoreState): void {
-    this.checked = state !== null && state !== '' && state !== 'off';
-  }
-
-  override syncDisabled (): void {
-    if (!this.input) {
-      return;
-    }
-
-    this.input.disabled = this.isDisabled;
-    if (this.isDisabled) this.clearPressCue();
-    this.syncHostFocusTarget();
+  override stopPress (): void {
+    this.clearPressCue();
   }
 
 }

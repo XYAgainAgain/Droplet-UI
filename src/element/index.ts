@@ -1,16 +1,15 @@
 import { DEFAULT_CONFIG }         from '../core/index.js';
 import { DropletBody }            from '../core/index.js';
 import { engine }               from '../core/index.js';
-import { traceSmoothPath }      from '../core/index.js';
 import type { DropletComponent }  from '../core/index.js';
 import type { DropletConfig }     from '../core/index.js';
-import type { SurfacePoint }    from '../core/index.js';
 
 import { clamp }                from '../utilities/index.js';
 import { canonicalizeSize }     from '../utilities/index.js';
 import { isRTL }                from '../utilities/index.js';
 import { prefersReducedMotion } from '../utilities/index.js';
-import { triggerHaptic }        from '../utilities/index.js';
+import { parseColor }           from '../utilities/color.js';
+import { rgbOf }                from '../utilities/color.js';
 
 import { ensureThemeTokens }    from '../theme/index.js';
 import { FOCUS_RING }           from '../theme/index.js';
@@ -34,6 +33,8 @@ import { sameConfig }            from '../resolve/index.js';
 import type { Quality }          from '../resolve/index.js';
 import type { Resolved }         from '../resolve/index.js';
 import type { ResolveInputs }    from '../resolve/index.js';
+import { DROPLET_MOTION, JELLY_MOTION } from '../resolve/index.js';
+import type { MotionProfile }    from '../resolve/index.js';
 
 import { HTMLElementBase }       from './base.js';
 
@@ -51,14 +52,21 @@ import { release as releaseIdle } from './idle.js';
 import { watchIdle }             from './idle.js';
 
 import { buildFrame }            from './painter.js';
+import { projectRing }           from './painter.js';
+import { traceRing }             from './painter.js';
+
+import { PressController }       from './press.js';
+import { pointerGeometry }       from './press.js';
+import { pressStartsOnControl }  from './press.js';
+import type { PressOptions }     from './press.js';
 import type { PainterFrame }     from './painter.js';
+import type { PointRing }        from './painter.js';
 
 import type { RGBA }             from './types.js';
 import type { Shape }            from './types.js';
 import type { Ring }             from './types.js';
 import type { Border }           from './types.js';
 import type { PaintOptions }     from './types.js';
-import type { WirePressOptions } from './types.js';
 import { LOG_PREFIX }            from '../registry/tags.js';
 import { isLegacy }              from '../registry/index.js';
 import { readToken } from '../theme/token-read.js';
@@ -67,46 +75,34 @@ import { onPresetRegistered } from '../presets/index.js';
 
 import { anchored }              from '../light/index.js';
 import { defaultRig }            from '../light/index.js';
-import { flashGuarded }          from '../light/index.js';
 import { forEachLightSubscriber } from '../light/index.js';
 import { lightGeneration }       from '../light/index.js';
 import { lightsFor }             from '../light/index.js';
 import { PLAIN_LIGHTS }          from '../light/index.js';
 import { noteUnlit }             from '../light/index.js';
 import { plainPending }          from '../light/index.js';
-import { surfaceGate }           from '../light/index.js';
-import { normalizeLight }        from '../light/index.js';
 import { subscribeLights }       from '../light/index.js';
 import type { Light }            from '../light/index.js';
-import type { ResolvedRegion }   from '../light/index.js';
 import { lightSignature }        from '../light/signature.js';
 import { forgetRelight }         from '../light/relight.js';
 import { relight }               from '../light/relight.js';
-import { relightAfter }          from '../light/relight.js';
 import { watchRelight }          from '../light/relight.js';
 
-import { causticsOf }            from '../material/index.js';
-import { incidences }            from '../material/index.js';
 import { capKey }                from '../material/index.js';
-import { sampleGrid }            from '../material/index.js';
-import { surfaceSampler }        from '../material/index.js';
-import { maskRegion }            from '../material/index.js';
 import { materialRecord }        from '../material/index.js';
 import { MATTE }                 from '../material/index.js';
-import { paintShading }          from '../material/index.js';
-import type { Caustic }          from '../material/index.js';
-import type { ShadePhase }       from '../material/index.js';
-import type { Shading }          from '../material/index.js';
-import { shade }                 from '../material/index.js';
-import type { Bounds }           from '../material/index.js';
 import type { MaterialRecord }   from '../material/index.js';
 import type { RGB }              from '../material/index.js';
+import { AREA_PAD }              from '../material/common.js';
+import { covers }                from '../material/lit/index.js';
+import { overlaps }              from '../material/lit/index.js';
+import { paintLit as paintLitOn } from '../material/lit/index.js';
+import { SHEEN_SHIFT }           from '../material/lit/index.js';
+import type { LitPlace }         from '../material/lit/index.js';
 
 export type { RGBA, Shape, Ring, Border, PaintOptions, WirePressOptions } from './types.js';
 export type { PainterFrame } from './painter.js';
-
-// Slotted content a press must not capture away from
-const INTERACTIVE = 'a[href], button, input, select, textarea, summary, label, [contenteditable]:not([contenteditable="false"]), [tabindex]:not([tabindex="-1"])';
+export type { PressMode, PressOptions } from './press.js';
 
 // Per body, since a slider's thumb resolves separately
 const appliedRecords = new WeakMap<DropletBody, Resolved>();
@@ -122,354 +118,6 @@ onPresetRegistered((axis) => {
   });
 });
 
-// Pooled, never per paint: slot 0 isolates a lit surface, slot 1 renders a zone pass or alpha map
-const scratches: (HTMLCanvasElement | null)[] = [null, null];
-
-// ms an oversized scratch outlives its last large paint, so mixed sizes don't reallocate each frame
-const SCRATCH_HOLD = 2000;
-const scratchUsed = [0, 0];
-const scratchTouched = [0, 0];
-
-let scratchSweep = 0;
-
-function sweepScratches (): void {
-  scratchSweep = 0;
-
-  const now = performance.now();
-
-  scratches.forEach((canvas, slot) => {
-    if (canvas && canvas.width > 0 && now - scratchTouched[slot]! >= SCRATCH_HOLD) {
-      canvas.width  = 0;
-      canvas.height = 0;
-    }
-  });
-
-  for (const entry of liveLayers) {
-    if (now - entry.liveTouched < SCRATCH_HOLD || !entry.live) continue;
-
-    entry.live.width  = 0;
-    entry.live.height = 0;
-    entry.liveKey = '';
-    liveLayers.delete(entry);
-  }
-
-  if (liveLayers.size || scratches.some((canvas) => canvas && canvas.width > 0)) {
-    scratchSweep = setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
-  }
-}
-
-// The scratch's origin is area's corner, so (0, 0, area.w, area.h) is all that's cleared and read back
-function scratchFor (slot: 0 | 1, area: Area, device: DOMMatrix): CanvasRenderingContext2D | null {
-  const canvas = (scratches[slot] ??= document.createElement('canvas'));
-  const now    = performance.now();
-  const fits   = canvas.width >= area.w && canvas.height >= area.h;
-  const roomy  = canvas.width * canvas.height > 4 * area.w * area.h;
-
-  if (!roomy) scratchUsed[slot] = now;
-
-  scratchTouched[slot] = now;
-  scratchSweep ||= setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
-
-  const stale  = fits && roomy && now - scratchUsed[slot]! > SCRATCH_HOLD;
-  const w      = stale ? area.w : Math.max(canvas.width, area.w);
-  const h      = stale ? area.h : Math.max(canvas.height, area.h);
-
-  if (canvas.width !== w)  canvas.width  = w;
-  if (canvas.height !== h) canvas.height = h;
-
-  const ctx = canvas.getContext('2d');
-
-  if (ctx) {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    ctx.clearRect(0, 0, area.w, area.h);
-    ctx.setTransform(device.a, device.b, device.c, device.d, device.e - area.x, device.f - area.y);
-  }
-
-  return ctx;
-}
-
-interface Area {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-// CSS px around a surface's points: the traced curve and the shading's soft edges stay inside it
-const AREA_PAD = 4;
-// CSS px the cached sheen slides at full tilt
-const SHEEN_SHIFT = 3;
-
-// Device px a surface's lit paint can touch, clamped to the canvas
-function deviceArea (m: DOMMatrix, b: Bounds, width: number, height: number): Area {
-  const corners = [
-    [b.x - AREA_PAD, b.y - AREA_PAD], [b.x + b.w + AREA_PAD, b.y - AREA_PAD],
-    [b.x - AREA_PAD, b.y + b.h + AREA_PAD], [b.x + b.w + AREA_PAD, b.y + b.h + AREA_PAD],
-  ] as const;
-
-  let x0 = Infinity;
-  let y0 = Infinity;
-  let x1 = -Infinity;
-  let y1 = -Infinity;
-
-  for (const [x, y] of corners) {
-    const px = m.a * x + m.c * y + m.e;
-    const py = m.b * x + m.d * y + m.f;
-
-    x0 = Math.min(x0, px);
-    y0 = Math.min(y0, py);
-    x1 = Math.max(x1, px);
-    y1 = Math.max(y1, py);
-  }
-
-  const x = Math.max(0, Math.floor(x0));
-  const y = Math.max(0, Math.floor(y0));
-
-  return { x, y, w: Math.min(width, Math.ceil(x1)) - x, h: Math.min(height, Math.ceil(y1)) - y };
-}
-
-// Eight 2 device px offsets turn a capsule's antialiased edge pixels opaque; [0, 0] goes last so inner colors stay exact
-const DILATE = [
-  [2, 0], [1.414, 1.414], [0, 2], [-1.414, 1.414], [-2, 0], [-1.414, -1.414], [0, -2], [1.414, -1.414], [0, 0],
-] as const;
-
-interface Shaded {
-  shading: Shading;
-  ambient: RGB;
-  caustics: Caustic[];
-}
-
-// Per body: steady-light shading, kept while light, color, and material hold and the size stays within the stretch bounds
-interface ShadeEntry extends Shaded {
-  key: string;
-  canvas: HTMLCanvasElement;
-  bounds: Bounds;
-  live: HTMLCanvasElement | null;
-  liveOk: boolean;
-  liveKey: string;
-  // Device px the live layer was last rendered at: the draw's source rectangle
-  liveW: number;
-  liveH: number;
-  liveTouched: number;
-  // Layout size at shading, the latest size seen, and when that last changed
-  shadedW: number;
-  shadedH: number;
-  seenW: number;
-  seenH: number;
-  changedAt: number;
-}
-
-// Released by the scratch sweep after SCRATCH_HOLD untouched
-const liveLayers = new Set<ShadeEntry>();
-
-// Device px: a live layer past either bound falls back to the scratch path
-const LIVE_SIDE = 8192;
-const LIVE_PIXELS = 16_777_216;
-
-const shadeCaches = new WeakMap<object, ShadeEntry>();
-
-// How far a body may stretch from its cached size before the shading is redrawn, at rest and mid-run
-const SHADE_STRETCH = 0.15;
-const RUN_STRETCH = 0.35;
-// ms a size must hold before a stretched cache re-shades, and the stretch under which a draw counts as cache-sized
-const SHADE_SETTLE = 120;
-const SHARP_STRETCH = 0.02;
-
-interface PointerGeometry {
-  screenX: number;
-  screenY: number;
-  inverse?: [number, number, number, number];
-  sx: number;
-  sy: number;
-}
-
-const probeSets = new WeakMap<Element, { layer: HTMLElement; points: HTMLElement[] }>();
-
-function pointerGeometry (el: DropletElement): PointerGeometry {
-  const root = el.shadowRoot;
-  let probes = probeSets.get(el);
-
-  if (root && probes?.layer.parentNode !== root) {
-    const layer = el.ownerDocument.createElement('div');
-    layer.setAttribute('aria-hidden', 'true');
-    layer.style.cssText = 'all:initial;display:block;position:absolute;inset:0;visibility:hidden;pointer-events:none;overflow:hidden';
-    const points = [[0, 0], [100, 0], [0, 100]].map(([x, y]) => {
-      const span = el.ownerDocument.createElement('span');
-      span.style.cssText = `all:initial;display:block;position:absolute;left:${x}%;top:${y}%;width:0;height:0;visibility:hidden;pointer-events:none`;
-      layer.append(span);
-      return span;
-    });
-    root.append(layer);
-    probes = { layer, points };
-    probeSets.set(el, probes);
-  }
-
-  const box = el.jellyBox();
-  const rect = el.getBoundingClientRect();
-  const sx = el.offsetWidth > 0 ? rect.width / el.offsetWidth : 1;
-  const sy = el.offsetHeight > 0 ? rect.height / el.offsetHeight : 1;
-  const geometry: PointerGeometry = { screenX: box.screenX, screenY: box.screenY, sx: sx > 0.001 ? sx : 1, sy: sy > 0.001 ? sy : 1 };
-
-  if (probes) {
-    const style = getComputedStyle(probes.layer);
-    const width = parseFloat(style.width);
-    const height = parseFloat(style.height);
-    const [o, x, y] = probes.points.map((probe) => probe.getBoundingClientRect());
-    const ax = (x!.left - o!.left) / width;
-    const ay = (x!.top - o!.top) / width;
-    const bx = (y!.left - o!.left) / height;
-    const by = (y!.top - o!.top) / height;
-    const det = ax * by - bx * ay;
-    const deviation = Math.max(Math.abs(ax - 1), Math.abs(ay), Math.abs(bx), Math.abs(by - 1));
-
-    if (Math.abs(det) > 1e-6 && deviation > 1e-4) {
-      geometry.inverse = [by / det, -bx / det, -ay / det, ax / det];
-    }
-  }
-
-  return geometry;
-}
-
-// CSS px past the outline's deepest point that the rim stroke (3 px wide), its antialiasing, and filtering can reach
-const BAND_MARGIN = 6;
-
-const BAND_PROBES = 5;
-const BAND_COST = 1.5;
-const BAND_MEAN = 20;
-const BAND_RESIZE = 0.1;
-
-interface BandProbe {
-  width: number;
-  height: number;
-  dpr: number;
-  connection: ResizeObserver | null;
-  name: string;
-  material: Readonly<MaterialRecord>;
-  samples: number[];
-  band?: boolean;
-}
-
-const stretchProbes = new WeakMap<HTMLCanvasElement | OffscreenCanvas, BandProbe>();
-
-function bandProbeFor (canvas: HTMLCanvasElement | OffscreenCanvas, el: DropletElement, material: Readonly<MaterialRecord>): BandProbe {
-  const { width, height } = canvas;
-  const { dpr, resizeObserver: connection, material: name } = el;
-  let probe = stretchProbes.get(canvas);
-
-  if (!probe || probe.dpr !== dpr || probe.connection !== connection || probe.name !== name ||
-      Math.abs(width / probe.width - 1) >= BAND_RESIZE || Math.abs(height / probe.height - 1) >= BAND_RESIZE ||
-      (probe.material !== material && JSON.stringify(probe.material) !== JSON.stringify(material))) {
-    probe = { width, height, dpr, connection, name, material, samples: [] };
-    stretchProbes.set(canvas, probe);
-  }
-
-  probe.material = material;
-  return probe;
-}
-
-function recordBandProbe (probe: BandProbe, elapsed: number): void {
-  const { samples } = probe;
-
-  samples.push(elapsed);
-
-  if (samples.length < BAND_PROBES) return;
-
-  // Zero or all-whole-ms samples mean the clock can't time one draw, so the mean of BAND_MEAN draws decides
-  const coarse = samples.length > BAND_PROBES || samples.some((ms) => ms === 0) || samples.every(Number.isInteger);
-
-  if (!coarse) {
-    probe.band = [...samples].sort((a, b) => a - b)[BAND_PROBES >> 1]! > BAND_COST;
-  } else if (samples.length === BAND_MEAN) {
-    probe.band = samples.reduce((a, b) => a + b, 0) / BAND_MEAN > BAND_COST;
-  }
-
-  if (probe.band !== undefined) samples.length = 0;
-}
-
-function innerBox (points: ReadonlyArray<{ x: number; y: number }>, b: Bounds, margin: number): Bounds | null {
-  const n = points.length;
-  if (n < 3) return null;
-
-  const right = b.x + b.w;
-  const bottom = b.y + b.h;
-  const tension = DEFAULT_CONFIG.curveTension;
-  let depth = 0;
-
-  // Each spline segment stays inside its control hull, which must clear the box on at least one side.
-  for (let i = 0; i < n; i++) {
-    const p0 = points[(i + n - 1) % n]!;
-    const p1 = points[i]!;
-    const p2 = points[(i + 1) % n]!;
-    const p3 = points[(i + 2) % n]!;
-    const x1 = p1.x + ((p2.x - p0.x) * tension) / 6;
-    const y1 = p1.y + ((p2.y - p0.y) * tension) / 6;
-    const x2 = p2.x - ((p3.x - p1.x) * tension) / 6;
-    const y2 = p2.y - ((p3.y - p1.y) * tension) / 6;
-
-    depth = Math.max(depth, Math.min(
-      Math.max(p1.x, p2.x, x1, x2) - b.x,
-      right - Math.min(p1.x, p2.x, x1, x2),
-      Math.max(p1.y, p2.y, y1, y2) - b.y,
-      bottom - Math.min(p1.y, p2.y, y1, y2),
-    ));
-  }
-
-  const inset = depth + margin;
-  const w     = b.w - 2 * inset;
-  const h     = b.h - 2 * inset;
-
-  return w > 0 && h > 0 ? { x: b.x + inset, y: b.y + inset, w, h } : null;
-}
-
-// Filters only the ring that holds the rim, since a software canvas filters a stretched draw at about 4× (2.4 ms
-// against 0.55 ms on the hero card in Firefox); device-px edges keep the passes from overlapping or leaving a seam
-function presentBanded (ctx: CanvasRenderingContext2D, block: HTMLCanvasElement, blockW: number, blockH: number, device: DOMMatrix, path: Path2D, x0: number, y0: number, boxW: number, boxH: number, inner: Bounds): boolean {
-  const { a, d, e, f } = device;
-
-  if (a <= 0 || d <= 0) return false;
-
-  const center = device.transformPoint({ x: inner.x + inner.w / 2, y: inner.y + inner.h / 2 });
-  if (!ctx.isPointInPath(path, center.x, center.y)) return false;
-
-  const ix0 = Math.ceil(a * inner.x + e);
-  const ix1 = Math.floor(a * (inner.x + inner.w) + e);
-  const iy0 = Math.ceil(d * inner.y + f);
-  const iy1 = Math.floor(d * (inner.y + inner.h) + f);
-
-  if (ix1 - ix0 < 2 || iy1 - iy0 < 2) return false;
-
-  const ox0 = a * x0 + e;
-  const ox1 = a * (x0 + boxW) + e;
-  const oy0 = d * y0 + f;
-  const oy1 = d * (y0 + boxH) + f;
-  const sx  = (x: number): number => ((x - e) / a - x0) * blockW / boxW;
-  const sy  = (y: number): number => ((y - f) / d - y0) * blockH / boxH;
-  const put = (left: number, top: number, right: number, bottom: number): void => {
-    if (right > left && bottom > top) {
-      ctx.drawImage(block, sx(left), sy(top), sx(right) - sx(left), sy(bottom) - sy(top), left, top, right - left, bottom - top);
-    }
-  };
-
-  ctx.save();
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  put(ix0, iy0, ix1, iy1);
-  ctx.imageSmoothingEnabled = true;
-  ctx.setTransform(device);
-  ctx.clip(path);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  put(ox0, oy0, ox1, iy0);
-  put(ox0, iy1, ox1, oy1);
-  put(ox0, iy0, ix0, iy1);
-  put(ix1, iy0, ox1, iy1);
-  ctx.restore();
-
-  return true;
-}
-
 // CSS px: antialiasing clearance from the canvas edge, and the overhang ceiling; MAX_CANVAS_PX is device px per canvas side
 const OVERHANG_MARGIN = 2;
 const MAX_OVERHANG = 512;
@@ -481,127 +129,18 @@ const IDLE_HOVER = 1.25;
 // ms a grown overhang outlasts the motion, so back-to-back presses don't reallocate the canvas
 const OVERHANG_SHRINK_DELAY = 1500;
 
-// Freezes bodies so update(0)'s volume pass and soft knee can't reshape the repaint; the undo restores impulses too
-function holdPhysics (bodies: Iterable<DropletBody>): () => void {
-  const saved = [...bodies].map((body) => ({
-    frozen:     body.frozen,
-    body,
-    state:      { ...body.state },
-    lean:       body.lean,
-    leanAmount: body.leanAmount,
-    membrane:   body.membrane,
-    values:     body.membrane.map((p) => [p.d, p.v, p.z, p.zv] as const),
-  }));
-
-  for (const { body } of saved) {
-    body.frozen = true;
-  }
-
-  return () => {
-    for (const { body, frozen, state, lean, leanAmount, membrane, values } of saved) {
-      body.frozen = frozen;
-      Object.assign(body.state, state);
-      body.lean       = lean;
-      body.leanAmount = leanAmount;
-      body.membrane   = membrane;
-
-      membrane.forEach((p, i) => {
-        [p.d, p.v, p.z, p.zv] = values[i]!;
-      });
-    }
-  };
-}
-
-// Out-of-gamut color(srgb) channels serialize negative or above 1, and Chromium writes tiny ones as 3.9e-8
-const COLOR_NUMBER = /-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?/gi;
-
-const unit = (channel: number): number => Math.max(0, Math.min(1, channel));
-
 const COLOR_PROBES = 12;
+
+function slackAt (m: DOMMatrix, w: number, h: number, x: number, y: number, slack: number): number {
+  const px = m.a * x + m.c * y + m.e;
+  const py = m.b * x + m.d * y + m.f;
+
+  return Math.min(slack, px, w - px, py, h - py);
+}
 
 // Exactly colorString's two outputs
 const CANVAS_RGB  = /^rgb\((\d+), (\d+), (\d+)\)$/;
 const CANVAS_RGBA = /^rgba\((\d+), (\d+), (\d+), (\d*\.?\d+)\)$/;
-
-// An instant control reads its raw token, so a hex fill reaches here unconverted
-const HEX_COLOR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-
-export function rgbOf (color: string): RGB {
-  const text = color.trim();
-
-  if (text.startsWith('#')) {
-    if (!HEX_COLOR.test(text)) return [0, 0, 0];
-
-    const digits  = text.length <= 5 ? [...text.slice(1)].map((c) => c + c).join('') : text.slice(1);
-    const channel = (i: number): number => parseInt(digits.slice(i, i + 2), 16) / 255;
-
-    return [channel(0), channel(2), channel(4)];
-  }
-
-  const [r = 0, g = 0, b = 0] = (text.match(COLOR_NUMBER) ?? []).map(Number);
-
-  return text.startsWith('color(') ? [unit(r), unit(g), unit(b)] : [r / 255, g / 255, b / 255];
-}
-
-// Self-overdraw keeps the color and roughly doubles a small alpha, so eleven rounds take 1/255 to opaque
-function thicken (target: CanvasRenderingContext2D, area: Area): void {
-  target.save();
-  target.setTransform(1, 0, 0, 1, 0, 0);
-  target.globalAlpha = 1;
-  target.globalCompositeOperation = 'source-over';
-
-  for (let i = 0; i < 11; i++) target.drawImage(target.canvas, 0, 0, area.w, area.h, 0, 0, area.w, area.h);
-
-  target.restore();
-}
-
-function regionKey (region: ResolvedRegion): string {
-  return `${region.top},${region.right},${region.bottom},${region.left}`;
-}
-
-function contains (region: ResolvedRegion, x: number, y: number): boolean {
-  return y >= region.top && y < region.bottom && x >= region.left && x < region.right;
-}
-
-type Box = { left: number; top: number; right: number; bottom: number };
-
-function covers (region: ResolvedRegion, box: Box): boolean {
-  return region.left <= box.left && region.right >= box.right && region.top <= box.top && region.bottom >= box.bottom;
-}
-
-// Whether the parts of box outside region each sit wholly inside one of the others
-function remainderCovered (region: ResolvedRegion, others: ResolvedRegion[], box: Box): boolean {
-  const middleTop    = Math.max(box.top, region.top);
-  const middleBottom = Math.min(box.bottom, region.bottom);
-
-  const rest: Box[] = [
-    { left: box.left, right: box.right, top: box.top, bottom: Math.min(box.bottom, region.top) },
-    { left: box.left, right: box.right, top: Math.max(box.top, region.bottom), bottom: box.bottom },
-    { left: box.left, right: Math.min(box.right, region.left), top: middleTop, bottom: middleBottom },
-    { left: Math.max(box.left, region.right), right: box.right, top: middleTop, bottom: middleBottom },
-  ].filter((part) => part.right > part.left && part.bottom > part.top);
-
-  return rest.every((part) => others.some((other) => covers(other, part)));
-}
-
-function overlaps (region: ResolvedRegion, box: Box): boolean {
-  return box.right > region.left && box.left < region.right && box.bottom > region.top && box.top < region.bottom;
-}
-
-function meet (a: ResolvedRegion, b: ResolvedRegion): ResolvedRegion | null {
-  const region = {
-    top:     Math.max(a.top, b.top),
-    right:   Math.min(a.right, b.right),
-    bottom:  Math.min(a.bottom, b.bottom),
-    left:    Math.max(a.left, b.left),
-    feather: Math.max(a.feather, b.feather),
-  };
-
-  return region.top < region.bottom && region.left < region.right ? region : null;
-}
-
-// Overlap passes past this drop, zone passes never; real scenes cross a control with one or two regions
-const MAX_ZONE_PASSES = 16;
 
 export class DropletElement extends HTMLElementBase implements DropletComponent {
 
@@ -649,8 +188,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   scopeUnsubscribe: (() => void) | null = null;
 
   refreshMaterial (): void {
-    const name   = this.material;
-    let record   = materialRecord(name, this.ownerDocument);
+    const lit    = this.motionProfile.lit;
+    const name   = lit ? this.material : 'matte';
+    let record   = lit ? materialRecord(name, this.ownerDocument) : MATTE;
 
     if (!record) {
       let seen = warnedMaterials.get(this.ownerDocument);
@@ -668,7 +208,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       record = MATTE;
     }
 
-    const knob   = parseFloat(this.getAttribute('gloss') ?? '');
+    const knob   = lit ? parseFloat(this.getAttribute('gloss') ?? '') : NaN;
     const gloss  = Number.isFinite(knob) ? Math.min(1, Math.max(0, knob)) : record.sharpness;
     const before = lightSignature(this.litLights());
 
@@ -685,7 +225,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
   }
 
-  extraBodies = new Map<DropletBody, Partial<DropletConfig>>();
+  extraBodies = new Map<DropletBody, readonly [Partial<DropletConfig>, Partial<DropletConfig>]>();
 
   materialRecordCache: Readonly<MaterialRecord> = MATTE;
   glossKnob = MATTE.sharpness;
@@ -805,6 +345,16 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return this.resolution().config;
   }
 
+  // Before the first resolve, the tag decides it as the resolver will
+  get motionProfile (): MotionProfile {
+    return this.resolvedRecord?.motion ?? (isLegacy(this) ? JELLY_MOTION : DROPLET_MOTION);
+  }
+
+  // From the baseline, not the record: config.curveTension never reached paint in Jelly UI
+  get paintTension (): number {
+    return this.motionProfile.baseline.curveTension;
+  }
+
   // Sits below any feel preset
   profile (): Partial<DropletConfig> {
     return {};
@@ -860,8 +410,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.applyResolved(next);
 
-    for (const [body, profile] of this.extraBodies) {
-      this.applyResolved(this.resolveFor(profile), body);
+    for (const [body, [profile, jelly]] of this.extraBodies) {
+      this.applyResolved(this.resolveFor(profile, jelly), body);
     }
 
     return next;
@@ -899,31 +449,30 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   // Re-resolved with the main body; profile is its layer, like profile() for the main body
-  createBody (shape: Shape, profile: Partial<DropletConfig> = {}): DropletBody {
+  createBody (shape: Shape, profile: Partial<DropletConfig> = {}, jelly: Partial<DropletConfig> = profile): DropletBody {
     if (!this.usesResolver) {
-      return this.adoptBody(new DropletBody({ ...shape, config: { ...profile } }));
+      return this.adoptBody(new DropletBody({ ...shape, config: { ...(this.motionProfile.extras ? profile : jelly) } }));
     }
 
-    const record = this.resolveFor(profile);
+    const record = this.resolveFor(profile, jelly);
     const body   = this.adoptBody(new DropletBody({ ...shape, config: { ...record.config } }));
 
     this.seedResolved(body, record);
-    this.extraBodies.set(body, profile);
+    this.extraBodies.set(body, [profile, jelly]);
 
     return body;
   }
 
-  // Call on every body built outside createBody; a jelly-* tag keeps Jelly UI's fixed reach, hard clamp, and per-call step
+  // Call on every body built outside createBody
   adoptBody (body: DropletBody): DropletBody {
     body.leanGain = this.motionGain;
-
-    if (isLegacy(this)) {
-      body.sizeAwareReach = false;
-      body.softLimits     = false;
-      body.tunedRate    = false;
-    }
+    body.mode     = this.motionProfile.body;
 
     return body;
+  }
+
+  bodyRecord (body: DropletBody): Resolved | undefined {
+    return appliedRecords.get(body);
   }
 
   resolution (): Resolved {
@@ -932,6 +481,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // Shared by every body, so a multi-membrane component can't drift between them
   axisInputs (): Omit<ResolveInputs, 'profile'> & { feel: string | null } {
+    if (isLegacy(this)) {
+      return { feel: null, knobs: {}, raw: this.rawConfig, quality: 'medium', document: this.ownerDocument, legacy: true };
+    }
+
     const attribute = this.getAttribute('feel');
     // Trimmed like the scope path, whose custom property the CSS engine trims
     const feel = attribute === null ? readScopedAxis(this, 'feel') : attribute.trim();
@@ -950,28 +503,19 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       raw:      this.rawConfig,
       quality:  this.quality,
       document: this.ownerDocument,
-      // Provisional: a jelly-* tag that names a feel has opted into the fork, so it resolves as droplet-* does
-      legacy:   isLegacy(this) && !feel,
     };
   }
 
-  resolveFor (profile: Partial<DropletConfig>): Resolved {
+  // A jelly-* tag resolves with `jelly`, a droplet-* tag with `profile`
+  resolveFor (profile: Partial<DropletConfig>, jelly: Partial<DropletConfig> = profile): Resolved {
     const inputs = this.axisInputs();
 
-    return resolveConfig({ profile: inputs.legacy ? this.legacyProfile(profile) : profile, ...inputs });
-  }
-
-  /* The profile a jelly-* record takes, for a component whose profile has moved off Jelly UI's */
-  legacyProfile (profile: Partial<DropletConfig>): Partial<DropletConfig> {
-    return profile;
+    return resolveConfig({ profile: inputs.legacy ? jelly : profile, ...inputs });
   }
 
   // So the next applyResolved compares against it instead of rebuilding a matching membrane
   seedResolved (body: DropletBody, resolved: Resolved): void {
     appliedRecords.set(body, resolved);
-    body.sizeAwareReach = !resolved.legacy;
-    body.softLimits     = !resolved.legacy;
-    body.tunedRate    = !resolved.legacy;
   }
 
   applyResolved (resolved: Resolved, body: DropletBody | null = this.body): void {
@@ -980,10 +524,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     body.leanGain = this.motionGain;
-    // A jelly-* tag that names a feel resolves as droplet-*, reach, clamp, and time step included
-    body.sizeAwareReach = !resolved.legacy;
-    body.softLimits     = !resolved.legacy;
-    body.tunedRate    = !resolved.legacy;
 
     const next = resolved.config;
     // Not body.config, which the body rewrites as it stores, so that comparison never settles
@@ -1035,17 +575,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   probe?: HTMLSpanElement;
   hostFocusTarget?: HTMLElement | null;
   hostFocusHandler?: (event: FocusEvent) => void;
-  pressPointerId: number | null = null;
-  keyboardActive = false;
   idleWatched = false;
   idleHover: boolean | undefined = undefined;
   // True while a wave may be traveling, so runFrame scans for one only then
   waving = false;
-  private activationTarget?: HTMLElement;
-  private pressDisabled?: () => boolean;
-  activationPointerId: number | null = null;
-  cancelPointerClick = false;
-  cancelExpiry = 0;
+  pressControl = new PressController(this);
   // Windows it hears droplet-motion-change from, so a document move unsubscribes the right ones
   motionViews: Window[] = [];
 
@@ -1161,7 +695,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       this.attributeObserver = new MutationObserver((records) => {
         this.textColorCache = undefined;
 
-        if (this.pressDisabled?.()) this.cancelPress();
+        this.pressControl.cancelIfDisabled();
 
         // A color= expression can lean on inline tokens or classes, so its on-color follows them
         if (this.hasAttribute('color') && records.some((record) => record.attributeName === 'style' || record.attributeName === 'class')) {
@@ -1185,7 +719,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     // Zoom changes the DPR without firing the ResizeObserver
     window.addEventListener('resize', this.onWindowResize, { passive: true });
 
-    this.lightUnsubscribe ??= subscribeLights(this);
+    if (this.motionProfile.lit) this.lightUnsubscribe ??= subscribeLights(this);
 
     if (this.litLights()) {
       watchRelight(this);
@@ -1212,19 +746,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   disconnectedCallback (): void {
-    if (this.body) this.body.flareRamp = null;
+    this.body?.clearFlare();
 
-    // Capture loss lands on the document, so a press held at removal would block the next one after reinsertion
-    if (this.pressPointerId !== null || this.keyboardActive || this.body?.state.pointerActive) {
-      this.pressPointerId = null;
-      this.keyboardActive = false;
-      this.body?.release(false);
-    } else if (this.body?.tunedRate) {
-      this.body.release(false);
-    }
-    this.activationPointerId = null;
-    this.cancelPointerClick = false;
-    clearTimeout(this.cancelExpiry);
+    this.pressControl.disconnect(this.body);
 
     engine.drop(this);
 
@@ -1456,8 +980,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // The engine's entry: frame(), then a same-frame repaint into a grown canvas when an outline neared its edge
   runFrame (dt: number): boolean {
-    // A plain jelly-* body keeps Jelly UI 1.1.0's step: the time since the wake, however short
-    if (this.wakeDt !== undefined && this.body?.tunedRate) dt = Math.max(dt, this.wakeDt);
+    // A droplet-* body's wake frame steps at least one engine interval; a jelly-* body keeps Jelly UI 1.1.0's raw dt
+    if (this.wakeDt !== undefined && this.body?.mode === 'droplet') dt = Math.max(dt, this.wakeDt);
 
     this.overflows.clear();
     this.paintedBodies.clear();
@@ -1500,7 +1024,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const body = this.body;
     const busy = keep && !(idling && !crowded && body && !body.state.pointerActive && !body.waveActive);
 
-    this.deferrable = !!body?.tunedRate && idling && !busy && !this.colorEasing && !this.lightMoving;
+    this.deferrable = body?.mode === 'droplet' && idling && !busy && !this.colorEasing && !this.lightMoving;
 
     if (busy || this.colorEasing || this.lightMoving) {
       clearTimeout(this.shrinkTimer);
@@ -1514,7 +1038,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // True when the feel asks for resting motion; on screen, motion, and the budget are checked after
   idleConfigured (): boolean {
-    return (this.body?.config.idleRipple ?? 0) > 0 && this.isConnected && this.usesResolver && !isLegacy(this)
+    return (this.body?.config.idleRipple ?? 0) > 0 && this.isConnected && this.usesResolver && this.motionProfile.idle
       && this.idle !== 'none' && this.resolution().quality !== 'low';
   }
 
@@ -1523,7 +1047,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const idling = this.idleAdvance(dt, integrated);
 
     // A flare left rising when resting motion stops would hold the body awake with nothing to finish it
-    if (!idling && this.body) this.body.flareRamp = null;
+    if (!idling) this.body?.clearFlare();
 
     return idling;
   }
@@ -1643,7 +1167,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
   repaint (): void {
-    const restore = holdPhysics(new Set([...this.paintedBodies, ...(this.body ? [this.body] : []), ...this.extraBodies.keys()]));
+    const restores = [...new Set([...this.paintedBodies, ...(this.body ? [this.body] : []), ...this.extraBodies.keys()])].map((body) => body.hold());
 
     this.overflows.clear();
     this.frameDt = 0;
@@ -1653,7 +1177,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     } catch (error) {
       console.error(`${LOG_PREFIX} paint error`, error);
     } finally {
-      restore();
+      for (const restore of restores) restore();
     }
   }
 
@@ -1716,9 +1240,6 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     const centerX = cssW / 2 + cx;
     const centerY = cssH / 2 + cy;
-    const project: (point: SurfacePoint) => SurfacePoint = warp
-      ? (point) => warp(body.projectPoint(point))
-      : (point) => body.projectPoint(point);
 
     ctx.save();
     ctx.globalAlpha = alpha;
@@ -1732,27 +1253,33 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.paintedBodies.add(body);
 
     if (ring) {
-      const ringPoints = body.getSurfacePoints(ring.gap + ring.width / 2).map(project);
+      const outline = projectRing(body, ring.gap + ring.width / 2, warp, null);
 
-      this.noteReach(ctx, ringPoints, ring.width / 2, cssW);
-      traceSmoothPath(ctx, ringPoints);
+      this.noteReach(ctx, outline, ring.width / 2, cssW);
+      traceRing(ctx, outline, this.paintTension);
       ctx.lineWidth   = ring.width;
       ctx.strokeStyle = ring.color;
       ctx.lineJoin    = 'round';
       ctx.stroke();
     }
 
-    const points = body.getSurfacePoints().map(project);
+    // Only a custom painter reads points, so only it pays for the point objects and the frame
+    const custom  = !this.painterFailed && this.paintSurface !== DropletElement.prototype.paintSurface;
+    const objects = custom ? [] : null;
+    const points  = projectRing(body, 0, warp, objects);
+    const path    = new Path2D();
 
     this.noteReach(ctx, points, border ? border.width / 2 : 0, cssW);
+    traceRing(path, points, this.paintTension);
 
-    const frame = buildFrame({
+    const frame = objects && buildFrame({
       ctx,
-      points,
+      points:  objects,
       resting: body.isResting(),
       dpr:     ctx === this.ctx || cssW <= 0 ? this.dpr : ctx.canvas.width / cssW,
       width:   cssW,
       height:  cssH,
+      path,
     });
 
     ctx.fillStyle = surface;
@@ -1764,7 +1291,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     let painted = isolate;
 
-    if (!isolate && !this.painterFailed) {
+    if (!isolate && frame) {
       // A custom painter must not leak state into the border pass, another body, or the next frame
       ctx.save();
 
@@ -1781,7 +1308,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     // Outside the save/restore, so a failed painter's half-applied clip can't distort the matte fill
     if (!painted) {
-      ctx.fill(frame.path);
+      ctx.fill(path);
     }
 
     if (lights) {
@@ -1790,11 +1317,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       const sheen = { x: clamp(-body.state.tiltY * lean, 1 - AREA_PAD, AREA_PAD - 1), y: clamp(-body.state.tiltX * lean, 1 - AREA_PAD, AREA_PAD - 1) };
       const place = { centerX, centerY, cssW, cssH, rotation: body.state.rotateZ, scaleX, scaleY, sheen };
 
-      this.paintLit(ctx, frame.path, frame.points, lights, surface, place, (target) => {
+      // A custom painter can paint this body again inside redraw, which reuses the scratch ring
+      const lit = frame ? { x: points.x.slice(0, points.length), y: points.y.slice(0, points.length), length: points.length } : points;
+
+      this.paintLit(ctx, path, lit, lights, surface, place, (target) => {
         target.fillStyle = surface;
 
-        if (this.painterFailed) {
-          target.fill(frame.path);
+        if (!frame || this.painterFailed) {
+          target.fill(path);
           return;
         }
 
@@ -1807,52 +1337,43 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
           console.error(`${LOG_PREFIX} painter error`, error);
           target.restore();
           target.save();
-          target.fill(frame.path);
+          target.fill(path);
         } finally {
           target.restore();
         }
-      }, !isolate, this.painterFailed || this.paintSurface === DropletElement.prototype.paintSurface, body);
+      }, !isolate, !frame, body);
     }
 
     if (border) {
       ctx.lineWidth   = border.width;
       ctx.strokeStyle = border.color;
       ctx.lineJoin    = 'round';
-      ctx.stroke(frame.path);
+      ctx.stroke(path);
     }
 
     ctx.restore();
   }
 
   // points are in ctx's current space; records the CSS px the curve, half its stroke, and OVERHANG_MARGIN need past the edge
-  noteReach (ctx: CanvasRenderingContext2D, points: ReadonlyArray<{ x: number; y: number }>, stroke: number, cssW: number): void {
+  noteReach (ctx: CanvasRenderingContext2D, { x, y, length: n }: PointRing, stroke: number, cssW: number): void {
     const m    = ctx.getTransform();
     const w    = ctx.canvas.width;
     const h    = ctx.canvas.height;
     const unit = cssW > 0 ? w / cssW : 1;
-    const n    = points.length;
 
     // Control points can overshoot the samples, so bound them the way innerBox() does
-    const t = DEFAULT_CONFIG.curveTension / 6;
+    const t = this.paintTension / 6;
 
     let slack = Infinity;
 
-    const reach = (x: number, y: number): void => {
-      const px = m.a * x + m.c * y + m.e;
-      const py = m.b * x + m.d * y + m.f;
-
-      slack = Math.min(slack, px, w - px, py, h - py);
-    };
-
     for (let i = 0; i < n; i++) {
-      const p0 = points[(i - 1 + n) % n]!;
-      const p1 = points[i]!;
-      const p2 = points[(i + 1) % n]!;
-      const p3 = points[(i + 2) % n]!;
+      const i0 = (i - 1 + n) % n;
+      const i2 = (i + 1) % n;
+      const i3 = (i + 2) % n;
 
-      reach(p1.x, p1.y);
-      reach(p1.x + (p2.x - p0.x) * t, p1.y + (p2.y - p0.y) * t);
-      reach(p2.x - (p3.x - p1.x) * t, p2.y - (p3.y - p1.y) * t);
+      slack = slackAt(m, w, h, x[i]!, y[i]!, slack);
+      slack = slackAt(m, w, h, x[i]! + (x[i2]! - x[i0]!) * t, y[i]! + (y[i2]! - y[i0]!) * t, slack);
+      slack = slackAt(m, w, h, x[i2]! - (x[i3]! - x[i]!) * t, y[i2]! - (y[i3]! - y[i]!) * t, slack);
     }
 
     const widest = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) / unit;
@@ -1919,6 +1440,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // null paints as unlit; a material's default rig stands in on a page with no lights
   litLights (): readonly Light[] | null {
+    if (!this.motionProfile.lit) return null;
+
     const generation = lightGeneration();
 
     if (this.litGeneration !== generation) {
@@ -1951,611 +1474,20 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return this.textColorCache;
   }
 
-  // With painted false, redraw draws the body; solid says it only fills path with surface; points are in ctx's current space
   paintLit (
     ctx: CanvasRenderingContext2D,
     path: Path2D,
-    points: ReadonlyArray<{ x: number; y: number }>,
+    points: PointRing,
     lights: readonly Light[],
     surface: string,
-    place: { centerX: number; centerY: number; cssW: number; cssH: number; rotation: number; scaleX: number; scaleY: number; sheen?: { x: number; y: number } },
+    place: LitPlace,
     redraw: (target: CanvasRenderingContext2D) => void,
     painted = true,
     solid = false,
     owner: object | null = null,
     extra: readonly string[] = [],
   ): void {
-    if (!points.length) {
-      if (!painted) redraw(ctx);
-      return;
-    }
-
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-
-    for (const point of points) {
-      if (point.x < minX) minX = point.x;
-      if (point.y < minY) minY = point.y;
-      if (point.x > maxX) maxX = point.x;
-      if (point.y > maxY) maxY = point.y;
-    }
-
-    const bounds: Bounds = { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
-
-    const { centerX, centerY, cssW, cssH, rotation, scaleX, scaleY } = place;
-
-    const positional = lights.some(anchored);
-    const canvas     = 'getBoundingClientRect' in ctx.canvas ? ctx.canvas as HTMLCanvasElement : null;
-
-    let rect = canvas ? this.lightRects.get(canvas) : undefined;
-
-    if (!rect && positional && canvas) {
-      const measured = canvas.getBoundingClientRect();
-
-      if (measured.width > 0 && measured.height > 0) {
-        rect = measured;
-        this.lightRects.set(canvas, rect);
-      }
-    }
-
-    // Canvas CSS px to viewport px per axis (an ancestor transform can scale the canvas)
-    const unitX = rect && cssW > 0 ? rect.width / cssW : 1;
-    const unitY = rect && cssH > 0 ? rect.height / cssH : 1;
-    const cos   = Math.cos(rotation);
-    const sin   = Math.sin(rotation);
-    const bx    = (bounds.x + bounds.w / 2) * scaleX;
-    const by    = (bounds.y + bounds.h / 2) * scaleY;
-    const hw    = (bounds.w / 2) * scaleX;
-    const hh    = (bounds.h / 2) * scaleY;
-    const vx    = (rect?.left ?? 0) + (centerX + cos * bx - sin * by) * unitX;
-    const vy    = (rect?.top ?? 0) + (centerY + sin * bx + cos * by) * unitY;
-    const ex    = (Math.abs(cos) * hw + Math.abs(sin) * hh) * unitX;
-    const ey    = (Math.abs(sin) * hw + Math.abs(cos) * hh) * unitY;
-    const box   = { left: vx - ex, right: vx + ex, top: vy - ey, bottom: vy + ey };
-
-    const everywhere: Light[] = [];
-    const zones = new Map<string, { region: ResolvedRegion; lights: Light[] }>();
-
-    for (const light of lights) {
-      const region = light.region;
-
-      if (!region || covers(region, box)) {
-        everywhere.push(light);
-        continue;
-      }
-
-      if (!overlaps(region, box)) continue;
-
-      const key  = regionKey(region);
-      const zone = zones.get(key) ?? { region, lights: [] };
-
-      zone.lights.push(light);
-      zones.set(key, zone);
-    }
-
-    // The center zone paints unmasked when the others cover the rest, so complementary regions meet seamlessly
-    let baseKey: string | null = null;
-
-    for (const [key, zone] of zones) {
-      const others = [...zones.values()].filter((other) => other !== zone).map((other) => other.region);
-
-      if (contains(zone.region, vx, vy) && remainderCovered(zone.region, others, box)) {
-        baseKey = key;
-        break;
-      }
-    }
-
-    // With easing off a raw token or keyword arrives, so its alpha is resolved
-    const opacity  = this.rgbaTuple(surface)[3];
-    const fill     = rgbOf(surface);
-    const material = this.materialRecordCache;
-
-    const gloss    = this.glossKnob;
-    const text     = this.materialText();
-
-    let hold: Light | null = null;
-
-    if (flashGuarded(lights)) {
-      const fills   = [fill, ...extra.map(rgbOf)];
-      // The painter's local frame, so the samples see the rotated body's gradients
-      const box     = {
-        x: vx, y: vy, ex: bounds.w / 2, ey: bounds.h / 2, rotation,
-        toView: [unitX * cos * scaleX, -unitX * sin * scaleY, unitY * sin * scaleX, unitY * cos * scaleY] as const,
-      };
-      const grid    = sampleGrid(cssW * unitX, cssH * unitY, fills.length);
-      const sampler = surfaceSampler(fills, text, lights, material, gloss, box, grid);
-      const plainly = (): number[] => surfaceSampler(fills, text, [], material, gloss, box, grid).levels(1);
-      const gate    = surfaceGate(this, owner ?? this, grid, this.ownerDocument, performance.now(), plainly);
-      const full    = sampler.levels(1);
-      const asked   = gate.check(full);
-
-      let gain    = 1;
-      let only: number | undefined;
-      let showing = full;
-
-      if (!asked.ok) {
-        relightAfter(this, asked.wait);
-
-        // Side-light shadow brightens as gain falls, so a bisected gain can miss; the last held gain, then 0, back it up
-        const search = (mask?: number): number | null => {
-          const fits = (g: number): boolean => gate.check(sampler.levels(g, mask)).ok;
-
-          // A hold keeps its gain until a slot frees, which spares the search and can't oscillate
-          if (mask === undefined && gate.gain < 1 && fits(gate.gain)) return gate.gain;
-
-          let lo = 0;
-          let hi = 1;
-
-          for (let i = 0; i < 10; i++) {
-            const mid = (lo + hi) / 2;
-
-            if (fits(mid)) lo = mid;
-            else hi = mid;
-          }
-
-          return [lo, gate.gain, 0].find(fits) ?? null;
-        };
-
-        // Lights that reach held points only dim alone, so the rest of the surface keeps its light
-        let alone = 0;
-
-        lights.forEach((_, i) => {
-          const bit = 1 << i;
-
-          if (sampler.masks.some((mask) => mask & bit) && sampler.masks.every((mask, p) => !(mask & bit) || asked.blocked[p])) alone |= bit;
-        });
-
-        const part = alone ? search(alone) : null;
-
-        if (part !== null) {
-          gain = part;
-          only = alone;
-        } else {
-          gain = search() ?? 0;
-        }
-
-        showing = sampler.levels(gain, only);
-      }
-
-      gate.record(showing, only === undefined ? gain : 1, lights === PLAIN_LIGHTS, gain < 1);
-
-      if (gain < 1) {
-        const dimmed = new Set(lights.filter((_, i) => only === undefined || only & (1 << i)));
-        const dim    = (list: Light[]): Light[] => list.map((light) => (dimmed.has(light) ? Object.freeze({ ...light, intensity: light.intensity * gain }) : light));
-
-        everywhere.splice(0, everywhere.length, ...dim(everywhere));
-
-        for (const zone of zones.values()) zone.lights = dim(zone.lights);
-
-        if (only === undefined) hold = normalizeLight({ kind: 'ambient', intensity: gain, id: '~hold' });
-      }
-
-      // A plain transition that lands draws as unlit does, so its last frame matches the unlit path exactly
-      if (lights === PLAIN_LIGHTS && gain === 1) {
-        if (!painted) redraw(ctx);
-        return;
-      }
-    }
-
-    // The painting space to viewport px, so caustics run continuously across controls
-    const toViewport = new DOMMatrix()
-      .translateSelf(rect?.left ?? 0, rect?.top ?? 0)
-      .scaleSelf(unitX, unitY)
-      .translateSelf(centerX, centerY)
-      .rotateSelf((rotation * 180) / Math.PI)
-      .scaleSelf(scaleX, scaleY);
-    const still = this.reducedMotion;
-    const time  = still ? 0 : performance.now() / 1000;
-
-    const shadingFor = (zoneLights: Light[]): Shaded => {
-      const seen = incidences(zoneLights, vx, vy, rotation);
-
-      return { shading: shade(fill, text, seen.ambient, seen.lights, material), ambient: seen.ambient, caustics: causticsOf(zoneLights) };
-    };
-
-    const shadeInto = (target: CanvasRenderingContext2D, zoneLights: Light[], phase: ShadePhase = 'all', known: Shaded | null = null): void => {
-      if (!zoneLights.length) return;
-
-      const { shading, ambient, caustics } = known ?? shadingFor(zoneLights);
-
-      if (caustics.length && !still && phase !== 'fixed') this.lightMoving = true;
-
-      target.save();
-      paintShading(target, path, bounds, shading, material, gloss, { points, fill, toViewport, time, ambient, caustics }, phase);
-      target.restore();
-    };
-
-    const device = ctx.getTransform();
-    const pxW    = ctx.canvas.width;
-    const pxH    = ctx.canvas.height;
-    const area   = deviceArea(device, bounds, pxW, pxH);
-
-    if (area.w <= 0 || area.h <= 0) {
-      if (!painted) redraw(ctx);
-      return;
-    }
-
-    // A blend over a partly covered pixel paints its neutral color (screen's black, multiply's white) into
-    // the uncovered part, a fringe on every edge; so light shades an opaque copy that takes its alpha back
-    const faint = ctx.globalAlpha < 0.999 || opacity < 1;
-    const plain = solid && !faint;
-
-    // A wobbling or sliding body under steady light reuses its shading, stretched; only the live layers repaint
-    const cachedShade = (key: object, zoneLights: Light[]): ShadeEntry | null => {
-      const scale = Math.hypot(device.a, device.b) || 1;
-      const sig   = [
-        surface, text?.join(',') ?? '', material.diffuse, material.specular, material.sharpness, material.rim, gloss,
-        lightSignature(zoneLights, true), capKey(zoneLights), Math.round(rotation * 100), Math.round(scale * 20),
-        zoneLights.some((light) => light.kind === 'point') ? `${Math.round(vx / 2)},${Math.round(vy / 2)}` : '',
-      ].join('|');
-
-      const entry   = shadeCaches.get(key);
-      const stretch = entry ? Math.max(Math.abs(bounds.w / entry.bounds.w - 1), Math.abs(bounds.h / entry.bounds.h - 1)) : Infinity;
-      const now     = performance.now();
-
-      // The body's layout size, which a resize sets exactly and the outline's ripple or wave never moves
-      const layout  = key as { width?: number; height?: number };
-      const layoutW = layout.width ?? bounds.w;
-      const layoutH = layout.height ?? bounds.h;
-
-      if (entry && (layoutW !== entry.seenW || layoutH !== entry.seenH)) {
-        entry.changedAt = now;
-        entry.seenW = layoutW;
-        entry.seenH = layoutH;
-      }
-
-      const running = !!entry && now - entry.changedAt < SHADE_SETTLE;
-      const pending = !!entry && (layoutW !== entry.shadedW || layoutH !== entry.shadedH);
-
-      if (entry && entry.key === sig && stretch < (running ? RUN_STRETCH : SHADE_STRETCH) && (running || !pending)) {
-        // Awake until the size holds, so the settled frame re-shades at the size it landed on
-        if (pending) this.lightMoving = true;
-
-        return entry;
-      }
-
-      const boxW   = bounds.w + 2 * AREA_PAD;
-      const boxH   = bounds.h + 2 * AREA_PAD;
-      const canvas = entry?.canvas ?? ctx.canvas.ownerDocument.createElement('canvas');
-      const w      = Math.max(1, Math.ceil(boxW * scale));
-      const h      = Math.max(1, Math.ceil(boxH * scale));
-
-      if (canvas.width !== w)  canvas.width  = w;
-      if (canvas.height !== h) canvas.height = h;
-
-      const c = canvas.getContext('2d');
-
-      if (!c) return null;
-
-      c.setTransform(1, 0, 0, 1, 0, 0);
-      c.globalCompositeOperation = 'source-over';
-      c.globalAlpha = 1;
-      c.clearRect(0, 0, w, h);
-      c.setTransform(w / boxW, 0, 0, h / boxH, -(bounds.x - AREA_PAD) * (w / boxW), -(bounds.y - AREA_PAD) * (h / boxH));
-      c.fillStyle = surface;
-      c.fillRect(bounds.x - AREA_PAD, bounds.y - AREA_PAD, boxW, boxH);
-
-      const known = shadingFor(zoneLights);
-
-      shadeInto(c, zoneLights, 'fixed', known);
-
-      // Decided once per entry: the stretch stays under RUN_STRETCH until the next rebuild, so the path never flips mid-run
-      const reach  = 1 + RUN_STRETCH + 0.01;
-      const liveOk = w * reach <= LIVE_SIDE && h * reach <= LIVE_SIDE && w * h * reach * reach <= LIVE_PIXELS;
-      const live   = liveOk ? entry?.live ?? null : null;
-
-      if (entry?.live && !live) {
-        entry.live.width  = 0;
-        entry.live.height = 0;
-      }
-
-      const fresh: ShadeEntry = {
-        key: sig, canvas, bounds: { ...bounds }, ...known,
-        live, liveOk, liveKey: '', liveW: 0, liveH: 0, liveTouched: now,
-        shadedW: layoutW, shadedH: layoutH, seenW: layoutW, seenH: layoutH, changedAt: entry?.changedAt ?? -Infinity,
-      };
-
-      if (entry) liveLayers.delete(entry);
-      if (live) liveLayers.add(fresh);
-
-      shadeCaches.set(key, fresh);
-
-      return fresh;
-    };
-
-    const lit        = baseKey ? [...everywhere, ...zones.get(baseKey)!.lights] : everywhere;
-    const baseLights = lit.length || !hold ? lit : [hold];
-    const zoned      = rect !== undefined && zones.size > (baseKey ? 1 : 0);
-    const cached     = plain && !painted && !zoned && owner && baseLights.length ? cachedShade(owner, baseLights) : null;
-
-    // One opaque, pre-shaded draw through the outline's clip: no blend touches an edge pixel, and a second draw
-    // would apply the edge coverage twice. Not a pattern: a per-frame pattern from the live canvas stalls Firefox 90–270 ms
-    if (cached) {
-      const w     = cached.canvas.width;
-      const h     = cached.canvas.height;
-      const boxW  = bounds.w + 2 * AREA_PAD;
-      const boxH  = bounds.h + 2 * AREA_PAD;
-      const now   = performance.now();
-      const scale = Math.hypot(device.a, device.b) || 1;
-
-      // The live layers redraw only when the outline moves (or caustics play), so a resting body is one draw
-      const moving = cached.caustics.length > 0 || material.rim > 0 || material.glint > 0 || material.transmission > 0 || material.meniscus > 0;
-
-      // While a resize runs, a layer stretched past SHARP_STRETCH is built at the outline's size
-      const fitW  = Math.max(1, Math.ceil(boxW * scale));
-      const fitH  = Math.max(1, Math.ceil(boxH * scale));
-      const sizing = now - cached.changedAt < SHADE_SETTLE || cached.shadedW !== cached.seenW || cached.shadedH !== cached.seenH;
-      // Only a resize takes that route: a wobble keeps the cached size, which measures cheaper in Chromium and WebKit
-      const nearW  = Math.abs(fitW / w - 1) < SHARP_STRETCH;
-      const nearH  = Math.abs(fitH / h - 1) < SHARP_STRETCH;
-      const exact  = !sizing || (nearW && nearH);
-      // Firefox resamples a canvas scaled on both axes per pixel (1.6–2.1 ms at 1369 × 803) and on one in 0.3–0.45 ms, so a near axis keeps the cache's size
-      const liveW = exact || nearW ? w : fitW;
-      const liveH = exact || nearH ? h : fitH;
-
-      const sheenX = place.sheen?.x ?? 0;
-      const sheenY = place.sheen?.y ?? 0;
-
-      let block: HTMLCanvasElement | null = cached.canvas;
-      let blockW = w;
-      let blockH = h;
-
-      // A frame that reuses the caustics keeps the engine awake for the next one
-      if (cached.caustics.length && !still) this.lightMoving = true;
-
-      if (moving) {
-        block = cached.liveOk ? this.liveLayer(cached, liveW, liveH, exact, !sizing, now, (lc) => {
-          lc.setTransform(liveW / boxW, 0, 0, liveH / boxH, -(bounds.x - AREA_PAD) * (liveW / boxW), -(bounds.y - AREA_PAD) * (liveH / boxH));
-          shadeInto(lc, baseLights, 'live', cached);
-        }, [
-          `${material.glint},${material.transmission},${material.meniscus}`,
-          points.filter((_, i) => i % Math.max(1, Math.floor(points.length / 12)) === 0).map((p) => `${Math.round(p.x * 4)},${Math.round(p.y * 4)}`).join(';'),
-          `${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.w)},${Math.round(bounds.h)}`,
-          cached.caustics.length ? `${Math.round(toViewport.e)},${Math.round(toViewport.f)},${still ? '' : Math.round(time * 30)}` : '',
-          `${Math.round(sheenX * 4)},${Math.round(sheenY * 4)}`,
-        ].join('#'), sheenX * liveW / boxW, sheenY * liveH / boxH) : null;
-
-        blockW = cached.liveW;
-        blockH = cached.liveH;
-      }
-
-      if (block) {
-        // Firefox's software canvas filters a fractionally placed image per pixel; near its cached size,
-        // or stretched with nothing crisp in it, unfiltered sampling stays within half a pixel
-        const axisAligned = Math.abs(device.b) < 1e-6 && Math.abs(device.c) < 1e-6;
-        const near        = Math.abs(device.a * boxW / blockW - 1) < SHARP_STRETCH && Math.abs(device.d * boxH / blockH - 1) < SHARP_STRETCH;
-        // Mirrors paintShading's live phase in material/index.ts
-        const rimOnly     = !cached.caustics.length && !material.glint && !material.transmission && !material.meniscus;
-
-        const stretched = axisAligned && !near && rimOnly && block !== cached.canvas && points.length >= 3;
-        const probe = stretched ? bandProbeFor(ctx.canvas, this, material) : null;
-
-        if (probe?.band) {
-          const inner = innerBox(points, bounds, BAND_MARGIN);
-
-          if (inner && presentBanded(ctx, block, blockW, blockH, device, path, bounds.x - AREA_PAD, bounds.y - AREA_PAD, boxW, boxH, inner)) {
-            return;
-          }
-        }
-
-        ctx.save();
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.clip(path);
-
-        if (axisAligned && (near || block === cached.canvas)) {
-          ctx.imageSmoothingEnabled = false;
-        }
-
-        // A live layer took the sheen under its rim; the bare cache slides whole
-        const slide = block === cached.canvas;
-        const sampling = probe !== null && probe.band === undefined;
-        const start = sampling ? performance.now() : 0;
-
-        ctx.drawImage(block, 0, 0, blockW, blockH, bounds.x - AREA_PAD + (slide ? sheenX : 0), bounds.y - AREA_PAD + (slide ? sheenY : 0), boxW, boxH);
-        const elapsed = sampling ? performance.now() - start : 0;
-        ctx.restore();
-
-        if (sampling) recordBandProbe(probe, elapsed);
-        return;
-      }
-    }
-
-    const work  = scratchFor(0, area, device);
-
-    if (!work) {
-      if (!painted) redraw(ctx);
-      return;
-    }
-
-    const base = (target: CanvasRenderingContext2D): void => {
-      // A plain fill needs no edge at all: the mask cuts the shape out of an opaque block
-      if (plain) {
-        target.fillStyle = surface;
-        target.fillRect(bounds.x - AREA_PAD, bounds.y - AREA_PAD, bounds.w + 2 * AREA_PAD, bounds.h + 2 * AREA_PAD);
-        return;
-      }
-
-      if (faint) {
-        redraw(target);
-        thicken(target, area);
-        return;
-      }
-
-      // Opaque but not plain: dilate, then draw the original over it
-      const m = target.getTransform();
-
-      for (const [dx, dy] of DILATE) {
-        target.setTransform(m.a, m.b, m.c, m.d, m.e + dx, m.f + dy);
-        redraw(target);
-      }
-
-      target.setTransform(m);
-    };
-
-    base(work);
-    shadeInto(work, baseLights);
-
-    if (rect && zoned) {
-      const dprX  = cssW > 0 ? pxW / cssW : 1;
-      const dprY  = cssH > 0 ? pxH / cssH : 1;
-      const parts = [...zones.entries()];
-
-      // Every non-base zone gets a pass, then overlaps one size at a time, so larger overlaps paint over their zones
-      type Pass = { region: ResolvedRegion; lights: Light[]; last: number };
-
-      const passes: Pass[] = [];
-
-      let level: Pass[] = parts.map(([, zone], i) => ({ region: zone.region, lights: zone.lights, last: i }));
-
-      level.forEach((pass, i) => {
-        if (parts[i]![0] !== baseKey) passes.push(pass);
-      });
-
-      while (level.length && passes.length < MAX_ZONE_PASSES) {
-        const next: Pass[] = [];
-
-        for (const pass of level) {
-          for (let i = pass.last + 1; i < parts.length && passes.length < MAX_ZONE_PASSES; i++) {
-            const shared = meet(pass.region, parts[i]![1].region);
-
-            if (!shared || !overlaps(shared, box)) continue;
-
-            const grown = { region: shared, lights: [...pass.lights, ...parts[i]![1].lights], last: i };
-
-            next.push(grown);
-            passes.push(grown);
-          }
-        }
-
-        level = next;
-      }
-
-      for (const pass of passes) {
-        const side = scratchFor(1, area, device);
-
-        if (!side) break;
-
-        side.globalAlpha = work.globalAlpha;
-
-        base(side);
-        shadeInto(side, [...everywhere, ...pass.lights]);
-
-        // The mask works in this canvas's CSS px, not viewport px
-        const r = pass.region;
-
-        side.setTransform(dprX, 0, 0, dprY, -area.x, -area.y);
-        side.globalAlpha = 1;
-        maskRegion(side, {
-          top:     (r.top - rect.top) / unitY,
-          bottom:  (r.bottom - rect.top) / unitY,
-          left:    (r.left - rect.left) / unitX,
-          right:   (r.right - rect.left) / unitX,
-          feather: (2 * r.feather) / (unitX + unitY),
-        }, cssW, cssH);
-
-        work.save();
-        work.setTransform(1, 0, 0, 1, 0, 0);
-        work.globalAlpha = 1;
-        work.globalCompositeOperation = 'source-over';
-        work.drawImage(side.canvas, 0, 0, area.w, area.h, 0, 0, area.w, area.h);
-        work.restore();
-      }
-    }
-
-    // An unpainted body takes back its alpha map (coverage, fill alpha, and the body's alpha)
-    if (!painted) {
-      work.save();
-      work.setTransform(1, 0, 0, 1, 0, 0);
-      work.beginPath();
-      work.rect(0, 0, area.w, area.h);
-      work.clip();
-      work.globalCompositeOperation = 'destination-in';
-
-      if (plain) {
-        work.setTransform(device.a, device.b, device.c, device.d, device.e - area.x, device.f - area.y);
-        work.globalAlpha = ctx.globalAlpha;
-        work.fillStyle   = surface;
-        work.fill(path);
-      } else {
-        const mask = scratchFor(1, area, device);
-
-        if (mask) {
-          mask.globalAlpha = ctx.globalAlpha;
-          redraw(mask);
-          work.drawImage(mask.canvas, 0, 0, area.w, area.h, 0, 0, area.w, area.h);
-        }
-      }
-
-      work.restore();
-    }
-
-    // A painted surface (a track) is the bottom layer of its canvas, so atop is exact
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = painted ? 'source-atop' : 'source-over';
-    ctx.drawImage(work.canvas, 0, 0, area.w, area.h, area.x, area.y, area.w, area.h);
-    ctx.restore();
-  }
-
-  // The live layer at liveW × liveH device px, redrawn only when tail or the size changes; null when it can't be made
-  liveLayer (entry: ShadeEntry, liveW: number, liveH: number, exact: boolean, settled: boolean, now: number, draw: (lc: CanvasRenderingContext2D) => void, tail: string, shiftX = 0, shiftY = 0): HTMLCanvasElement | null {
-    const live = (entry.live ??= this.ownerDocument.createElement('canvas'));
-    const lc   = live.getContext('2d');
-    const key  = `${entry.key}#${tail}#${liveW}x${liveH}`;
-
-    if (!lc) {
-      return null;
-    }
-
-    entry.liveTouched = now;
-    liveLayers.add(entry);
-    scratchSweep ||= setTimeout(sweepScratches, SCRATCH_HOLD) as unknown as number;
-
-    // Settled, a layer with mid-run headroom falls through to be resized and redrawn
-    if (entry.liveKey === key && (!settled || (live.width === liveW && live.height === liveH))) {
-      return live;
-    }
-
-    // Mid-run it grows in steps so a run rarely reallocates; settled, it's exact, since WebKit draws an oversized layer slower
-    const step   = (need: number): number => Math.min(LIVE_SIDE, Math.ceil(need * 1.25 / 64) * 64);
-    const grow   = (have: number, need: number): number => (have >= need ? have : exact ? need : step(need));
-    const shrink = settled || live.width * live.height > 2 * step(liveW) * step(liveH);
-    let   allocW = shrink ? liveW : grow(live.width, liveW);
-    let   allocH = shrink ? liveH : grow(live.height, liveH);
-
-    if (allocW * allocH > LIVE_PIXELS) {
-      allocW = liveW;
-      allocH = liveH;
-    }
-
-    if (live.width !== allocW)  live.width  = allocW;
-    if (live.height !== allocH) live.height = allocH;
-
-    lc.setTransform(1, 0, 0, 1, 0, 0);
-    lc.globalCompositeOperation = 'source-over';
-    lc.globalAlpha = 1;
-
-    // paintLit caches only a fully opaque surface, so each copy replaces the last without a clear. The fixed layer
-    // is smooth shading, so unfiltered stays within half a cached pixel; Firefox filters a sheen's fractional shift per pixel
-    lc.imageSmoothingEnabled = false;
-
-    if (exact) {
-      lc.drawImage(entry.canvas, shiftX, shiftY);
-    } else {
-      lc.drawImage(entry.canvas, shiftX, shiftY, liveW, liveH);
-    }
-
-    lc.imageSmoothingEnabled = true;
-
-    draw(lc);
-    entry.liveKey = key;
-    entry.liveW   = liveW;
-    entry.liveH   = liveH;
-
-    return live;
+    paintLitOn(this, ctx, path, points, lights, surface, place, redraw, painted, solid, owner, extra);
   }
 
   // A capsule track painted outside paintBody (slider, range); accents are redraw's other colors, for flash safety
@@ -2572,7 +1504,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     const place = { centerX: 0, centerY: 0, cssW: this.cssW, cssH: this.cssH, rotation: 0, scaleX: 1, scaleY: 1 };
 
-    this.paintLit(ctx, path, [{ x, y }, { x: x + width, y: y + height }], lights, surface, place, redraw, true, false, null, accents?.() ?? []);
+    this.paintLit(ctx, path, { x: Float64Array.of(x, x + width), y: Float64Array.of(y, y + height), length: 2 }, lights, surface, place, redraw, true, false, null, accents?.() ?? []);
   }
 
   // Painting is synchronous: whatever a returned promise draws lands on a cleared canvas
@@ -2673,20 +1605,15 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // Keeping alpha stops short hex colors such as #fff0 from turning opaque through canvas animation
   rgbaTuple (expr: string): RGBA {
-    const resolved = this.resolveColor(String(expr));
-    const match    = resolved.match(COLOR_NUMBER);
+    const rgba = parseColor(this.resolveColor(String(expr)));
 
-    if (!match) {
+    if (!rgba) {
       return [0, 0, 0, 1];
     }
 
-    const triple = match.slice(0, 3).map(Number);
-    const alpha  = Math.max(0, Math.min(1, Number(match[3] ?? 1)));
-    const rgb    = resolved.startsWith('color(')
-      ? triple.map((channel) => Math.round(unit(channel) * 255))
-      : triple;
+    const byte = (channel: number): number => Math.round(clamp(channel, 0, 1) * 255);
 
-    return [rgb[0] ?? 0, rgb[1] ?? 0, rgb[2] ?? 0, alpha];
+    return [byte(rgba[0]), byte(rgba[1]), byte(rgba[2]), clamp(rgba[3], 0, 1)];
   }
 
   rgbTriple (expr: string): number[] {
@@ -2859,7 +1786,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     local ??= this.toLocal(clientX, clientY);
-    const poke = isLegacy(this) || !this.stepsBody() ? 0 : this.body.config.pokeWave;
+    const poke = this.motionProfile.pressWave && this.stepsBody() ? this.body.config.pokeWave : 0;
 
     this.body.pressAtLocal(local.x, local.y, strength);
 
@@ -2870,13 +1797,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     this.requestFrame();
-    if (this.body.tunedRate) engine.prioritize(this);
+    if (this.body.mode === 'droplet') engine.prioritize(this);
   }
 
-  /** Sends a wave around the rim from `at`, and the wave rebounds. `at` is radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. On a slider or range the thumb carries the wave, and a point picks the nearer thumb. It does nothing under reduced motion, or on a control with no stepped body (checkbox, radio, dots spinner). A feel with no `pokeWave` (gel, solid, goo) needs a `strength`, as in `ripple(undefined, 1)`. */
+  /** Sends a wave around the rim from `at`, and the wave rebounds. `at` is radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. On a slider or range the thumb carries the wave, and a point picks the nearer thumb. It does nothing under reduced motion, on a `jelly-*` tag, or on a control with no stepped body (checkbox, radio, dots spinner). A feel with no `pokeWave` (gel, solid, goo) needs a `strength`, as in `ripple(undefined, 1)`. */
   ripple (at: number | { x: number; y: number } = -Math.PI / 2, strength?: number): void {
     const given   = strength !== undefined;
-    const targets = this.reducedMotion || (given && !(Number.isFinite(strength) && strength > 0)) ? [] : this.waveTargets().filter((target) => given || target.body.config.pokeWave > 0);
+    const targets = this.reducedMotion || !this.motionProfile.pressWave || (given && !(Number.isFinite(strength) && strength > 0)) ? [] : this.waveTargets().filter((target) => given || target.body.config.pokeWave > 0);
 
     if (!targets.length) {
       return;
@@ -2923,7 +1850,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.body.moveToLocal(local.x, local.y);
     this.requestFrame();
-    if (this.body.tunedRate) engine.prioritize(this);
+    if (this.body.mode === 'droplet') engine.prioritize(this);
   }
 
   releaseBody (hold = true): void {
@@ -2933,7 +1860,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.body.release(hold);
     this.requestFrame();
-    if (this.body.tunedRate) engine.prioritize(this);
+    if (this.body.mode === 'droplet') engine.prioritize(this);
   }
 
   centerPulse (strength = 1): void {
@@ -2942,7 +1869,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     const body = this.body;
-    const poke = isLegacy(this) || !this.stepsBody() ? 0 : body.config.pokeWave;
+    const poke = this.motionProfile.pressWave && this.stepsBody() ? body.config.pokeWave : 0;
 
     body.centerPulse(strength);
 
@@ -2956,7 +1883,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     this.requestFrame();
-    if (this.body.tunedRate) engine.prioritize(this);
+    if (this.body.mode === 'droplet') engine.prioritize(this);
   }
 
   centerPop (strength = 1): void {
@@ -2968,166 +1895,36 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.requestFrame();
   }
 
-  // Capture retargets the click, so a press on a slotted control stays uncaptured; nodeType, since an iframe's nodes fail instanceof
   pressStartsOnControl (event: Event, surface: Element): boolean {
-    const path = event.composedPath();
-
-    return path.slice(0, path.indexOf(surface)).some((node) => (node as Node).nodeType === 1 && (node as Element).matches(INTERACTIVE));
+    return pressStartsOnControl(event, surface);
   }
 
-  // wirePress's capture lets a release outside the button click it, so that click is cancelled
+  get pressPointerId (): number | null {
+    return this.pressControl.pointerId;
+  }
+
+  set pressPointerId (value: number | null) {
+    this.pressControl.pointerId = value;
+  }
+
+  get keyboardActive (): boolean {
+    return this.pressControl.keyHeld;
+  }
+
+  set keyboardActive (value: boolean) {
+    this.pressControl.keyHeld = value;
+  }
+
   preventReleaseOutsideActivation (button: HTMLElement): void {
-    this.activationTarget = button;
-
-    // detail is 0 on a keyboard or click() activation, and a click outside the button isn't the released one
-    const cancelOutsideRelease = (event: Event): void => {
-      if (!this.cancelPointerClick || (event as MouseEvent).detail === 0 || !event.composedPath().includes(button)) {
-        return;
-      }
-
-      this.cancelPointerClick = false;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-
-    // The click is composed, so the host needs the guard too
-    button.addEventListener('click', cancelOutsideRelease);
-    this.addEventListener('click', cancelOutsideRelease, { capture: true });
-  }
-
-  protected armPointerActivation (element: HTMLElement, event: PointerEvent): void {
-    if (element !== this.activationTarget || event.button !== 0) return;
-
-    this.activationPointerId = event.pointerId;
-    this.cancelPointerClick = false;
-    clearTimeout(this.cancelExpiry);
-  }
-
-  protected finishPointerActivation (event?: PointerEvent): void {
-    const element = this.activationTarget;
-    if (!element || this.activationPointerId === null || (event && event.pointerId !== this.activationPointerId)) return;
-
-    this.activationPointerId = null;
-    this.cancelPointerClick = false;
-
-    if (event?.type !== 'pointerup' || event.button !== 0) return;
-
-    const rect = element.getBoundingClientRect();
-    this.cancelPointerClick = event.clientX < rect.left || event.clientX > rect.right ||
-      event.clientY < rect.top || event.clientY > rect.bottom;
-
-    // A release without a click must not suppress a later gesture.
-    if (this.cancelPointerClick) {
-      this.cancelExpiry = window.setTimeout(() => { this.cancelPointerClick = false; }, 0);
-    }
+    this.pressControl.guard(button);
   }
 
   protected cancelPress (keepGuard = false): void {
-    const held = this.keyboardActive || this.pressPointerId !== null;
-    this.keyboardActive = false;
-    this.pressPointerId = null;
-    if (!keepGuard) this.finishPointerActivation();
-
-    if (held) this.releaseBody(false);
+    this.pressControl.cancel(keepGuard);
   }
 
-  // One pointer at a time; capture loss or blur mid-press releases
-  wirePress (element: HTMLElement, { keyboard = true, disabled = () => this.hasAttribute('disabled'), native = true }: WirePressOptions = {}): void {
-    this.pressPointerId = null;
-    this.pressDisabled = disabled;
-
-    element.addEventListener('pointerdown', (event) => {
-      if (disabled() || this.pressPointerId !== null) {
-        return;
-      }
-
-      this.pressPointerId = event.pointerId;
-      this.armPointerActivation(element, event);
-
-      if (native || !this.pressStartsOnControl(event, element)) {
-        try {
-          element.setPointerCapture(event.pointerId);
-        } catch {
-          // Pointer gone
-        }
-      }
-
-      this.pressAt(event.clientX, event.clientY);
-      triggerHaptic();
-    });
-
-    element.addEventListener('pointermove', (event) => {
-      if (event.pointerId === this.pressPointerId) {
-        this.moveAt(event.clientX, event.clientY);
-      }
-    });
-
-    const endPress = (event: PointerEvent): void => {
-      const hold = event.type === 'pointerup' && !disabled();
-
-      // A blur keeps the activation guard up, so the release that follows must reach it
-      if (event.pointerId !== this.pressPointerId) {
-        if (event.type !== 'pointerleave') this.finishPointerActivation(event);
-        return;
-      }
-
-      this.pressPointerId = null;
-      this.finishPointerActivation(hold ? event : undefined);
-      this.releaseBody(hold);
-    };
-
-    element.addEventListener('pointerup', endPress);
-    element.addEventListener('pointercancel', endPress);
-    element.addEventListener('lostpointercapture', endPress);
-
-    // An uncaptured press has no capture to lose
-    if (!native) {
-      element.addEventListener('pointerleave', endPress);
-    }
-
-    if (!keyboard) {
-      return;
-    }
-
-    element.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter' && event.key !== ' ') {
-        return;
-      }
-
-      if (!native) {
-        if (event.target !== element || disabled()) {
-          return;
-        }
-
-        event.preventDefault();
-      }
-
-      if (this.keyboardActive || event.repeat || disabled()) {
-        return;
-      }
-
-      this.keyboardActive = true;
-      // Matches pressAt()'s default, so a keypress deforms like a center pointer press
-      this.centerPulse(1.12);
-      triggerHaptic();
-    });
-
-    // release() kicks the body, so a keyup with nothing held skips it
-    element.addEventListener('keyup', (event) => {
-      if ((event.key !== 'Enter' && event.key !== ' ') || !this.keyboardActive) {
-        return;
-      }
-
-      this.keyboardActive = false;
-      this.releaseBody(!disabled());
-    });
-
-    element.addEventListener('blur', () => {
-      const held = this.keyboardActive || this.pressPointerId !== null;
-      this.cancelPress(true);
-
-      if (native && !held) this.releaseBody(false);
-    });
+  wirePress (element: HTMLElement, options: PressOptions = {}): void {
+    this.pressControl.wire(element, options);
   }
 
 }

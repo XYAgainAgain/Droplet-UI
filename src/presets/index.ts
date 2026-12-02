@@ -1,6 +1,7 @@
 // Every preset, built-in included, comes through registerPreset and is stored as a deep copy
 
 import { INTEGER_KEYS, SAFETY_BOUNDS, isConfigKey } from '../resolve/bounds.js';
+import { KNOBS, isKnob } from '../resolve/knobs.js';
 
 export type PresetAxis = 'feel' | 'material' | 'palette' | 'substance';
 
@@ -121,15 +122,12 @@ function validateMaterial (record: object): void {
   }
 }
 
-// A feel's knob bundle (resolve/knobs.ts), each 0–1
-const KNOB_KEYS = new Set(['softness', 'bounce', 'viscosity', 'spread', 'depth', 'intensity']);
-
 function validateKnobs (knobs: unknown): void {
   if (knobs === null || typeof knobs !== 'object' || Array.isArray(knobs)) {
     throw new PresetError('feel preset key "knobs" must be a plain object');
   }
   for (const [key, value] of Object.entries(knobs)) {
-    if (!KNOB_KEYS.has(key)) throw new PresetError(`feel knob "${key}" is not one of softness, bounce, viscosity, spread, depth, intensity`);
+    if (!isKnob(key)) throw new PresetError(`feel knob "${key}" is not one of ${KNOBS.join(', ')}`);
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
       throw new PresetError(`feel knob "${key}" must be a number within 0–1`);
     }

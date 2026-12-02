@@ -354,6 +354,41 @@ describe('droplet-otp in a form', () => {
     host.remove();
   });
 
+  test('a late label names the group, a label pointed away unlinks, and a late IDREF target links on focus', async () => {
+    const host = mount('<droplet-otp id="late"></droplet-otp>');
+    const otp  = host.querySelector('droplet-otp')!;
+    const row  = otp.shadowRoot!.querySelector('.row') as HTMLElement & { ariaLabelledByElements?: readonly Element[] | null };
+
+    await settle(3);
+
+    if (!('ariaLabelledByElements' in row)) {
+      host.remove();
+      return;
+    }
+
+    const label = document.createElement('label');
+
+    label.htmlFor     = 'late';
+    label.textContent = 'Late';
+    host.prepend(label);
+    await settle(2);
+
+    expect(row.ariaLabelledByElements).toEqual([label]);
+
+    label.htmlFor = 'elsewhere';
+    await settle(2);
+
+    expect(row.ariaLabelledByElements ?? []).toHaveLength(0);
+
+    otp.setAttribute('aria-labelledby', 'later');
+    host.insertAdjacentHTML('beforeend', '<p id="later">Later</p>');
+    otp.shadowRoot!.querySelector('input')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+
+    expect(row.ariaLabelledByElements?.[0]).toBe(host.querySelector('#later'));
+
+    host.remove();
+  });
+
 });
 
 describe('form review follow-ups', () => {

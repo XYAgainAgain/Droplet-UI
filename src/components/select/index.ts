@@ -9,6 +9,8 @@ import type { Ring }        from '../../element/index.js';
 import type { Border }      from '../../element/index.js';
 
 import { DropletBody }        from '../../core/index.js';
+import { listenAround }       from '../../anchor/index.js';
+import { registerOverlay, unregisterOverlay } from '../../anchor/dismiss.js';
 
 import { canonicalizeSize } from '../../utilities/index.js';
 import { clamp }            from '../../utilities/index.js';
@@ -116,11 +118,9 @@ export class DropletSelect extends FormControl(DropletElement) {
   typeaheadBuffer = '';
   typeaheadTimer: ReturnType<typeof setTimeout> | undefined;
 
-  private viewport: Window | null = null;
+  private unwatchScroll: (() => void) | null = null;
   visibilityObserver: IntersectionObserver | null = null;
   reposition = (): void => this.placePanel();
-  // Mirrors listenDoc in popover/index.ts
-  listenDoc: Document | null = null;
 
   static get observedAttributes (): string[] {
     return ['disabled', 'label', 'placeholder', 'size', 'value', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
@@ -237,14 +237,6 @@ export class DropletSelect extends FormControl(DropletElement) {
   }
 
   handleEvent (event: Event): void {
-    if (event.currentTarget === this.listenDoc) {
-      if (this.isOpen && !event.composedPath().includes(this)) {
-        this.close();
-      }
-
-      return;
-    }
-
     const fromList = event.currentTarget === this.list;
 
     switch (event.type) {
@@ -483,9 +475,8 @@ export class DropletSelect extends FormControl(DropletElement) {
     const view = this.ownerDocument.defaultView;
     if (!view) return;
 
-    this.viewport = view;
-    view.addEventListener('scroll', this.reposition, true);
-    view.addEventListener('resize', this.reposition);
+    // From the host, so the list's own scrolling doesn't re-place the panel
+    this.unwatchScroll = listenAround(this, this.reposition, this.reposition);
 
     // A clipped-away trigger has nothing to fold into, so the panel goes at once
     this.visibilityObserver = new IntersectionObserver((entries, observer) => {
@@ -501,17 +492,15 @@ export class DropletSelect extends FormControl(DropletElement) {
   }
 
   unwatchViewport (): void {
-    this.viewport?.removeEventListener('scroll', this.reposition, true);
-    this.viewport?.removeEventListener('resize', this.reposition);
-    this.viewport = null;
+    this.unwatchScroll?.();
+    this.unwatchScroll = null;
 
     this.visibilityObserver?.disconnect();
     this.visibilityObserver = null;
   }
 
   unlisten (): void {
-    this.listenDoc?.removeEventListener('pointerdown', this, true);
-    this.listenDoc = null;
+    unregisterOverlay(this);
   }
 
   toggle (): void {
@@ -550,8 +539,7 @@ export class DropletSelect extends FormControl(DropletElement) {
       this.panelBody.pulseAt(0, edge, 0.8);
     }
 
-    this.listenDoc = this.ownerDocument;
-    this.listenDoc.addEventListener('pointerdown', this, true);
+    registerOverlay(this, () => this.close());
     triggerHaptic();
     this.requestFrame();
   }
@@ -714,7 +702,6 @@ export class DropletSelect extends FormControl(DropletElement) {
       case 'End':       event.preventDefault(); this.activeIndex = 0;  this.moveActive(-1); break;
       case 'Enter':
       case ' ':         event.preventDefault(); this.selectIndex(this.activeIndex);         break;
-      case 'Escape':    event.preventDefault(); this.close();                                break;
       case 'Tab':       this.close();                                                        break;
       default:
         // Type-ahead, per the APG select-only combobox

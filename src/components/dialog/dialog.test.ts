@@ -17,6 +17,7 @@ test('opening sets aria-modal and mirrors the heading as the accessible name, fo
   expect(el.open).toBe(true);
   expect(dialog.getAttribute('aria-modal')).toBe('true');
   expect(dialog.getAttribute('aria-label')).toBe('Confirm delete');
+  expect(el.shadowRoot!.activeElement).toBe(dialog);
 
   el.querySelector('h2')!.firstChild!.nodeValue = 'Delete forever';
   await tick();
@@ -149,21 +150,49 @@ test('removing an open portaled modal discards it without reinserting it', async
   host.remove();
 });
 
-test('Escape closes an open popover inside the modal, not the modal', () => {
-  const { host, el } = modal(`
-    <droplet-dialog label="Outer">
-      <droplet-popover><button slot="trigger">Open</button><div slot="content"><button>Item</button></div></droplet-popover>
-    </droplet-dialog>`);
-  const popover = el.querySelector('droplet-popover') as HTMLElement & { open (): void; isOpen: boolean };
+test('Escape closes an open popover or menu inside the modal, not the modal', () => {
+  for (const overlay of [
+    '<droplet-popover><button slot="trigger">Open</button><div slot="content"><button>Item</button></div></droplet-popover>',
+    '<droplet-menu><button slot="trigger">Open</button><droplet-menu-item>Item</droplet-menu-item></droplet-menu>',
+  ]) {
+    const { host, el } = modal(`<droplet-dialog label="Outer">${overlay}</droplet-dialog>`);
+    const inner = el.querySelector('droplet-popover, droplet-menu') as HTMLElement & { open (): void; isOpen: boolean };
 
-  el.open = true;
-  popover.open();
+    el.open = true;
+    inner.open();
+    escape();
+
+    expect(inner.isOpen, overlay).toBe(false);
+    expect(el.closing, overlay).toBe(false);
+
+    el.removeAttribute('open');
+    host.remove();
+  }
+});
+
+test('a menu under a higher modal declines Escape, whichever listener runs first', () => {
+  const host   = mount(`
+    <droplet-menu id="page"><button slot="trigger">Page</button><droplet-menu-item>A</droplet-menu-item></droplet-menu>
+    <droplet-dialog label="Upper"><droplet-menu id="inner"><button slot="trigger">Inner</button><droplet-menu-item>B</droplet-menu-item></droplet-menu></droplet-dialog>`);
+  type Menu = HTMLElement & { open (): void; close (): void; isOpen: boolean };
+  const page   = host.querySelector('#page') as Menu;
+  const dialog = host.querySelector('droplet-dialog') as DropletDialog;
+  const inner  = dialog.querySelector('#inner') as Menu;
+
+  page.open();
+  dialog.open = true;
+  inner.open();
+
   escape();
+  expect(inner.isOpen).toBe(false);
+  expect(dialog.closing).toBe(false);
 
-  expect(popover.isOpen).toBe(false);
-  expect(el.closing).toBe(false);
+  escape();
+  expect(page.isOpen).toBe(true);
+  expect(dialog.closing).toBe(true);
 
-  el.removeAttribute('open');
+  dialog.removeAttribute('open');
+  page.close();
   host.remove();
 });
 
@@ -197,24 +226,36 @@ test('an open modal moved to another parent starts a fresh session there', async
 test('content that closes the modal while it portals leaves no lock, inert state, or late open event', () => {
   customElements.define('close-on-connect', class extends HTMLElement {
     connectedCallback (): void {
-      if (this.parentElement?.parentNode === document.body) this.closest('droplet-dialog')?.removeAttribute('open');
+      const modal = this.closest<DropletDialog | DropletDrawer>('droplet-dialog, droplet-drawer');
+      if (!modal || this.parentElement?.parentNode !== document.body) return;
+      if (this.hasAttribute('animated')) modal.open = false;
+      else modal.removeAttribute('open');
     }
   });
 
-  const { host, el } = modal('<droplet-dialog label="X"><close-on-connect></close-on-connect></droplet-dialog>');
-  const events: string[] = [];
-  el.addEventListener('open', () => { events.push('open'); });
-  el.addEventListener('close', () => { events.push('close'); });
+  for (const html of [
+    '<droplet-dialog label="X"><close-on-connect></close-on-connect></droplet-dialog>',
+    '<droplet-dialog label="X"><close-on-connect animated></close-on-connect></droplet-dialog>',
+    '<droplet-drawer label="X"><close-on-connect animated></close-on-connect></droplet-drawer>',
+  ]) {
+    const host = mount(html);
+    const el = host.firstElementChild as DropletDialog | DropletDrawer;
+    const events: string[] = [];
+    el.addEventListener('open', () => { events.push('open'); });
+    el.addEventListener('close', () => { events.push('close'); });
 
-  el.open = true;
+    el.open = true;
 
-  expect(el.modalActive).toBe(false);
-  expect(el.parentNode).toBe(host);
-  expect(host.inert).toBe(false);
-  expect(document.body.style.getPropertyValue('overflow-y')).toBe('');
-  expect(events).not.toContain('open');
+    expect(el.modalActive).toBe(false);
+    expect(el.closing).toBe(false);
+    expect(el.open).toBe(false);
+    expect(el.parentNode).toBe(host);
+    expect(host.inert).toBe(false);
+    expect(document.body.style.getPropertyValue('overflow-y')).toBe('');
+    expect(events).toEqual(['close']);
 
-  host.remove();
+    host.remove();
+  }
 });
 
 function closeEvent (el: HTMLElement): Promise<void> {

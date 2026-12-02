@@ -101,6 +101,31 @@ test('Enter clicks on keydown and Space on keyup, unless decorative', async () =
   host.remove();
 });
 
+test('holding Enter and Space together adds no click, in either order', async () => {
+  const host = mount('<droplet-kbd>K</droplet-kbd>');
+  const el = host.querySelector('droplet-kbd') as DropletKbd;
+  const key = (type: string, k: string): boolean => el.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true, cancelable: true }));
+  let clicks = 0;
+
+  await settle(3);
+  el.addEventListener('click', () => { clicks += 1; });
+
+  key('keydown', 'Enter');
+  key('keydown', ' ');
+  key('keyup', ' ');
+  key('keyup', 'Enter');
+  expect(clicks).toBe(1);
+
+  key('keydown', ' ');
+  key('keydown', 'Enter');
+  key('keyup', 'Enter');
+  expect(clicks).toBe(1);
+  key('keyup', ' ');
+  expect(clicks).toBe(2);
+
+  host.remove();
+});
+
 function mirrored (html: string): { host: HTMLDivElement; el: DropletKbd } {
   const host = mount(html);
   return { host, el: host.querySelector('droplet-kbd') as DropletKbd };

@@ -1,5 +1,7 @@
 // "Index units" count ring samples, so they span the same share of any shape; pixel values are absolute px
 
+import { JELLY_INERT } from './jelly.js';
+
 export const DEFAULT_CONFIG = {
   clickDepthSpring:            115,
   clickDepthDamping:           18,
@@ -24,10 +26,6 @@ export const DEFAULT_CONFIG = {
   insidePointHaloWidth:        70,
   insidePointEdgeBoost:        0.44,
 
-  outsideHeldDentAmount:       7.2,
-  outsideHeldSideBulgeAmount:  1.7,
-  outsideHeldDepthAmount:      9.4,
-
   normalBlendPasses:           3,
   curveTension:                0.68,
 
@@ -35,8 +33,6 @@ export const DEFAULT_CONFIG = {
   axisSpring:                  48,
   axisDamping:                 11,
 
-  depthImpulse:                420,
-  depthBulgeImpulse:           130,
   depthSpring:                 76,
   depthDamping:                14,
   depthCoupling:               150,
@@ -46,7 +42,6 @@ export const DEFAULT_CONFIG = {
 
   zRotateSpring:               42,
   zRotateDamping:              12,
-  zRotateImpulse:              0.14,
 
   membraneSpring:              96,
   membraneDamping:             17,
@@ -54,18 +49,14 @@ export const DEFAULT_CONFIG = {
   pressure:                    620,
   volumeCorrection:            0.1,
 
-  outsideDentImpulse:          255,
-  outsideSideBulgeImpulse:     54,
-  outsideOppositeBulgeImpulse: 74,
   rippleWidth:                 8,
-
-  outsideHoldForce:            20,
-  outsideHoldDepthForce:       52,
 
   maxDent:                     8,
   maxBulge:                    24,
 
   perspective:                 390,
+
+  ...JELLY_INERT,
 
   // Off at 0 (jelly-* tags): CSS px of full-press recess, and the share of full tilt toward the pointer
   pressSink:                   0,
@@ -73,7 +64,7 @@ export const DEFAULT_CONFIG = {
 
   samples:                     240,
 
-  // Rim wave: px/s on a rim ≥ WAVE_FULL_RIM (body.ts), amplitude kept per half lap, front px before size scaling
+  // Rim wave: px/s on a rim ≥ WAVE_FULL_RIM (wave.ts), amplitude kept per half lap, front px before size scaling
   waveSpeed:                   3880,
   waveDecay:                   0.372,
   waveWidth:                   17,

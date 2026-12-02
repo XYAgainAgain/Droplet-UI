@@ -205,12 +205,15 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           Console messages start with <code>[droplet]</code>, and <code>uniqueId()</code>'s default prefix is <code>droplet</code>. Update any log filter or test that matched the old prefix.
         </p>
 
-        <h3 id="diff-legacy">A <code>jelly-*</code> Tag Keeps Jelly UI's Motion</h3>
+        <h3 id="diff-legacy">A <code>jelly-*</code> Tag Behaves Like Jelly UI 1.1.0</h3>
         <p>
-          A <code>jelly-*</code> tag with no <code>feel</code> named and no feel knob set moves as it did in Jelly UI 1.1.0. The fork's changes to motion stay off it: it keeps Jelly UI's stepping, which follows the display's frame rate, and it shows no held cue on a checkbox, a segmented control, or tabs. On <code>droplet-*</code> tags, a press sinks the surface and tips it toward the pointer, gel has a looser jiggle, the liquid, plasma, and gas feels ripple at rest and send a wave around the rim, press reach grows with the body (a short side over 64 px deforms more under a press), and a bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat. Two more fixes are for <code>droplet-*</code> tags only: an authored <code>tabindex</code> on the host is honored instead of discarded, and a named, empty file field submits an empty file entry like a native input. Renaming the tag to <code>droplet-*</code> opts it in to all of these.
+          A <code>jelly-*</code> tag moves and paints exactly as it did in Jelly UI 1.1.0. It ignores the motion and color attributes that Droplet UI added: <code>feel</code>, <code>quality</code>, <code>material</code>, <code>color</code>, <code>intent</code>, the feel knobs, <code>intensity</code> on a dialog, drawer, popover, menu, or tooltip, <code>squish</code> on a badge, and <code>origin</code> on a slider. Feel presets, <code>data-droplet-*</code> scopes, and scene lights do not reach it. A raw <code>config</code> object applies only the keys that Jelly UI 1.1.0 had. <code>variant</code> works on both names.
         </p>
         <p>
-          Naming a feel on a <code>jelly-*</code> tag, with the <code>feel</code> attribute or a feel scope, opts its physics in too. The tag then resolves as its <code>droplet-*</code> twin does, press depth and reach included, but it still has no resting ripple and no rim wave. A feel knob alone (<code>softness</code>, <code>intensity</code>, and the rest) scales Jelly UI's motion, and an explicit <code>depth</code> turns press depth on. This rule is provisional.
+          A <code>jelly-*</code> tag also keeps Jelly UI's stepping, which follows the display's frame rate, and it shows no held cue on a checkbox, a segmented control, or tabs. On <code>droplet-*</code> tags, a press sinks the surface and tips it toward the pointer, gel has a looser jiggle, the liquid, plasma, and gas feels ripple at rest and send a wave around the rim, press reach grows with the body (a short side over 64 px deforms more under a press), and a bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat. Two more fixes are for <code>droplet-*</code> tags only: an authored <code>tabindex</code> on the host is honored instead of discarded, and a named, empty file field submits an empty file entry like a native input. Renaming the tag to <code>droplet-*</code> opts it in to all of these.
+        </p>
+        <p>
+          The accessibility and form attributes that Droplet UI added work on both names. Examples are <code>aria-valuetext</code> on a slider or range, <code>required</code> and <code>form</code> on the value controls, <code>formaction</code> on a button, and <code>decorative</code> on a kbd.
         </p>
         <p>
           Bug fixes reach both names. Among them: range values snap to the step grid like a native range, a tooltip's bubble is hoverable (it closes 200 ms after the pointer leaves, or at once when another tooltip opens, unless keyboard focus holds it), the canvas grows past its overhang while a big jiggle needs it, and stacked modals route Escape to the topmost one.
@@ -359,13 +362,13 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt>Feel, material, and color attributes</dt>
             <dd>
-              Every canvas component now takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code> or <code>gloss</code>), <code>color</code>, and the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>). <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
+              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code> or <code>gloss</code>), <code>color</code>, and the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>). <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
             </dd>
           </div>
           <div>
             <dt><code>data-droplet-*</code> scope attributes</dt>
             <dd>
-              Set a value on any ancestor and it cascades to every component inside, the same way the theme attributes on <code>&lt;html&gt;</code> always have.
+              Set a value on any ancestor and it cascades to every <code>droplet-*</code> component inside, the same way the theme attributes on <code>&lt;html&gt;</code> always have.
             </dd>
           </div>
           <div>

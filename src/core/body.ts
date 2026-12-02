@@ -1,7 +1,12 @@
 import { clamp }            from '../utilities/index.js';
 import { integrateSpring }  from '../utilities/index.js';
 import { DEFAULT_CONFIG }   from './config.js';
+import { IdleMotion }       from './idle-motion.js';
+import { gaussian, ringDistance, wrap } from './ring.js';
+import { RimWave }          from './wave.js';
 import type { DropletConfig } from './config.js';
+
+export type BodyMode = 'droplet' | 'jelly';
 
 export interface Point {
   x: number;
@@ -79,87 +84,13 @@ const VOLUME_RATE = 240;
 // s of body time one update() advances at most: 24 substeps
 const MAX_BODY_DT = 0.1;
 
-// px between rim-wave samples
-const WAVE_SPACING = 6;
-// At most 1, or the explicit step goes unstable
-const WAVE_CFL = 0.8;
-// Wave steps per update; time past them is dropped
-const MAX_WAVE_STEPS = 32;
-// s; launch ramp cap, or a front's transit over its width when shorter
-const WAVE_LAUNCH = 0.05;
-// px of launch per unit of strength × maxBulge, at full size-aware reach
-const WAVE_HEIGHT = 1.4625;
 // CSS px from center past which a body tilts less, so its rim moves as far as a button's
 const TILT_REACH = 90;
-// px
-const WAVE_REST = 0.15;
-// Rim px from which waveSpeed holds as set; a shorter rim's lap time follows sqrt(rim)
-const WAVE_FULL_RIM = 4096;
-// Rim px under which a front narrows with the rim
-const WAVE_NARROW_RIM = 340;
-// Rim px under which no wave runs; keeps 8000 px/s under MAX_WAVE_STEPS
-const WAVE_MIN_RIM = 5;
-
-// From XYAgain.dev's eel pond moon: s per tick, breath depth and rate, slosh per ripple unit
-const IDLE_TICK = 0.09;
-const MAX_IDLE_TICKS = 4;
-const IDLE_MOD = 0.5;
-const IDLE_BREATH = 0.9;
-const IDLE_SLOSH = 0.0412;
-// Hz
-const IDLE_SLOSH_RATE = 0.23;
-
-// Share of the heading gap a drift closes per tick
-const DRIFT_EASE = 0.045;
-
-// Golden-ratio steps, so controls built together don't ripple in lockstep
-let idleSeed = 0;
 
 function smoothstep (edge0: number, edge1: number, value: number): number {
   const t = clamp((value - edge0) / (edge1 - edge0), 0, 1);
 
   return t * t * (3 - 2 * t);
-}
-
-function wrap (index: number, length: number): number {
-  return (index + length) % length;
-}
-
-function ringDistance (a: number, b: number, length: number): number {
-  const distance = Math.abs(a - b);
-
-  return Math.min(distance, length - distance);
-}
-
-function gaussian (distance: number, width: number): number {
-  return Math.exp(-(distance * distance) / (2 * width * width));
-}
-
-// Linear, so no resampled peak exceeds the original
-function resampleRing (values: Float64Array, n: number): Float64Array {
-  const m   = values.length;
-  const out = new Float64Array(n);
-
-  for (let j = 0; j < n; j++) {
-    const f = j * m / n;
-    const i = Math.floor(f);
-    const t = f - i;
-
-    out[j] = values[i % m]! * (1 - t) + values[(i + 1) % m]! * t;
-  }
-
-  return out;
-}
-
-// Velocity damping can't remove a ring's mean, so any left over stays as inflation
-function zeroMean (values: Float64Array): Float64Array {
-  let mean = 0;
-
-  for (const value of values) mean += value;
-  mean /= values.length;
-  for (let i = 0; i < values.length; i++) values[i]! -= mean;
-
-  return values;
 }
 
 function knee (excess: number, limit: number): number {
@@ -313,19 +244,6 @@ function softenNormals (points: MembranePoint[], passes: number): void {
   }
 }
 
-function ringLength (points: readonly Point[]): number {
-  let length = 0;
-
-  for (let i = 0; i < points.length; i++) {
-    const a = points[i]!;
-    const b = points[wrap(i + 1, points.length)]!;
-
-    length += Math.hypot(b.x - a.x, b.y - a.y);
-  }
-
-  return length;
-}
-
 function polygonArea (points: readonly Point[]): number {
   let area = 0;
 
@@ -339,7 +257,7 @@ function polygonArea (points: readonly Point[]): number {
   return Math.abs(area) * 0.5;
 }
 
-// A closed Catmull-Rom spline as cubic beziers; the caller fills or strokes
+// A closed Catmull-Rom spline as cubic beziers; the caller fills or strokes. Mirrors traceRing in element/painter.ts
 export function traceSmoothPath (ctx: CanvasRenderingContext2D | Path2D, points: readonly Point[], tension = DEFAULT_CONFIG.curveTension): void {
   const length = points.length;
 
@@ -383,11 +301,8 @@ export class DropletBody {
   membrane: MembranePoint[];
   state: DropletState;
   baseArea: number;
-  sizeAwareReach = true;
-  // False: a hard maxBulge and maxDent clamp, which flattens every sample that reaches it
-  softLimits = true;
-  // false on jelly-* tags, which keep Jelly UI's 1/58 s step and per-call volume correction
-  tunedRate = true;
+  // 'jelly': Jelly UI's fixed reach, hard maxBulge and maxDent clamp, 1/58 s step, and per-call volume correction
+  mode: BodyMode = 'droplet';
   influenceLocal = 0;
   influenceHalo = 0;
   influenceLocalWidth = 0;
@@ -404,31 +319,8 @@ export class DropletBody {
   private pressStep = -1;
   private releaseDue = false;
 
-  // Rim-wave ring in outward px and px/s, null until the first wave()
-  waveD: Float64Array | null = null;
-  waveV: Float64Array | null = null;
-  waveActive = false;
-  // `ramp` and `left` in s
-  waveLaunches: Array<{ shape: Float64Array; ramp: number; left: number }> = [];
-  // waveD one fixed step ago; the s carried toward the next step and its share of waveStep; waveV's lap time
-  wavePrev: Float64Array | null = null;
-  waveClock = 0;
-  waveFrac = 0;
-  waveStep = 0;
-  waveLap = 0;
-  rimLength = 0;
-
-  idleClock = 0;
-  idleNext = 0;
-  idlePhase = 0;
-  // mulberry32 state for flare and drift timing; set it to replay a sequence
-  idleRandom = 0;
-  flareNext = 0;
-  // Impulse left to spread over the coming ticks, then the flare's rim wave
-  flareRamp: { index: number; ticks: number; share: number; point: Point; strength: number } | null = null;
-  driftNext = 0;
-  driftHeading = 0;
-  driftTarget = 0;
+  readonly rim: RimWave;
+  readonly idleMotion: IdleMotion;
 
   constructor ({ width, height, radius, config }: DropletBodyOptions) {
     this.width  = width;
@@ -443,6 +335,14 @@ export class DropletBody {
     this.leanGain   = 1;
 
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
+
+    const body = this;
+
+    this.rim = new RimWave({
+      get config () { return body.config; },
+      get reach () { return body.reach; },
+      get ring () { return body.membrane; },
+    });
 
     this.state = {
       clickDepth:            0,
@@ -478,21 +378,12 @@ export class DropletBody {
       pointerLocalY:         0,
     };
 
-    this.baseArea  = polygonArea(this.getSurfacePoints());
-    this.rimLength = ringLength(this.membrane);
-
-    idleSeed += 1;
-    this.idlePhase = (idleSeed * 0.6180339887) % 1;
-    this.idleClock = this.idlePhase * 7;
-    this.idleNext  = this.idleClock;
-    this.idleRandom = Math.imul(idleSeed, 0x9e3779b1) >>> 0;
-    this.driftTarget = this.nextRandom() < 0.5 ? -1 : 1;
+    this.baseArea   = polygonArea(this.getSurfacePoints());
+    this.idleMotion = new IdleMotion(this);
   }
 
   // Drops membrane motion; the whole-body springs and the rim wave carry over
   resize (width: number, height: number, radius?: number): void {
-    const lap = this.waveLap || this.rimLength / this.waveTravel;
-
     this.width  = width;
     this.height = height;
     this.radius = radius ?? Math.min(width, height) / 2;
@@ -501,117 +392,28 @@ export class DropletBody {
 
     this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
     // Not getSurfacePoints(): mid-press it bakes the held bulge into the pressure target
-    this.baseArea  = polygonArea(this.membrane);
-    this.rimLength = ringLength(this.membrane);
+    this.baseArea = polygonArea(this.membrane);
 
-    this.flareRamp = null;
-
-    if (this.waveD) {
-      this.remapWave(lap);
-    }
-  }
-
-  // v rescales with the lap rate, so a front keeps its height and heading
-  remapWave (lap: number): void {
-    const travel = this.waveTravel;
-
-    if (!(this.rimLength >= WAVE_MIN_RIM) || !Number.isFinite(this.rimLength) || !(travel > 0) || !Number.isFinite(travel) || !this.waveD || !this.waveV) {
-      this.stopWave();
-      return;
-    }
-
-    const n    = this.waveSamples();
-    const rate = lap / (this.rimLength / travel);
-
-    if (this.waveD.length !== n) {
-      this.waveD = zeroMean(resampleRing(this.waveD, n));
-      this.waveV = zeroMean(resampleRing(this.waveV, n));
-      this.wavePrev = zeroMean(resampleRing(this.wavePrev ?? this.waveD, n));
-
-      for (const launch of this.waveLaunches) launch.shape = zeroMean(resampleRing(launch.shape, n));
-    }
-
-    if (rate !== 1 && Number.isFinite(rate)) {
-      for (let i = 0; i < n; i++) this.waveV[i]! *= rate;
-    }
-
-    this.waveLap = this.rimLength / travel;
-  }
-
-  // px/s
-  get waveTravel (): number {
-    return this.config.waveSpeed * Math.min(1, Math.sqrt(this.rimLength / WAVE_FULL_RIM));
-  }
-
-  waveSamples (): number {
-    return Math.max(24, Math.min(this.membrane.length, Math.round(this.rimLength / WAVE_SPACING)));
-  }
-
-  // At most 1; eases the resting ripple off on small bodies
-  get motionScale (): number {
-    return Math.sqrt(this.reach / 6);
+    this.clearFlare();
+    this.rim.measure();
   }
 
   /** Fronts run both ways from `at` (radians clockwise from the right, or a shape-centered point) and rebound. */
   wave (at: number | Point, strength = 1): void {
-    const c = this.config;
-
-    if (!(strength > 0) || !Number.isFinite(c.waveSpeed) || c.waveSpeed <= 0 || !(this.rimLength >= WAVE_MIN_RIM) || !Number.isFinite(this.rimLength)) {
-      return;
-    }
-
-    const n      = this.waveSamples();
-    const origin = (typeof at === 'number' ? this.angleIndex(at) : this.nearestMembraneIndex(at.x, at.y)) / this.membrane.length * n;
-
-    if (this.waveD?.length !== n) {
-      this.waveD = new Float64Array(n);
-      this.waveV = new Float64Array(n);
-      this.wavePrev = new Float64Array(n);
-      this.waveLaunches = [];
-      this.waveClock = 0;
-      this.waveFrac = 0;
-      this.waveStep = 0;
-      this.waveLap = this.rimLength / this.waveTravel;
-    }
-
-    // A launch splits into two half-height fronts, so 2× the headroom keeps a burst of pokes under maxBulge
-    let peak = 0;
-    for (const value of this.waveD) peak = Math.max(peak, Math.abs(value));
-    for (const launch of this.waveLaunches) peak += launch.left / launch.ramp * launch.shape.reduce((a, b) => Math.max(a, b), 0) / 2;
-
-    const amplitude = Math.min(strength * c.maxBulge * WAVE_HEIGHT * this.reach / 6, Math.max(0, 2 * (c.maxBulge - peak)));
-
-    if (!(amplitude > 0)) {
-      return;
-    }
-
-    const spacing = this.rimLength / n;
-    const sigma   = c.waveWidth * this.reach * Math.min(1, this.rimLength / WAVE_NARROW_RIM);
-    const width   = Math.max(1, sigma / spacing);
-    const shape   = new Float64Array(n);
-
-    for (let i = 0; i < n; i++) {
-      const distance = Math.min(Math.abs(i - origin), n - Math.abs(i - origin));
-      shape[i] = amplitude * gaussian(distance, width);
-    }
-
-    const ramp = clamp(sigma / this.waveTravel, 1e-3, WAVE_LAUNCH);
-
-    this.waveLaunches.push({ shape: zeroMean(shape), ramp, left: ramp });
-    this.waveActive = true;
+    this.rim.launch(typeof at === 'number' ? this.angleIndex(at) : this.nearestMembraneIndex(at.x, at.y), strength);
   }
 
   stopWave (): void {
-    this.waveD        = null;
-    this.waveV        = null;
-    this.waveLaunches = [];
-    this.waveActive   = false;
-    this.wavePrev     = null;
-    this.waveClock    = 0;
-    this.waveFrac     = 0;
-    this.waveStep     = 0;
-    this.waveLap      = 0;
-    this.flareRamp    = null;
+    this.rim.stop();
+    this.clearFlare();
+  }
+
+  get waveActive (): boolean {
+    return this.rim.active;
+  }
+
+  clearFlare (): void {
+    this.idleMotion.flareRamp = null;
   }
 
   // By bearing from center, so a diagonal lands on the corner it points at
@@ -633,253 +435,14 @@ export class DropletBody {
     return nearest;
   }
 
-  // px; interpolated between samples and between the last two steps, so it lags one step
+  // px; lags one step
   waveAt (index: number): number {
-    const w = this.waveD;
-
-    if (!w) {
-      return 0;
-    }
-
-    const n    = w.length;
-    const f    = index / this.membrane.length * n;
-    const i    = Math.floor(f);
-    const t    = f - i;
-    const now  = w[i % n]! * (1 - t) + w[(i + 1) % n]! * t;
-    const p    = this.wavePrev;
-
-    if (!p || p.length !== n) {
-      return now;
-    }
-
-    const was = p[i % n]! * (1 - t) + p[(i + 1) % n]! * t;
-
-    return was + (now - was) * this.waveFrac;
-  }
-
-  updateWave (h: number): void {
-    const w = this.waveD;
-    const v = this.waveV;
-
-    if (!w || !v) {
-      return;
-    }
-
-    // At speed 0 the field is undamped and never settles
-    if (!Number.isFinite(this.config.waveSpeed) || this.config.waveSpeed <= 0) {
-      this.stopWave();
-      return;
-    }
-
-    const c       = this.config;
-    const n       = w.length;
-    const spacing = this.rimLength / n;
-    const travel  = this.waveTravel;
-    // Fixed, remainder carried: a step that varies frame to frame pumps the shortest wave
-    const dt      = WAVE_CFL * spacing / travel;
-
-    if (!(spacing > 0) || !(travel > 0) || !(dt > 0) || !Number.isFinite(dt) || !Number.isFinite(travel)) {
-      this.stopWave();
-      return;
-    }
-
-    // A speed change rescales v by the lap rate, as remapWave() does
-    const lap  = this.rimLength / travel;
-    const rate = this.waveLap / lap;
-
-    if (rate !== 1 && rate > 0 && Number.isFinite(rate)) {
-      for (let i = 0; i < n; i++) v[i]! *= rate;
-    }
-
-    this.waveLap = lap;
-
-    if (this.waveStep > 0 && dt !== this.waveStep) this.waveClock *= dt / this.waveStep;
-
-    this.waveStep = dt;
-
-    const due     = Math.floor((this.waveClock += h) / dt);
-    const steps   = Math.min(due, MAX_WAVE_STEPS);
-    const speed   = travel;
-    const k       = (speed / spacing) ** 2;
-    const prev    = this.wavePrev?.length === n ? this.wavePrev : (this.wavePrev = Float64Array.from(w));
-
-    this.waveClock = due > MAX_WAVE_STEPS ? 0 : this.waveClock - steps * dt;
-    this.waveFrac  = clamp(this.waveClock / dt, 0, 1);
-    // waveDecay is per half lap
-    const gamma   = -Math.log(clamp(c.waveDecay, 1e-3, 0.999)) * 2 * speed / this.rimLength;
-    const damp    = 1 / (1 + 2 * gamma * dt);
-
-    for (let step = 0; step < steps; step++) {
-      prev.set(w);
-
-      for (const launch of this.waveLaunches) {
-        const share = Math.max(0, Math.min(dt, launch.left)) / launch.ramp;
-
-        launch.left -= dt;
-        for (let i = 0; i < n; i++) w[i]! += launch.shape[i]! * share;
-      }
-
-      let previous = w[n - 1]!;
-      let current  = w[0]!;
-
-      for (let i = 0; i < n; i++) {
-        const next = w[(i + 1) % n]!;
-
-        v[i] = (v[i]! + k * (previous + next - 2 * current) * dt) * damp;
-        previous = current;
-        current  = next;
-      }
-
-      for (let i = 0; i < n; i++) w[i]! += v[i]! * dt;
-    }
-
-    this.waveLaunches = this.waveLaunches.filter((launch) => launch.left > 1e-9);
-
-    if (this.waveLaunches.length) {
-      return;
-    }
-
-    let peak  = 0;
-    let swing = 0;
-
-    // waveAt() blends in prev, so it must be at rest too
-    for (let i = 0; i < n; i++) {
-      peak  = Math.max(peak, Math.abs(w[i]!), Math.abs(prev[i]!));
-      swing = Math.max(swing, Math.abs(v[i]!));
-    }
-
-    if (peak < WAVE_REST && swing < WAVE_REST * 60) {
-      // A rising flare launches a separate wave
-      const ramp = this.flareRamp;
-
-      this.stopWave();
-      this.flareRamp = ramp;
-    }
+    return this.rim.at(index);
   }
 
   /** `dt` in s; `gain` multiplies `config.idleRipple`, and 0 does nothing. */
   idle (dt: number, gain = 1): void {
-    const c      = this.config;
-    const amount = c.idleRipple * gain;
-
-    if (!(amount > 0)) {
-      this.flareRamp = null;
-      return;
-    }
-
-    // A frozen body doesn't integrate, so impulses would bank into one jolt
-    if (!(dt > 0) || !Number.isFinite(dt) || this.frozen) {
-      return;
-    }
-
-    this.idleClock += dt * this.timeScale;
-
-    // Whole ticks of body time hold the cadence at any tempo or frame rate; a long stall re-bases
-    for (let due = 0; this.idleClock >= this.idleNext && due < MAX_IDLE_TICKS; due++) {
-      this.idleTick(this.idleNext, amount, gain);
-      this.idleNext += IDLE_TICK;
-    }
-
-    if (this.idleClock >= this.idleNext) this.idleNext = this.idleClock + IDLE_TICK;
-  }
-
-  idleTick (t: number, amount: number, gain: number): void {
-    const c     = this.config;
-    const n     = this.membrane.length;
-    const scale = amount * this.motionScale;
-    const pulse = scale * (1 - IDLE_MOD / 2 + (IDLE_MOD / 2) * Math.sin(t * IDLE_BREATH));
-    const unit  = c.insideLocalBulgeImpulse * 0.5;
-
-    if (c.idleDrift > 0) {
-      this.drift(t);
-    } else {
-      this.idlePhase = (this.idlePhase + c.idleSpin * IDLE_TICK) % 1;
-    }
-
-    const index = Math.floor(this.idlePhase * n) % n;
-
-    this.addMembraneImpulse(index, unit * pulse, c.rippleWidth * 1.6);
-    this.addMembraneImpulse((index + (n >> 1)) % n, unit * pulse * 0.7, c.rippleWidth * 1.6);
-
-    const angle = t * IDLE_SLOSH_RATE * Math.PI * 2;
-    this.stretchAlong(Math.cos(angle), Math.sin(angle), IDLE_SLOSH * scale);
-
-    if (c.idleFlare > 0) {
-      this.flare(unit, c.idleFlare * gain, t);
-    } else {
-      this.flareRamp = null;
-    }
-  }
-
-  // [0, 1); per body, so a page's bodies stay out of step
-  nextRandom (): number {
-    let x = this.idleRandom = (this.idleRandom + 0x6d2b79f5) >>> 0;
-
-    x = Math.imul(x ^ (x >>> 15), x | 1);
-    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
-
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  }
-
-  // now: the tick's time, which trails idleClock when one call fires several ticks
-  drift (now: number): void {
-    this.driftNext = Math.min(this.driftNext, now + this.config.idleDriftTurnMax);
-
-    if (now >= this.driftNext) {
-      this.driftTarget = (this.driftTarget > 0 ? -1 : 1) * (0.35 + 0.65 * this.nextRandom());
-      this.driftNext   = now + this.config.idleDriftTurnMin + Math.max(0, this.config.idleDriftTurnMax - this.config.idleDriftTurnMin) * this.nextRandom();
-    }
-
-    this.driftHeading += (this.driftTarget - this.driftHeading) * DRIFT_EASE;
-    this.idlePhase = ((this.idlePhase + this.config.idleDrift * this.driftHeading * IDLE_TICK) % 1 + 1) % 1;
-  }
-
-  // The first flare comes a random share of one gap in
-  flare (unit: number, strength: number, now: number): void {
-    const c   = this.config;
-    const gap = (): number => c.idleFlareGapMin + Math.max(0, c.idleFlareGapMax - c.idleFlareGapMin) * this.nextRandom();
-    const ramp = this.flareRamp;
-
-    if (ramp) {
-      this.addMembraneImpulse(ramp.index, ramp.share, c.rippleWidth);
-      ramp.ticks -= 1;
-
-      if (ramp.ticks <= 0) {
-        this.flareRamp = null;
-        this.wave(ramp.point, ramp.strength);
-      }
-
-      return;
-    }
-
-    // Pulls in a timer set before the gap range shrank
-    if (this.flareNext > now + c.idleFlareGapMax) this.flareNext = now + c.idleFlareGapMax;
-
-    if (this.flareNext === 0) {
-      this.flareNext = now + gap() * this.nextRandom();
-      return;
-    }
-
-    if (now < this.flareNext) {
-      return;
-    }
-
-    this.flareNext = now + gap();
-
-    const index = Math.floor(this.nextRandom() * this.membrane.length) % this.membrane.length;
-    const point = this.membrane[index]!;
-
-    const total = unit * strength * this.motionScale;
-
-    if (c.idleFlareRise > IDLE_TICK) {
-      const ticks = Math.ceil(c.idleFlareRise / IDLE_TICK);
-
-      this.flareRamp = { index, ticks, share: total / ticks, point: { x: point.x, y: point.y }, strength };
-      return;
-    }
-
-    this.addMembraneImpulse(index, total, c.rippleWidth);
-    this.wave(point, strength);
+    this.idleMotion.step(dt, gain);
   }
 
   get timeScale (): number {
@@ -890,7 +453,7 @@ export class DropletBody {
   }
 
   get reach (): number {
-    if (!this.sizeAwareReach) {
+    if (this.mode === 'jelly') {
       return 1;
     }
 
@@ -1047,7 +610,7 @@ export class DropletBody {
     return points;
   }
 
-  // Scratch arrays, reused per body and resized with the ring
+  // Reused until the ring length changes
   scratch (length: number): { x: Float64Array; y: Float64Array; z: Float64Array; d: Float64Array; dz: Float64Array; a: Float64Array; az: Float64Array } {
     if (this.scratchRing?.x.length !== length) {
       const make = (): Float64Array => new Float64Array(length);
@@ -1079,7 +642,7 @@ export class DropletBody {
     const sink  = this.config.pressSink > 0 ? -this.state.clickDepth * this.config.pressSink * this.config.perspective / half : 0;
 
     // Skipped rather than adding zeros, so an unwaved body stays bit-identical
-    if (this.waveActive && this.waveD) {
+    if (this.rim.active && this.rim.d) {
       for (let i = 0; i < length; i++) totalD[i]! += this.waveAt(i);
     }
 
@@ -1216,10 +779,10 @@ export class DropletBody {
 
   release (hold = true): void {
     // A cancel with nothing pressed clears the targets without the release kick
-    const idle = !hold && this.tunedRate && !this.releaseDue && !this.state.pointerActive;
+    const idle = !hold && this.mode === 'droplet' && !this.releaseDue && !this.state.pointerActive;
 
     // A tap whose up lands before the first step keeps the held dent for that step, so its press paints
-    const held = hold && (this.releaseDue || (this.tunedRate && !this.frozen && this.state.pointerActive && this.pressStep === this.timedSteps));
+    const held = hold && (this.releaseDue || (this.mode === 'droplet' && !this.frozen && this.state.pointerActive && this.pressStep === this.timedSteps));
 
     this.state.pointerActive       = false;
     this.state.pointerInsideWeight = 0;
@@ -1340,7 +903,7 @@ export class DropletBody {
       p.zv += depthAccel[i]! * dt;
       p.z  += p.zv * dt;
 
-      p.d  = this.softLimits ? softBound(p.d, c.maxDent, c.maxBulge) : clamp(p.d, -c.maxDent, c.maxBulge);
+      p.d  = this.mode === 'droplet' ? softBound(p.d, c.maxDent, c.maxBulge) : clamp(p.d, -c.maxDent, c.maxBulge);
       p.v  = clamp(p.v, -410, 410);
       p.z  = clamp(p.z, c.maxDepthIn, c.maxDepthOut);
       p.zv = clamp(p.zv, -600, 600);
@@ -1353,11 +916,32 @@ export class DropletBody {
     average /= length;
 
     // Per 1/240 s of body time, the rate the feels were tuned at; Jelly UI takes it once per call
-    const bleed = this.tunedRate ? 1 - (1 - clamp(c.volumeCorrection, 0, 1)) ** (dt * VOLUME_RATE) : c.volumeCorrection;
+    const bleed = this.mode === 'droplet' ? 1 - (1 - clamp(c.volumeCorrection, 0, 1)) ** (dt * VOLUME_RATE) : c.volumeCorrection;
 
     for (const p of this.membrane) {
       p.d -= average * bleed;
     }
+  }
+
+  // Freezes the body so update(0)'s volume pass and soft knee can't reshape a repaint; the undo restores impulses too
+  hold (): () => void {
+    const { frozen, lean, leanAmount, membrane } = this;
+    const state  = { ...this.state };
+    const values = membrane.map((p) => [p.d, p.v, p.z, p.zv] as const);
+
+    this.frozen = true;
+
+    return () => {
+      this.frozen = frozen;
+      Object.assign(this.state, state);
+      this.lean       = lean;
+      this.leanAmount = leanAmount;
+      this.membrane   = membrane;
+
+      membrane.forEach((p, i) => {
+        [p.d, p.v, p.z, p.zv] = values[i]!;
+      });
+    };
   }
 
   update (dt: number): void {
@@ -1366,20 +950,21 @@ export class DropletBody {
     }
 
     // A long frame or a tab wake advances at most MAX_BODY_DT, so a droplet-* body's substeps stay bounded
-    dt = this.tunedRate ? Math.min(dt * this.timeScale, MAX_BODY_DT) : dt * this.timeScale;
+    dt = this.mode === 'droplet' ? Math.min(dt * this.timeScale, MAX_BODY_DT) : dt * this.timeScale;
 
     this.stepCount += 1;
     if (dt > 0) this.timedSteps += 1;
 
-    const steps = Math.max(1, Math.ceil(dt / (this.tunedRate ? 1 / VOLUME_RATE : MAX_STEP) - 1e-9));
+    const steps = Math.max(1, Math.ceil(dt / (this.mode === 'droplet' ? 1 / VOLUME_RATE : MAX_STEP) - 1e-9));
     const h     = dt / steps;
 
     for (let i = 0; i < steps; i++) {
       this.updateGlobal(h);
       this.updateMembrane(h);
 
-      if (this.waveActive) {
-        this.updateWave(h);
+      // A wave dropped as unworkable takes its pending flare with it; one that came to rest doesn't
+      if (this.rim.active && !this.rim.update(h)) {
+        this.clearFlare();
       }
     }
 
@@ -1406,15 +991,13 @@ export class DropletBody {
       }
     }
 
-    if (healthy && this.waveD && (!this.waveD.every(Number.isFinite) || !this.waveV?.every(Number.isFinite) || !Number.isFinite(this.waveClock))) {
+    if (healthy && !this.rim.finite()) {
       healthy = false;
     }
 
     if (healthy) {
       return;
     }
-
-    this.flareRamp = null;
 
     this.stopWave();
 
@@ -1437,7 +1020,7 @@ export class DropletBody {
   isResting (): boolean {
     const s = this.state;
 
-    if (s.pointerActive || this.waveActive || this.flareRamp) {
+    if (s.pointerActive || this.rim.active || this.idleMotion.flareRamp) {
       return false;
     }
 

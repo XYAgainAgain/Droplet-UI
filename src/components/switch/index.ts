@@ -1,7 +1,6 @@
 import { DropletElement }     from '../../element/index.js';
 import { FORM_ATTRIBUTES }    from '../../element/form-control.js';
-import { FormControl }        from '../../element/form-control.js';
-import type { RestoreState }  from '../../element/form-control.js';
+import { Checkable }          from '../../element/checkable.js';
 import type { Shape }      from '../../element/index.js';
 
 import { DropletBody }       from '../../core/index.js';
@@ -65,7 +64,7 @@ const SWITCH_SIZES: Record<Size, SwitchSize> = {
  * @cssprop [--droplet-off] - Off-state track color.
  * @cssprop [--droplet-switch-thumb-on] - Thumb color when on.
  */
-export class DropletSwitch extends FormControl(DropletElement) {
+export class DropletSwitch extends Checkable(DropletElement) {
 
   static define (options?: DefineOptions): DefineResult {
     return defineSwitch(options);
@@ -413,76 +412,16 @@ export class DropletSwitch extends FormControl(DropletElement) {
     }
   }
 
-  get checked (): boolean {
-    return this.hasAttribute('checked');
-  }
-
-  set checked (value: boolean) {
-    this.toggleAttribute('checked', Boolean(value));
-  }
-
-  get value (): string {
-    return this.getAttribute('value') ?? 'on';
-  }
-
-  set value (value: string) {
-    this.setAttribute('value', String(value));
-  }
-
-  override focus (options?: FocusOptions): void {
-    this.input?.focus(options);
-  }
-
-  defaultCheckedValue: boolean | null = null;
-
-  get defaultChecked (): boolean {
-    return this.defaultCheckedValue ?? this.hasAttribute('checked');
-  }
-
-  set defaultChecked (value: boolean) {
-    this.defaultCheckedValue = Boolean(value);
-  }
-
-  override connectedCallback (): void {
-    this.defaultCheckedValue ??= this.hasAttribute('checked');
-
-    super.connectedCallback();
-  }
-
   override formAnchor (): HTMLElement | null {
     return this.input ?? null;
-  }
-
-  override formValueMissing (): boolean {
-    return !this.checked;
-  }
-
-  override formOwnLabels (): Element[] {
-    const label = this.shadowRoot?.querySelector('.label');
-
-    return label ? [label] : [];
   }
 
   override formActivate (): void {
     this.setChecked(!this.checked, true);
   }
 
-  override formReset (): void {
-    this.checked = this.defaultChecked;
-  }
-
-  override formRestore (state: RestoreState): void {
-    this.checked = state !== null && state !== '' && state !== 'off';
-  }
-
-  override syncDisabled (): void {
-    if (!this.input) {
-      return;
-    }
-
-    this.input.disabled = this.isDisabled;
-    if (this.isDisabled) this.endPress();
-    this.syncHostFocusTarget();
+  override stopPress (): void {
+    this.endPress();
   }
 
 }

@@ -439,6 +439,36 @@ describe('droplet-slider contracts', () => {
     host.remove();
   });
 
+  test('cancels the drag when the window blurs or the page hides', async () => {
+    const host = mount('<droplet-slider value="50"></droplet-slider>');
+    await settle(6);
+
+    const el      = host.firstElementChild as DropletSlider;
+    const rect    = el.track.getBoundingClientRect();
+    const press   = { bubbles: true, composed: true, isPrimary: true, clientX: rect.left, clientY: rect.top + rect.height / 2 };
+    const changes = vi.fn();
+    el.addEventListener('change', changes);
+
+    el.track.dispatchEvent(new PointerEvent('pointerdown', { ...press, pointerId: 3 }));
+    expect(el.value).toBe('0');
+    window.dispatchEvent(new Event('blur'));
+    expect([el.dragging, el.value, el.gesture.bound]).toEqual([false, '50', false]);
+
+    el.track.dispatchEvent(new PointerEvent('pointerdown', { ...press, pointerId: 4 }));
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+
+    try {
+      document.dispatchEvent(new Event('visibilitychange'));
+    } finally {
+      Reflect.deleteProperty(document, 'hidden');
+    }
+
+    expect([el.dragging, el.value]).toEqual([false, '50']);
+    expect(changes).not.toHaveBeenCalled();
+
+    host.remove();
+  });
+
   test('ignores a second pointer while a drag is in flight', async () => {
     const host = mount('<droplet-slider value="50"></droplet-slider>');
     await settle(6);
@@ -926,7 +956,7 @@ test('commits a missed touch release on a primary press outside the slider', asy
 
   expect(changes).toEqual(['0']);
   expect(el.pointerId).toBeNull();
-  expect(el.dragWindow).toBeNull();
+  expect(el.gesture.bound).toBe(false);
   host.remove();
 });
 

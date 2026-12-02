@@ -122,7 +122,7 @@ test('does not activate when a pointer is released outside the button, and a rel
   };
 
   releaseOutside(1);
-  expect(el.cancelPointerClick).toBe(false);
+  expect(el.pressControl.cancelClick).toBe(false);
 
   releaseOutside(0);
   el.click();
@@ -137,16 +137,16 @@ test('does not activate when a pointer is released outside the button, and a rel
   button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }));
   button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 3, clientX: 0, clientY: 0 }));
   button.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 3 }));
-  expect(el.activationPointerId).toBe(1);
+  expect(el.pressControl.activationPointerId).toBe(1);
   button.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: -100, clientY: -100 }));
   button.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
-  expect(el.cancelPointerClick).toBe(true);
+  expect(el.pressControl.cancelClick).toBe(true);
   button.dispatchEvent(new MouseEvent('click', { bubbles: true, composed: true, detail: 1 }));
   expect(onClick).toHaveBeenCalledTimes(2);
 
   button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }));
   button.dispatchEvent(new PointerEvent('lostpointercapture', { bubbles: true, pointerId: 1 }));
-  expect(el.activationPointerId).toBe(null);
+  expect(el.pressControl.activationPointerId).toBe(null);
 
   button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 0, clientY: 0 }));
   button.dispatchEvent(new FocusEvent('blur'));
@@ -1163,16 +1163,14 @@ describe('droplet-button and its jelly-button twin', () => {
 
   defineCompat();
 
-  test('only the canonical tag gets the size-aware reach and the soft bulge limit', async () => {
+  test('only the canonical tag gets the droplet body mode', async () => {
     const host = mount('<droplet-button>A</droplet-button><jelly-button>B</jelly-button>');
     await settle(3);
 
     const [canonical, legacy] = [...host.children] as DropletButton[];
 
-    expect(canonical!.body!.sizeAwareReach).toBe(true);
-    expect(canonical!.body!.softLimits).toBe(true);
-    expect(legacy!.body!.sizeAwareReach).toBe(false);
-    expect(legacy!.body!.softLimits).toBe(false);
+    expect(canonical!.body!.mode).toBe('droplet');
+    expect(legacy!.body!.mode).toBe('jelly');
 
     host.remove();
   });

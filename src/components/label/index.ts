@@ -1,12 +1,10 @@
 import { canonicalizeSize }  from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { defineStrict, isLibraryTag, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import labelStyles           from './label.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A form label that focuses its `for` target and gives it an accessible name across shadow roots.
@@ -21,7 +19,7 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @csspart label - The label element.
  */
-export class DropletLabel extends HTMLElementBase {
+export class DropletLabel extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineLabel(options);
@@ -38,8 +36,8 @@ export class DropletLabel extends HTMLElementBase {
   // Editing slotted text in place fires no slotchange
   textObserver = new MutationObserver(() => this.sync());
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
 
     this.textObserver.observe(this, { characterData: true, childList: true, subtree: true });
@@ -51,17 +49,14 @@ export class DropletLabel extends HTMLElementBase {
 
     this.built = true;
 
-    this.attachShadow({ mode: 'open' });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${labelStyles}</style>
+    this.buildShadow(labelStyles, `
 
       <label part="label">
         <slot></slot>
         <span class="required" aria-hidden="true">*</span>
         <span class="sr-required">(required)</span>
       </label>
-    `;
+    `);
 
     this.label = this.shadowRoot!.querySelector('label')!;
 
@@ -79,10 +74,6 @@ export class DropletLabel extends HTMLElementBase {
 
   disconnectedCallback (): void {
     this.textObserver.disconnect();
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

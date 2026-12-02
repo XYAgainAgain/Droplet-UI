@@ -6,7 +6,7 @@ import '../testing/define-all.js';
 import { canvasPointToViewport, getLights, normalizeLight, PLAIN_LIGHTS, setLights } from '../light/index.js';
 import type { DropletLight, Light } from '../light/index.js';
 import { registerPreset, PresetError } from '../presets/index.js';
-import { rgbOf } from '../element/index.js';
+import { rgbOf } from '../utilities/color.js';
 import type { DropletElement } from '../element/index.js';
 
 import { capKey, contrast, incidences, luminance, MATTE, materialRecord, sampleGrid, shade, strongest, surfaceSampler } from './index.js';

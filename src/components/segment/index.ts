@@ -1,4 +1,4 @@
-import { HTMLElementBase } from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
@@ -17,7 +17,7 @@ interface SegmentParent extends HTMLElement {
  * @attr {boolean} selected - Whether this segment is initially selected.
  * @attr {boolean} disabled - Whether this segment cannot be selected.
  */
-export class DropletSegment extends HTMLElementBase {
+export class DropletSegment extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineSegment(options);
@@ -41,7 +41,8 @@ export class DropletSegment extends HTMLElementBase {
     return this.hasAttribute('disabled');
   }
 
-  connectedCallback (): void {
+  override connectedCallback (): void {
+    super.connectedCallback();
     this.style.display = 'none';
 
     (this.closest(anyTag('segmented')) as SegmentParent | null)?.sync?.();

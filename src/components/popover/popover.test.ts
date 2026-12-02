@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { mount, settle } from '../../testing/index.js';
 
@@ -62,6 +62,50 @@ test('opens on trigger click and closes on Escape, in the document it lives in',
   } finally {
     host.remove();
     frame.remove();
+  }
+});
+
+test('one Escape closes only the newest of two nested overlays', () => {
+  for (const nested of [
+    '<droplet-popover id="inner"><button slot="trigger">Inner</button><div slot="content"><button>B</button></div></droplet-popover>',
+    '<droplet-menu id="inner"><button slot="trigger">Inner</button><droplet-menu-item>B</droplet-menu-item></droplet-menu>',
+  ]) {
+    const host  = mount(`
+      <droplet-popover id="outer"><button slot="trigger">Outer</button><div slot="content">${nested}</div></droplet-popover>`);
+    const outer = host.querySelector('#outer') as DropletPopover;
+    const inner = host.querySelector('#inner') as HTMLElement & { open (): void; isOpen: boolean };
+
+    outer.open();
+    inner.open();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+
+    expect(inner.isOpen, nested).toBe(false);
+    expect(outer.isOpen, nested).toBe(true);
+
+    host.remove();
+  }
+});
+
+test('the document listeners go when the last open overlay closes', () => {
+  const host   = mount(`
+    <droplet-popover><button slot="trigger">A</button><div slot="content">x</div></droplet-popover>
+    <droplet-menu><button slot="trigger">B</button><droplet-menu-item>B</droplet-menu-item></droplet-menu>`);
+  const popover = host.querySelector('droplet-popover') as DropletPopover;
+  const menu    = host.querySelector('droplet-menu') as HTMLElement & { open (): void; close (): void };
+  const removed = vi.spyOn(document, 'removeEventListener');
+  const dropped = (): string[] => removed.mock.calls.map(([type]) => type).filter((type) => type === 'pointerdown' || type === 'keydown');
+
+  try {
+    popover.open();
+    menu.open();
+    popover.close();
+    expect(dropped()).toEqual([]);
+
+    menu.close();
+    expect(dropped().sort()).toEqual(['keydown', 'pointerdown']);
+  } finally {
+    removed.mockRestore();
+    host.remove();
   }
 });
 

@@ -1,11 +1,16 @@
+import { isLegacy } from '../registry/index.js';
+import { luminance, parseColor } from '../utilities/color.js';
+import type { RGBA } from '../utilities/color.js';
+
 const MARKER = 'data-droplet-pick';
+
+// Gates the intent rules, which Jelly UI 1.1.0 never had
+const INTENT = 'data-droplet-intent';
 
 const warned = new WeakMap<Document, Set<string>>();
 
 // Inline values color= overwrote, restored when it goes
 const saved = new WeakMap<HTMLElement, { pick: [string, string]; on: [string, string] }>();
-
-type RGBA = [number, number, number, number];
 
 // color-mix in srgb yields sRGB from any color syntax, resolved in the host's context.
 // Half red keeps a valid background at alpha ≥ 0.5; an unresolved var() leaves it transparent.
@@ -25,32 +30,9 @@ export function resolve (el: HTMLElement, expression: string): RGBA | null {
   return check && check[3] > 0 ? fill : null;
 }
 
-// Out-of-gamut color(srgb) channels serialize negative or above 1, and Chromium writes tiny ones as 4.00000e-8
-const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|none/gi;
-
-export function parseColor (computed: string): RGBA | null {
-  const parts = computed.match(NUMBER)?.map((part) => (part.toLowerCase() === 'none' ? 0 : Number(part)));
-
-  if (!parts || parts.length < 3) {
-    return null;
-  }
-
-  const srgb = computed.startsWith('color(');
-  const [r = 0, g = 0, b = 0] = srgb ? parts : parts.map((part) => part / 255);
-
-  return [r, g, b, parts[3] ?? 1];
-}
-
-// Extended sRGB: the curve runs on the magnitude, so a wide-gamut negative channel keeps its sign
-const channel = (c: number): number => {
-  const m = Math.abs(c);
-
-  return Math.sign(c) * (m <= 0.04045 ? m / 12.92 : ((m + 0.055) / 1.055) ** 2.4);
-};
-
 // Pass the fill as seen, composited
 export function onColorFor (rgb: readonly [number, number, number]): string {
-  const lum = 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+  const lum = luminance(rgb);
 
   // oklch(0.2 0 0) has a relative luminance of 0.2³
   return 1.05 / (lum + 0.05) >= (lum + 0.05) / (0.008 + 0.05) ? '#ffffff' : 'oklch(0.2 0 0)';
@@ -99,7 +81,12 @@ function warnOnce (el: HTMLElement, value: string): void {
 // The marker gates the color rules, so an invalid color leaves intent and variant in charge.
 // Rerun on theme change: a translucent pick is judged over the surface, which can move.
 export function syncColorPick (el: HTMLElement): void {
-  const value = el.getAttribute('color')?.trim() ?? '';
+  // A jelly-* tag keeps Jelly UI's colors
+  const legacy = isLegacy(el);
+  const value  = legacy ? '' : el.getAttribute('color')?.trim() ?? '';
+
+  el.toggleAttribute(INTENT, !legacy);
+
   const valid = value !== '' && typeof CSS !== 'undefined' && CSS.supports('color', value);
   const fill  = valid && el.isConnected ? resolve(el, value) : null;
 

@@ -31,6 +31,7 @@ test('opening emits open, locks scroll and mirrors the heading name, following i
   expect(opened).toBe(1);
   expect(document.body.style.overflow).toBe('hidden');
   expect(sheet.getAttribute('aria-label')).toBe('Filters');
+  expect(el.shadowRoot!.activeElement).toBe(sheet);
 
   el.querySelector('h2')!.textContent = 'Sort';
   await new Promise((resolve) => queueMicrotask(() => resolve(null)));

@@ -378,13 +378,7 @@ export class DropletSnippet extends DropletElement {
 
   override disconnectedCallback (): void {
     // The box is never pressed, so only the button's body lets go
-    if (this.pressPointerId !== null || this.keyboardActive || this.buttonBody?.state.pointerActive) {
-      this.pressPointerId = null;
-      this.keyboardActive = false;
-      this.buttonBody?.release(false);
-    } else if (this.buttonBody?.tunedRate) {
-      this.buttonBody.release(false);
-    }
+    this.pressControl.disconnect(this.buttonBody);
 
     super.disconnectedCallback();
 

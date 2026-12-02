@@ -2,17 +2,14 @@ import { emit }                 from '../../utilities/index.js';
 import { escapeHTML }           from '../../utilities/index.js';
 import { prefersReducedMotion } from '../../utilities/index.js';
 
-import { ensureThemeTokens }    from '../../theme/index.js';
-
 import '../segmented/index.js';
-import { HTMLElementBase }      from '../../element/base.js';
+import { DropletPlainElement }  from '../../element/plain.js';
 import { anyTag, defineStrict, isLegacy, LEGACY_TAGS, TAGS }   from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { DropletSegment }         from '../segment/index.js';
 import { DropletSegmented }       from '../segmented/index.js';
 
 import tabsStyles               from './tabs.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 interface TabBar extends HTMLElement {
   value: string;
@@ -29,7 +26,7 @@ interface TabBar extends HTMLElement {
  * @attr {string} value - The panel's value. Default: its index.
  * @attr {boolean} active - Whether this panel is initially active.
  */
-export class DropletTabPanel extends HTMLElementBase {
+export class DropletTabPanel extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineTabPanel(options);
@@ -41,8 +38,8 @@ export class DropletTabPanel extends HTMLElementBase {
     return ['label'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     this.setAttribute('role', 'tabpanel');
     this.syncLabel();
 
@@ -75,10 +72,6 @@ export class DropletTabPanel extends HTMLElementBase {
     this.appliedLabel = label;
   }
 
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
-  }
-
   get label (): string {
     return this.getAttribute('label') || '';
   }
@@ -99,7 +92,7 @@ export class DropletTabPanel extends HTMLElementBase {
  *
  * @csspart tabs - The inner segmented tab bar.
  */
-export class DropletTabs extends HTMLElementBase {
+export class DropletTabs extends DropletPlainElement {
   // A jelly-tabs builds jelly-segmented, so its bar takes neither the droplet-* gel ring nor press depth
   get tags (): { segmented: string; segment: string } {
     return isLegacy(this) ? LEGACY_TAGS : TAGS;
@@ -137,8 +130,8 @@ export class DropletTabs extends HTMLElementBase {
     return ['size', 'value'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
 
     this.panelObserver.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['label', 'value'] });
 
@@ -150,17 +143,14 @@ export class DropletTabs extends HTMLElementBase {
     this.built         = true;
     this.authoredValue = this.getAttribute('value');
 
-    this.attachShadow({ mode: 'open', delegatesFocus: true });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${tabsStyles}</style>
+    this.buildShadow(tabsStyles, `
 
       <div class="bar">
         <${this.tags.segmented} part="tabs" roles="tablist"></${this.tags.segmented}>
       </div>
 
       <div class="panels"><slot></slot></div>
-    `;
+    `, true);
 
     this.segmented = this.shadowRoot!.querySelector(this.tags.segmented) as TabBar | null;
     this.current   = null;
@@ -262,10 +252,6 @@ export class DropletTabs extends HTMLElementBase {
     this.segmented.setAttribute('value', value);
 
     this.activate(value, false);
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {

@@ -5,9 +5,14 @@ import { FORM_ATTRIBUTES }    from '../../element/form-control.js';
 import { FormControl }        from '../../element/form-control.js';
 import type { RestoreState }  from '../../element/form-control.js';
 import type { Shape }       from '../../element/index.js';
+import { ACCENT_COLOR, TRACK_COLOR } from '../../element/thumb.js';
+import { fillTrack }            from '../../element/thumb.js';
+import { LEGACY_THUMB_CONFIG, THUMB_CONFIG } from '../../element/thumb.js';
+import { ThumbDrag, ThumbMotion } from '../../element/thumb.js';
+import { thumbSizeKey, thumbSizes, thumbTravel, trackShape } from '../../element/thumb.js';
+import type { DragHost, DragOutcome, ThumbSize } from '../../element/thumb.js';
 
 import { DropletBody }        from '../../core/index.js';
-import type { DropletConfig } from '../../core/index.js';
 
 import { canonicalizeSize } from '../../utilities/index.js';
 import { clamp }            from '../../utilities/index.js';
@@ -17,25 +22,12 @@ import { isRTL }            from '../../utilities/index.js';
 import { numberAttribute }  from '../../utilities/index.js';
 import type { Size }        from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
-import { integrateSpring }  from '../../utilities/index.js';
-import { calmDamping }      from '../../utilities/index.js';
 
-import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
-import { LEGACY_THUMB_CONFIG } from '../slider/index.js';
-import { THUMB_CONFIG }       from '../slider/index.js';
-
 import rangeStyles          from './range.css?inline';
-
-interface RangeSize {
-  width: number;
-  height: number;
-  thumb: number;
-  track: number;
-}
 
 type ThumbIndex = 0 | 1;
 
@@ -45,12 +37,8 @@ function decimals (n: number): number {
   return Math.max(0, (mantissa.split('.')[1]?.length ?? 0) - Number(exponent));
 }
 
-// px, mirroring range.css
-const RANGE_SIZES: Record<Size, RangeSize> = {
-  small:  { width: 220, height: 30, thumb: 24, track: 9 },
-  medium: { width: 260, height: 36, thumb: 28, track: 12 },
-  large:  { width: 320, height: 44, thumb: 34, track: 14 },
-};
+// Mirrors range.css
+const RANGE_SIZES = thumbSizes(220, 260, 320);
 
 /**
  * A dual-thumb range slider that selects a low-to-high interval.
@@ -86,7 +74,7 @@ const RANGE_SIZES: Record<Size, RangeSize> = {
  * @cssprop [--droplet-track] - Empty-track color.
  * @cssprop [--droplet-range-width] - Host width, inherited from any ancestor. Default by size: 220px, 260px, or 320px.
  */
-export class DropletRange extends FormControl(DropletElement) implements EventListenerObject {
+export class DropletRange extends FormControl(DropletElement) implements DragHost {
 
   static define (options?: DefineOptions): DefineResult {
     return defineRange(options);
@@ -105,20 +93,11 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   thumbs: [DropletBody, DropletBody] | null = null;
   val: [number, number] = [0, 100];
 
-  x: [number, number] = [0, 0];
-  xVelocity: [number, number] = [0, 0];
-  target: [number, number] = [0, 0];
-  pressScale: [number, number] = [1, 1];
-  pressScaleVelocity: [number, number] = [0, 0];
+  motion: [ThumbMotion, ThumbMotion] = [new ThumbMotion(), new ThumbMotion()];
+  gesture = new ThumbDrag(this, true);
 
   active: ThumbIndex = 1;
   drag: ThumbIndex | null = null;
-  pointerId: number | null = null;
-  captor: HTMLElement | null = null;
-  pointerType = '';
-  dragStart: [number, number] = [0, 0];
-  windowBound = false;
-  boundDocument: Document | null = null;
   trackW = 0;
   trackH = 0;
 
@@ -146,18 +125,14 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   override shape (width: number, height: number): Shape {
-    const trackH = height || this.sizeConfig.track;
-
-    return { width, height: trackH, radius: trackH / 2 };
+    return trackShape(width, height, this.sizeConfig.track);
   }
 
   get sizeKey (): Size {
-    const size = (this.getAttribute('size') || 'medium').toLowerCase();
-
-    return size === 'small' || size === 'large' ? size : 'medium';
+    return thumbSizeKey(this);
   }
 
-  get sizeConfig (): RangeSize {
+  get sizeConfig (): ThumbSize {
     return RANGE_SIZES[this.sizeKey];
   }
 
@@ -175,9 +150,12 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     return step > 0 ? step : 1;
   }
 
-  // px
   get travel (): number {
-    return Math.max(0, this.trackW - this.sizeConfig.thumb);
+    return thumbTravel(this.trackW, this.sizeConfig.thumb);
+  }
+
+  get pointerId (): number | null {
+    return this.gesture.pointerId;
   }
 
   override onBuilt (): void {
@@ -211,20 +189,17 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   handleEvent (event: Event): void {
-    const onWindow = event.currentTarget === this.boundDocument?.defaultView;
-
     switch (event.type) {
       case 'pointerdown':         this.down(event as PointerEvent, this.knobIndex(event)); break;
       case 'pointermove':         this.move(event as PointerEvent);                       break;
       case 'pointerup':           this.up(event as PointerEvent);                         break;
       case 'pointercancel':       this.cancel(event as PointerEvent);                     break;
       case 'lostpointercapture':
-        if (event.currentTarget === this.captor) this.cancel(event as PointerEvent);
+        if (event.currentTarget === this.gesture.captor) this.cancel(event as PointerEvent);
         break;
       case 'keydown':            this.key(event as KeyboardEvent, this.knobIndex(event)); break;
       case 'focus':              this.focusKnob(event as FocusEvent);                     break;
-      case 'blur':               if (onWindow) this.endDrag('cancel'); else this.blurKnob();  break;
-      case 'visibilitychange':   if (this.boundDocument?.hidden) this.endDrag('cancel');      break;
+      case 'blur':               this.blurKnob();                                         break;
     }
   }
 
@@ -232,10 +207,6 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const index = (event.currentTarget as HTMLElement | null)?.dataset?.k;
 
     return index === '0' ? 0 : index === '1' ? 1 : null;
-  }
-
-  override legacyProfile (profile: Partial<DropletConfig>): Partial<DropletConfig> {
-    return profile === THUMB_CONFIG ? LEGACY_THUMB_CONFIG : profile;
   }
 
   override onShape (): void {
@@ -246,16 +217,15 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     if (!this.thumbs) {
       this.thumbs = [
-        this.createBody({ width: size, height: size, radius: size / 2 }, THUMB_CONFIG),
-        this.createBody({ width: size, height: size, radius: size / 2 }, THUMB_CONFIG),
+        this.createBody({ width: size, height: size, radius: size / 2 }, THUMB_CONFIG, LEGACY_THUMB_CONFIG),
+        this.createBody({ width: size, height: size, radius: size / 2 }, THUMB_CONFIG, LEGACY_THUMB_CONFIG),
       ];
     } else {
       this.thumbs.forEach((thumb) => thumb.resize(size, size, size / 2));
     }
 
-    this.target    = [this.valToX(this.val[0]), this.valToX(this.val[1])];
-    this.x         = [...this.target];
-    this.xVelocity = [0, 0];
+    this.retarget();
+    this.motion.forEach((motion) => motion.snap());
 
     this.reflectKnobs();
     this.syncA11y();
@@ -351,7 +321,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
 
     if (!this.canPaint) this.trackW = this.jellyBox().width;
 
-    this.target = [this.valToX(this.val[0]), this.valToX(this.val[1])];
+    this.retarget();
     this.reflectUnpaintedKnobs();
 
     this.syncA11y();
@@ -373,9 +343,9 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       return;
     }
 
-    this.val[i]    = value;
-    this.target[i] = this.valToX(value);
-    this.active    = i;
+    this.val[i]           = value;
+    this.motion[i].target = this.valToX(value);
+    this.active           = i;
 
     this.reflectUnpaintedKnobs();
     this.syncA11y();
@@ -388,9 +358,13 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     this.requestFrame();
   }
 
+  retarget (): void {
+    this.motion.forEach((motion, i) => { motion.target = this.valToX(this.val[i]!); });
+  }
+
   reflectUnpaintedKnobs (): void {
     if (!this.canPaint) {
-      this.x = [...this.target];
+      this.motion.forEach((motion) => { motion.x = motion.target; });
       this.reflectKnobs();
     }
   }
@@ -404,7 +378,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
     const sign  = isRTL(this) ? -1 : 1;
 
     this.knobs.forEach((knob, i) => {
-      const center = this.trackW / 2 + this.x[i]! * sign;
+      const center = this.trackW / 2 + this.motion[i]!.x * sign;
 
       knob.style.insetInlineStart = `${center - thumb / 2}px`;
     });
@@ -449,62 +423,19 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   nearest (x: number): ThumbIndex {
-    return Math.abs(x - this.x[0]) <= Math.abs(x - this.x[1]) ? 0 : 1;
-  }
-
-  bindWindow (): void {
-    if (this.windowBound) {
-      return;
-    }
-
-    this.windowBound = true;
-
-    this.boundDocument = this.ownerDocument;
-    const view = this.boundDocument.defaultView;
-    view?.addEventListener('pointerdown', this.recoverOutsidePress, true);
-
-    view?.addEventListener('pointermove',   this);
-    view?.addEventListener('pointerup',     this);
-    view?.addEventListener('pointercancel', this);
-    view?.addEventListener('blur',          this);
-    this.boundDocument.addEventListener('visibilitychange', this);
-  }
-
-  unbindWindow (): void {
-    if (!this.windowBound) {
-      return;
-    }
-
-    this.windowBound = false;
-
-    const view = this.boundDocument?.defaultView;
-    view?.removeEventListener('pointerdown', this.recoverOutsidePress, true);
-    view?.removeEventListener('pointermove',   this);
-    view?.removeEventListener('pointerup',     this);
-    view?.removeEventListener('pointercancel', this);
-    view?.removeEventListener('blur',          this);
-    this.boundDocument?.removeEventListener('visibilitychange', this);
-    this.boundDocument = null;
+    return Math.abs(x - this.motion[0].x) <= Math.abs(x - this.motion[1].x) ? 0 : 1;
   }
 
   down (event: PointerEvent, forced: ThumbIndex | null): void {
-    if (this.isDisabled || event.button !== 0) return;
-
-    if (this.drag != null) {
-      if (!event.isPrimary || event.pointerType !== this.pointerType) return;
-      this.endDrag('recover');
-      if (!this.isConnected || this.isDisabled || this.drag != null) return;
-    }
-
-    this.pointerType = event.pointerType;
-    this.dragStart = [...this.val];
+    if (this.isDisabled || event.button !== 0 || !this.gesture.admit(event)) return;
 
     const local = this.toLocal(event.clientX, 0);
     const drag  = forced != null ? forced : this.nearest(local.x);
 
-    this.drag        = drag;
-    this.active      = drag;
-    this.pointerId   = event.pointerId;
+    // Bound first, so an input handler that disconnects the host can unbind
+    this.gesture.begin(event);
+    this.drag   = drag;
+    this.active = drag;
 
     this.focus({ preventScroll: true });
 
@@ -513,20 +444,12 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       return;
     }
 
-    this.captor = event.currentTarget as HTMLElement;
-
-    try {
-      this.captor.setPointerCapture(event.pointerId);
-    } catch {
-      // Inactive pointer
-    }
+    this.gesture.capture(event.currentTarget as HTMLElement, event.pointerId);
 
     if (!this.reducedMotion) {
       this.thumbs?.[drag]?.centerPop(1);
     }
 
-    // Bound first, so an input handler that disconnects the host can unbind
-    this.bindWindow();
     this.setVal(drag, this.xToVal(local.x), true);
     this.requestFrame();
     triggerHaptic();
@@ -535,13 +458,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   move (event: PointerEvent): void {
     const drag = this.drag;
 
-    if (drag == null || this.pointerId !== event.pointerId || this.isDisabled) {
-      return;
-    }
-
-    // Moving with no button held means its pointerup was lost
-    if (event.buttons === 0) {
-      this.endDrag('recover');
+    if (drag == null || this.pointerId !== event.pointerId || this.isDisabled || this.gesture.lostRelease(event)) {
       return;
     }
 
@@ -551,55 +468,31 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   up (event: PointerEvent): void {
-    if (this.drag != null && this.pointerId === event.pointerId) {
-      this.endDrag('commit');
-    }
+    this.gesture.endFor(event, 'commit');
   }
 
   cancel (event: PointerEvent): void {
-    if (event.pointerId === this.pointerId) this.endDrag('cancel');
+    this.gesture.endFor(event, 'cancel');
   }
 
-  recoverOutsidePress = (event: PointerEvent): void => {
-    if (!event.isPrimary || event.button !== 0 || event.pointerType !== this.pointerType) return;
-    const path = event.composedPath();
-    if (path.includes(this.track) || this.knobs.some((knob) => path.includes(knob))) return;
-    this.endDrag('recover');
-  };
+  pressedInside (path: EventTarget[]): boolean {
+    return path.includes(this.track) || this.knobs.some((knob) => path.includes(knob));
+  }
 
-  endDrag (outcome: 'commit' | 'cancel' | 'recover' | 'supersede'): void {
-    const drag = this.drag;
+  endDrag (outcome: DragOutcome): void {
+    this.gesture.end(outcome);
+  }
 
-    if (drag == null) {
-      return;
-    }
+  dragReleased (commit: boolean): void {
+    if (this.drag != null) this.thumbs?.[this.drag]?.release(commit);
 
-    const id     = this.pointerId;
-    const captor = this.captor;
-
-    this.thumbs?.[drag]?.release(outcome === 'commit');
-
-    this.drag      = null;
-    this.pointerId = null;
-    this.captor    = null;
-
-    if (id != null && captor?.hasPointerCapture(id)) {
-      captor.releasePointerCapture(id);
-    }
-
-    this.unbindWindow();
+    this.drag = null;
     this.requestFrame();
+  }
 
-    const changed = this.val[0] !== this.dragStart[0] || this.val[1] !== this.dragStart[1];
-
-    if (outcome === 'cancel' && changed) {
-      const previous = this.value;
-      this.val = this.dragStart;
-      this.syncValueState();
-      if (this.value !== previous) emit(this, 'input');
-    } else if (outcome === 'commit' || (outcome === 'recover' && changed)) {
-      emit(this, 'change');
-    }
+  restoreValue (value: string): void {
+    this.val = value.split(',').map(Number) as [number, number];
+    this.syncValueState();
   }
 
   key (event: KeyboardEvent, i: ThumbIndex | null): void {
@@ -657,7 +550,7 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
   }
 
   override waveTargets (): Array<{ body: DropletBody; cx: number }> {
-    return this.thumbs ? this.thumbs.map((body, i) => ({ body, cx: this.x[i]! })) : [];
+    return this.thumbs ? this.thumbs.map((body, i) => ({ body, cx: this.motion[i]!.x })) : [];
   }
 
   override frame (dt: number): boolean {
@@ -667,86 +560,42 @@ export class DropletRange extends FormControl(DropletElement) implements EventLi
       return false;
     }
 
-    const ctx    = this.ctx;
     const cx     = this.cssW / 2;
     const cy     = this.cssH / 2;
     const tW     = this.trackW;
     const trackH = this.trackH || this.sizeConfig.track;
-    const track  = this.resolveColor(`var(--jelly-track, var(--droplet-track, ${PALETTE['background-neutral']}))`);
-    const accent = this.resolveColor(`var(--jelly-accent, var(--droplet-accent, ${PALETTE['background-accent']}))`);
+    const track  = this.resolveColor(TRACK_COLOR);
+    const accent = this.resolveColor(ACCENT_COLOR);
+    const motion = this.motion;
 
+    const [previousLow, previousHigh] = [motion[0].x, motion[1].x];
     let settled = true;
-    const [previousLow, previousHigh] = this.x;
 
     for (const i of [0, 1] as const) {
-      if (this.reducedMotion) {
-        this.x[i]         = this.target[i];
-        this.xVelocity[i] = 0;
-      } else {
-        [this.x[i], this.xVelocity[i]] = integrateSpring(this.x[i], this.xVelocity[i], this.target[i], 310, calmDamping(310, 22, this.motionGain), dt);
-      }
-
-      const speed = Math.abs(this.xVelocity[i]);
-
-      if (speed > 6) {
-        thumbs[i].lean = Math.sign(this.xVelocity[i]);
-      }
-
-      thumbs[i].leanAmount = this.reducedMotion ? 0 : Math.min(thumbs[i].height * 0.12, speed * 0.0045);
-      thumbs[i].update(dt);
-
-      if (Math.abs(this.target[i] - this.x[i]) > 0.2 || Math.abs(this.xVelocity[i]) > 0.5 || !thumbs[i].isResting()) {
-        settled = false;
-      }
+      if (!motion[i].step(thumbs[i], dt, this.drag === i, this.motionGain, this.reducedMotion)) settled = false;
     }
 
-    if (this.x[0] !== previousLow || this.x[1] !== previousHigh) this.reflectKnobs();
+    if (motion[0].x !== previousLow || motion[1].x !== previousHigh) this.reflectKnobs();
     this.clearCanvas();
-
-    // Physical thumb positions, so RTL mirrors for free
-    const xa = cx + this.x[0];
-    const xb = cx + this.x[1];
 
     const paintTrack = (target: CanvasRenderingContext2D): void => {
       target.save();
-      target.beginPath();
-      target.roundRect(cx - tW / 2, cy - trackH / 2, tW, trackH, trackH / 2);
-      target.fillStyle = track;
-      target.fill();
-      target.clip();
-      target.fillStyle = accent;
-      target.fillRect(Math.min(xa, xb), cy - trackH / 2, Math.abs(xb - xa), trackH);
+      fillTrack(target, cx, cy, tW, trackH, track, accent, motion[0].x, motion[1].x);
       target.restore();
     };
 
-    paintTrack(ctx);
-    this.shadeTrack(ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, paintTrack, () => [accent]);
+    paintTrack(this.ctx);
+    this.shadeTrack(this.ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, paintTrack, () => [accent]);
 
     for (const i of [0, 1] as const) {
-      const speed       = Math.abs(this.xVelocity[i]);
-      const drive       = this.reducedMotion ? 0 : Math.min(1, speed / 550) * this.motionGain;
-      const pressTarget = this.drag === i && !this.reducedMotion ? 1 + 0.12 * this.motionGain : 1;
-      const pressAccel  = (pressTarget - this.pressScale[i]) * 420 - this.pressScaleVelocity[i] * 28;
-
-      this.pressScaleVelocity[i] += pressAccel * dt;
-      this.pressScale[i]         += this.pressScaleVelocity[i] * dt;
-
-      const travelStretchX = 1 + drive * 0.32;
-      const stretchX       = travelStretchX * this.pressScale[i];
-      const stretchY       = (1 / Math.sqrt(travelStretchX)) * this.pressScale[i];
-
       this.paintBody(thumbs[i], {
         fill:    accent,
-        cx:      this.x[i],
-        scaleX:  stretchX,
-        scaleY:  stretchY,
+        cx:      motion[i].x,
+        scaleX:  motion[i].scaleX,
+        scaleY:  motion[i].scaleY,
         easeKey: `thumb${i}`,
         ring:    this.active === i ? this.focusRing() : null,
       });
-
-      if (Math.abs(this.pressScale[i] - 1) > 0.001 || Math.abs(this.pressScaleVelocity[i]) > 0.001) {
-        settled = false;
-      }
     }
 
     return !settled || this.drag != null;

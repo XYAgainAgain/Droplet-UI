@@ -1,13 +1,11 @@
 import { canonicalizeSize }  from '../../utilities/index.js';
 import { escapeHTML }        from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import dividerStyles         from './divider.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A hairline separator, optionally labeled.
@@ -22,7 +20,7 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @cssprop [--droplet-divider] - Line color.
  */
-export class DropletDivider extends HTMLElementBase {
+export class DropletDivider extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineDivider(options);
@@ -37,8 +35,8 @@ export class DropletDivider extends HTMLElementBase {
     return ['direction', 'content', 'size'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
 
     this.textObserver.observe(this, { characterData: true, subtree: true });
@@ -52,17 +50,13 @@ export class DropletDivider extends HTMLElementBase {
 
     this.setAttribute('role', 'separator');
 
-    this.attachShadow({ mode: 'open' });
+    this.buildShadow(dividerStyles);
 
     this.render();
   }
 
   disconnectedCallback (): void {
     this.textObserver.disconnect();
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
@@ -95,7 +89,7 @@ export class DropletDivider extends HTMLElementBase {
     }
 
     this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${dividerStyles}</style>
+      ${this.shadowStyle(dividerStyles)}
 
       <div class="line"></div>
       <div class="labeled${vertical ? ' vertical' : ''}"><span class="label">${content === null ? '<slot></slot>' : escapeHTML(content)}</span></div>

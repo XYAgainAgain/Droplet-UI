@@ -1,7 +1,5 @@
 import { emit }                 from '../../utilities/index.js';
 import { FORWARDED_ARIA }       from '../../utilities/index.js';
-import { forwardAria }          from '../../utilities/index.js';
-import { reflectAttribute }     from '../../utilities/index.js';
 import { canonicalizeSize }     from '../../utilities/index.js';
 import { prefersReducedMotion } from '../../utilities/index.js';
 
@@ -9,6 +7,9 @@ import { ensureThemeTokens }    from '../../theme/index.js';
 import { syncColorPick }        from '../../theme/pick.js';
 import { variantColors }        from '../../theme/index.js';
 import { HTMLElementBase }      from '../../element/base.js';
+import { FormAria }             from '../../element/form-control.js';
+import { FormSurface }          from '../../element/form-control.js';
+import type { RestoreState }    from '../../element/form-control.js';
 import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
@@ -34,7 +35,7 @@ import { hostRelink } from '../../theme/relink.js';
  * @fires change - When the code becomes complete.
  * @fires complete - With `detail.value` when every box is filled.
  */
-export class DropletOtp extends HTMLElementBase {
+export class DropletOtp extends FormAria(FormSurface(HTMLElementBase)) {
 
   static define (options?: DefineOptions): DefineResult {
     return defineOtp(options);
@@ -42,14 +43,8 @@ export class DropletOtp extends HTMLElementBase {
 
   static formAssociated = true;
 
-  internals?: ElementInternals;
+  override internals: ElementInternals;
   boxes: HTMLInputElement[] = [];
-
-  customMessage = '';
-
-  formDisabled = false;
-
-  forwardedAria = new Set<string>();
 
   // Assigned before the boxes exist
   pendingValue: string | null = null;
@@ -58,34 +53,25 @@ export class DropletOtp extends HTMLElementBase {
     return ['length', 'size', 'variant', 'color', 'disabled', 'label', 'required', 'tabindex', ...FORWARDED_ARIA];
   }
 
-  connectedCallback (): void {
+  constructor () {
+    super();
+
+    this.internals = this.attachInternals();
+  }
+
+  override connectedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
     canonicalizeSize(this);
 
     if (!this.shadowRoot) {
-      this.internals = this.attachInternals?.();
-
       this.attachShadow({ mode: 'open', delegatesFocus: true });
     }
 
     this.render();
-    this.refreshAria();
     syncColorPick(this);
-    this.addEventListener('click', this.onLabelActivation);
+
+    super.connectedCallback();
   }
-
-  disconnectedCallback (): void {
-    this.removeEventListener('click', this.onLabelActivation);
-  }
-
-  // A host <label> click lands on the host; the first open box takes focus
-  onLabelActivation = (event: MouseEvent): void => {
-    if (event.composedPath()[0] !== this || this.isDisabled) {
-      return;
-    }
-
-    (this.boxes.find((box) => !box.value) ?? this.boxes[0])?.focus();
-  };
 
   adoptedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
@@ -167,13 +153,9 @@ export class DropletOtp extends HTMLElementBase {
       this.pendingValue = null;
       this.value        = pending;
     } else {
-      this.internals?.setFormValue('');
+      this.internals.setFormValue('');
       this.updateValidity();
     }
-  }
-
-  get isDisabled (): boolean {
-    return this.hasAttribute('disabled') || this.formDisabled;
   }
 
   // Mirrors DropletElement.innerTabIndex: a negative host tabindex drops every box from the Tab order
@@ -190,7 +172,7 @@ export class DropletOtp extends HTMLElementBase {
     }
   }
 
-  syncDisabled (): void {
+  override syncDisabled (): void {
     const disabled = this.isDisabled;
 
     for (const box of this.boxes || []) {
@@ -198,128 +180,39 @@ export class DropletOtp extends HTMLElementBase {
     }
   }
 
-  // Host aria-* belongs on the group of boxes
-  refreshAria (): void {
-    const row = this.shadowRoot?.querySelector('.row');
-
-    if (!row) {
-      return;
-    }
-
-    for (const name of FORWARDED_ARIA) {
-      if (name === 'aria-label') continue;
-
-      if (this.hasAttribute(name)) {
-        forwardAria(this, row, name);
-        this.forwardedAria.add(name);
-      } else if (this.forwardedAria.has(name)) {
-        forwardAria(this, row, name);
-        this.forwardedAria.delete(name);
-      }
-    }
-
-    // An outer <label> names the group only when the host has no other name
-    const named  = this.hasAttribute('label') || this.hasAttribute('aria-label') || this.hasAttribute('aria-labelledby');
-    const labels = named ? [] : Array.from(this.internals?.labels ?? []) as Element[];
-
-    if ('ariaLabelledByElements' in row && !this.hasAttribute('aria-labelledby') && (labels.length || this.linkedLabels)) {
-      (row as unknown as { ariaLabelledByElements: Element[] | null }).ariaLabelledByElements = labels.length ? labels : null;
-      this.linkedLabels = labels.length > 0;
-    }
+  override formAnchor (): HTMLElement | null {
+    return this.boxes.find((box) => !box.value) ?? this.boxes[0] ?? null;
   }
 
-  linkedLabels = false;
+  override formAriaTarget (): HTMLElement | null {
+    return this.shadowRoot?.querySelector<HTMLElement>('.row') ?? null;
+  }
 
-  updateValidity (): void {
-    const internals = this.internals;
+  override formOwnName (): boolean {
+    return this.hasAttribute('label') || this.hasAttribute('aria-label');
+  }
 
-    if (!internals) {
-      return;
-    }
-
+  override updateValidity (): void {
     const missing = this.hasAttribute('required') && !this.isDisabled && this.value.length < this.boxes.length;
-    const anchor  = this.boxes.find((box) => !box.value) ?? this.boxes[0];
+    const anchor  = this.formAnchor() ?? undefined;
 
     if (this.customMessage) {
-      internals.setValidity({ customError: true, valueMissing: missing }, this.customMessage, anchor);
+      this.internals.setValidity({ customError: true, valueMissing: missing }, this.customMessage, anchor);
     } else if (missing) {
-      internals.setValidity({ valueMissing: true }, 'Please enter the whole code.', anchor);
+      this.internals.setValidity({ valueMissing: true }, 'Please enter the whole code.', anchor);
     } else {
-      internals.setValidity({});
+      this.internals.setValidity({});
     }
   }
 
-  formDisabledCallback (disabled: boolean): void {
-    this.formDisabled = disabled;
-    this.syncDisabled();
-    this.updateValidity();
-  }
-
-  formResetCallback (): void {
+  override formReset (): void {
     this.value = '';
   }
 
-  formStateRestoreCallback (state: string | File | FormData | null): void {
+  override formRestore (state: RestoreState): void {
     if (typeof state === 'string') {
       this.value = state;
     }
-  }
-
-  get form (): HTMLFormElement | null {
-    return this.internals?.form ?? null;
-  }
-
-  get labels (): NodeList | null {
-    return this.internals?.labels ?? null;
-  }
-
-  get validity (): ValidityState | null {
-    return this.internals?.validity ?? null;
-  }
-
-  get validationMessage (): string {
-    return this.internals?.validationMessage ?? '';
-  }
-
-  get willValidate (): boolean {
-    return this.internals?.willValidate ?? false;
-  }
-
-  checkValidity (): boolean {
-    return this.internals?.checkValidity() ?? true;
-  }
-
-  reportValidity (): boolean {
-    return this.internals?.reportValidity() ?? true;
-  }
-
-  setCustomValidity (message: string): void {
-    this.customMessage = message === null ? '' : String(message);
-    this.updateValidity();
-  }
-
-  get name (): string {
-    return this.getAttribute('name') ?? '';
-  }
-
-  set name (value: string) {
-    reflectAttribute(this, 'name', value);
-  }
-
-  get disabled (): boolean {
-    return this.hasAttribute('disabled');
-  }
-
-  set disabled (value: boolean) {
-    this.toggleAttribute('disabled', Boolean(value));
-  }
-
-  get required (): boolean {
-    return this.hasAttribute('required');
-  }
-
-  set required (value: boolean) {
-    this.toggleAttribute('required', Boolean(value));
   }
 
   syncLabel (): void {
@@ -415,7 +308,7 @@ export class DropletOtp extends HTMLElementBase {
   announce (): void {
     const value = this.value;
 
-    this.internals?.setFormValue(value);
+    this.internals.setFormValue(value);
     this.updateValidity();
 
     emit(this, 'input');
@@ -444,7 +337,7 @@ export class DropletOtp extends HTMLElementBase {
       box.value = chars[i] || '';
     });
 
-    this.internals?.setFormValue(this.value);
+    this.internals.setFormValue(this.value);
     this.updateValidity();
   }
 

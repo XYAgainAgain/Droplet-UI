@@ -17,29 +17,23 @@ const holdPress = (body: DropletBody, x: number, y: number, frames = 30): Drople
 const peakDisplacement = (body: DropletBody): number =>
   Math.max(...body.getSurfacePoints().map((s, i) => Math.hypot(s.x - body.membrane[i]!.x, s.y - body.membrane[i]!.y)));
 
-test('size-aware reach deepens a press inside a big body and leaves a 64 px body bit-identical', () => {
+test('size-aware reach deepens a press inside a big body and leaves a 64 px body at reach 1', () => {
   const big = { width: 1170, height: 460 };
   const fixed = new DropletBody(big);
-  fixed.sizeAwareReach = false;
+  fixed.mode = 'jelly';
 
   expect(new DropletBody(big).reach).toBe(6);
+  expect(fixed.reach).toBe(1);
   expect(peakDisplacement(holdPress(new DropletBody(big), 0, 0))).toBeGreaterThan(peakDisplacement(holdPress(fixed, 0, 0)) * 10);
 
   const small = { width: 160, height: 64 };
-  const legacy = new DropletBody(small);
-  legacy.sizeAwareReach = false;
+  expect(new DropletBody(small).reach).toBe(1);
 
-  const aware = holdPress(new DropletBody(small), 50, 10);
-  holdPress(legacy, 50, 10);
-  expect(aware.reach).toBe(1);
-  expect(aware.getSurfacePoints()).toEqual(legacy.getSurfacePoints());
-  expect(aware.membrane).toEqual(legacy.membrane);
-
-  const peak = (hz: number, tuned: boolean): number => {
+  const peak = (hz: number, mode: 'droplet' | 'jelly'): number => {
     const body = new DropletBody({ width: 180, height: 62, radius: 20, config: { ...resolveConfig({ feel: 'plasma' }).config, pokeWave: 0 } });
     let most = 0;
 
-    body.tunedRate = tuned;
+    body.mode = mode;
     body.pressAtLocal(0, 0, 1.12);
     for (let t = 0; t < 0.6; t += 1 / hz) {
       if (t >= 0.3 && body.state.pointerActive) body.release();
@@ -50,8 +44,8 @@ test('size-aware reach deepens a press inside a big body and leaves a 64 px body
     return most;
   };
 
-  expect(Math.abs(peak(60, true) / peak(240, true) - 1), 'a 60 Hz display converges on 240 Hz').toBeLessThan(0.07);
-  expect(Math.abs(peak(60, false) / peak(240, false) - 1), 'Jelly UI stepping stays rate-bound').toBeGreaterThan(0.15);
+  expect(Math.abs(peak(60, 'droplet') / peak(240, 'droplet') - 1), 'a 60 Hz display converges on 240 Hz').toBeLessThan(0.07);
+  expect(Math.abs(peak(60, 'jelly') / peak(240, 'jelly') - 1), 'Jelly UI stepping stays rate-bound').toBeGreaterThan(0.15);
 
   const wake = new DropletBody(small);
   const start = performance.now();
@@ -61,11 +55,11 @@ test('size-aware reach deepens a press inside a big body and leaves a 64 px body
   expect(wake.membrane.every((p) => Number.isFinite(p.d))).toBe(true);
 });
 
-test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat run, and below it the two match', () => {
+test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat run', () => {
   const config = { ...DEFAULT_CONFIG };
   applyKnobs(config, { softness: 1, intensity: 1, bounce: 1, viscosity: 0, spread: 1, depth: 1 });
   // Pushes past it, since the dials raise the cap with the push
-  config.maxBulge = 48;
+  config.maxBulge = 30;
 
   const flatRun = (body: DropletBody): number => {
     let run = 1;
@@ -81,10 +75,7 @@ test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat
 
   const soft = new DropletBody({ width: 1170, height: 460, config: { ...config } });
   const hard = new DropletBody({ width: 1170, height: 460, config: { ...config } });
-  hard.softLimits = false;
-  // The clamp comparison needs a flat run at 60 Hz, which only the per-call step gives
-  soft.tunedRate = false;
-  hard.tunedRate = false;
+  hard.mode = 'jelly';
 
   let hardRun = 0;
   let softRun = 0;
@@ -106,13 +97,6 @@ test('past maxBulge a soft body keeps its curve where the hard clamp pins a flat
   expect(softRun).toBeLessThan(3);
   expect(softPeak).toBeGreaterThan(config.maxBulge);
   expect(softPeak).toBeLessThan(config.maxBulge * 1.5);
-
-  const gentle = holdPress(new DropletBody({ width: 160, height: 48 }), 50, 10);
-  const clamped = new DropletBody({ width: 160, height: 48 });
-  clamped.softLimits = false;
-  holdPress(clamped, 50, 10);
-  expect(gentle.membrane).toEqual(clamped.membrane);
-  expect(gentle.getSurfacePoints()).toEqual(clamped.getSurfacePoints());
 });
 
 test('membrane sampling rejects non-finite counts and clamps undersized counts', () => {
@@ -220,14 +204,14 @@ test('a rim wave keeps waveSpeed on a big rim, laps a short rim in sqrt(rim) tim
     const origin = body.nearestMembraneIndex(0, -height! / 2);
 
     body.wave(-Math.PI / 2, 1);
-    const expected = 3000 * Math.min(1, Math.sqrt(body.rimLength / 4096));
-    const [home, quarter, opposite] = ringSeries(body, [origin, (origin + n / 4) % n, (origin + n / 2) % n], 1.6 * body.rimLength / expected);
+    const expected = 3000 * Math.min(1, Math.sqrt(body.rim.perimeter / 4096));
+    const [home, quarter, opposite] = ringSeries(body, [origin, (origin + n / 4) % n, (origin + n / 2) % n], 1.6 * body.rim.perimeter / expected);
     const meet = peakTimes(opposite!, 0.1)[0]!;
     const back = peakTimes(home!, 0.1).find((t) => t > meet)!;
 
     expect(back).toBeCloseTo(2 * meet, 1);
     expect(Math.max(...home!.slice(Math.round(meet * 240)))).toBeLessThan(Math.max(...home!));
-    expect(Math.abs(body.rimLength / 2 / meet / expected - 1)).toBeLessThan(0.12);
+    expect(Math.abs(body.rim.perimeter / 2 / meet / expected - 1)).toBeLessThan(0.12);
 
     return { meet, front: Math.max(...quarter!) };
   });
@@ -261,10 +245,10 @@ test('bounce sets how many times a wave rebounds, and every wave lets the body s
 
 test('a wave rides through resizes without gaining energy, keeps its timing, and stops on a zero-size rim', () => {
   const config = { waveDecay: 0.6 };
-  const peak = (body: DropletBody): number => Math.max(...body.waveD!.map(Math.abs));
+  const peak = (body: DropletBody): number => Math.max(...body.rim.d!.map(Math.abs));
   // Displacement slope and velocity in lap units, which a correct re-map carries unchanged
   const energy = (body: DropletBody): number => {
-    const w = body.waveD!, v = body.waveV!, n = w.length, lap = body.rimLength / body.waveTravel;
+    const w = body.rim.d!, v = body.rim.v!, n = w.length, lap = body.rim.perimeter / body.rim.travel;
     return w.reduce((sum, value, i) => sum + (n * (w[(i + 1) % n]! - value)) ** 2 + (v[i]! * lap) ** 2, 0) / n;
   };
 
@@ -280,14 +264,14 @@ test('a wave rides through resizes without gaining energy, keeps its timing, and
     // Out to 360×300 and back, which changes the ring's sample count
     eased.resize(600 - 240 * Math.sin(frame / 90 * Math.PI), 300, 22);
     gained = Math.max(gained, energy(eased) / before);
-    counts.add(eased.waveD!.length);
+    counts.add(eased.rim.d!.length);
     eased.update(1 / 60);
   }
 
   expect(eased.waveActive).toBe(true);
   expect(counts.size).toBeGreaterThan(1);
   expect(gained).toBeLessThan(1.02);
-  expect(Math.abs(eased.waveD!.reduce((a, b) => a + b, 0))).toBeLessThan(1e-9 * eased.waveD!.length);
+  expect(Math.abs(eased.rim.d!.reduce((a, b) => a + b, 0))).toBeLessThan(1e-9 * eased.rim.d!.length);
 
   const jittered = new DropletBody({ width: 600, height: 300, radius: 22, config });
   const twin = new DropletBody({ width: 600, height: 300, radius: 22, config });
@@ -325,7 +309,7 @@ test('a plasma card stays bounded over a minute of 8 ms and 4 ms frames, a wave 
   const body = new DropletBody({ width: 1440, height: 820, radius: 44, config: resolveConfig({ feel: 'plasma' }).config });
   let plasmaPeak = 0;
 
-  Object.assign(body, { idleRandom: 7, idlePhase: 0.25, idleClock: 1.75 });
+  Object.assign(body.idleMotion, { random: 7, phase: 0.25, clock: 1.75 });
   for (let frame = 0; frame < 9600; frame++) {
     const dt = frame % 2 ? 1 / 240 : 1 / 120;
 
@@ -344,7 +328,7 @@ test('a plasma card stays bounded over a minute of 8 ms and 4 ms frames, a wave 
   dragged.wave(-Math.PI / 2, 1);
   for (let frame = 0; frame < 240; frame++) {
     dragged.config.waveSpeed = frame % 2 ? 6000 : 3000;
-    dragged.updateWave(frame % 2 ? 0.0025 : 0.005);
+    dragged.rim.update(frame % 2 ? 0.0025 : 0.005);
     dragPeak = Math.max(dragPeak, peakOf(dragged));
   }
 
@@ -353,10 +337,10 @@ test('a plasma card stays bounded over a minute of 8 ms and 4 ms frames, a wave 
   expect(dragPeak).toBeLessThan(40);
 
   // Half a step with no step taken paints halfway between the last two fields
-  const step = 0.8 * (dragged.rimLength / dragged.waveD!.length) / dragged.waveTravel;
-  dragged.waveClock = 0;
-  dragged.updateWave(step / 2);
-  const [was, now] = [dragged.wavePrev![0]!, dragged.waveD![0]!];
+  const step = 0.8 * (dragged.rim.perimeter / dragged.rim.d!.length) / dragged.rim.travel;
+  dragged.rim.clock = 0;
+  dragged.rim.update(step / 2);
+  const [was, now] = [dragged.rim.prev![0]!, dragged.rim.d![0]!];
 
   expect(Math.abs(now - was)).toBeGreaterThan(1e-3);
   expect(dragged.waveAt(0)).toBeCloseTo((was + now) / 2, 9);
@@ -370,17 +354,17 @@ test('plasma flares on a replayable, staggered schedule, and gas drifts both way
     const sumV = (): number => body.membrane.reduce((sum, p) => sum + p.v, 0);
     const times: number[] = [];
     let tick = 0;
-    body.idleRandom = seed;
+    body.idleMotion.random = seed;
     for (let frame = 0; frame < 60 * 40; frame++) {
-      const before = body.flareNext;
+      const before = body.idleMotion.flareNext;
       const v = sumV();
       body.idle(1 / 60);
       const gain = sumV() - v;
-      if (before !== 0 && body.flareNext !== before) {
+      if (before !== 0 && body.idleMotion.flareNext !== before) {
         // The burst lands on top of that tick's ripple impulses
         times.push(frame);
         expect(gain).toBeGreaterThan(tick * 1.3);
-        expect(body.waveLaunches.length).toBeGreaterThan(0);
+        expect(body.rim.launches.length).toBeGreaterThan(0);
       } else if (gain !== 0) {
         tick = gain;
       }
@@ -396,15 +380,15 @@ test('plasma flares on a replayable, staggered schedule, and gas drifts both way
   expect(flareTimes(7, { ...plasma, idleFlare: 0 })).toEqual([]);
 
   const body = new DropletBody({ width: 600, height: 300, config: gas });
-  let previous = body.idlePhase;
+  let previous = body.idleMotion.phase;
   const headings = new Set<number>();
   let centroid = 0;
   for (let frame = 0; frame < 60 * 40; frame++) {
     body.idle(1 / 60);
     body.update(1 / 60);
-    const step = (body.idlePhase - previous + 1.5) % 1 - 0.5;
+    const step = (body.idleMotion.phase - previous + 1.5) % 1 - 0.5;
     if (Math.abs(step) > 1e-9) headings.add(Math.sign(step));
-    previous = body.idlePhase;
+    previous = body.idleMotion.phase;
     const surface = body.getSurfacePoints();
     centroid = Math.max(centroid, Math.hypot(...['x', 'y'].map((axis) => surface.reduce((sum, p) => sum + p[axis as 'x' | 'y'], 0) / surface.length)));
   }
@@ -413,9 +397,9 @@ test('plasma flares on a replayable, staggered schedule, and gas drifts both way
   expect(body.waveActive).toBe(false);
 
   const rising = new DropletBody({ width: 600, height: 300, config: { ...plasma, waveDecay: 0.05, idleFlareRise: 60, idleFlareGapMin: 0.5, idleFlareGapMax: 0.5 } });
-  const tick = rising.idleTick.bind(rising);
+  const tick = rising.idleMotion.tick.bind(rising.idleMotion);
   let ticks = 0;
-  rising.idleTick = (...args): void => { ticks += 1; tick(...args); };
+  rising.idleMotion.tick = (...args): void => { ticks += 1; tick(...args); };
   const run = (done: () => boolean): boolean => {
     for (let frame = 0; frame < 60 * 20 && !done(); frame++) {
       rising.idle(1 / 60);
@@ -426,12 +410,12 @@ test('plasma flares on a replayable, staggered schedule, and gas drifts both way
 
   rising.idle(1 / 60);
   expect(ticks).toBe(1);
-  expect(run(() => rising.flareRamp !== null)).toBe(true);
+  expect(run(() => rising.idleMotion.flareRamp !== null)).toBe(true);
   rising.wave(0, 0.2);
   expect(run(() => !rising.waveActive)).toBe(true);
-  expect(rising.flareRamp).not.toBeNull();
+  expect(rising.idleMotion.flareRamp).not.toBeNull();
   rising.config.idleFlare = 0;
-  expect(run(() => rising.flareRamp === null)).toBe(true);
+  expect(run(() => rising.idleMotion.flareRamp === null)).toBe(true);
 });
 
 test('a burst of waves stays under the bulge limit, and the resting ripple needs a gain', () => {

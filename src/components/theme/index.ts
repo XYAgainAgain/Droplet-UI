@@ -1,4 +1,3 @@
-import { ensureThemeTokens } from '../../theme/index.js';
 import { notifyThemeChange } from '../../theme/index.js';
 import { LIGHT_TOKENS }      from '../../theme/index.js';
 import { DARK_TOKENS }       from '../../theme/index.js';
@@ -6,7 +5,7 @@ import type { ThemeMode }    from '../../theme/index.js';
 import { onColorOver }       from '../../theme/pick.js';
 import { resolve }           from '../../theme/pick.js';
 import { surfaceAt }         from '../../theme/pick.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
@@ -121,7 +120,7 @@ function watchAncestors (theme: DropletTheme): void {
  * @attr {"light"|"dark"|"auto"} mode - Forces a color scheme, or follows the OS.
  * @attr {string} accent - A named hue or any CSS color that re-tints the accent.
  */
-export class DropletTheme extends HTMLElementBase {
+export class DropletTheme extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineTheme(options);
@@ -169,8 +168,8 @@ export class DropletTheme extends HTMLElementBase {
     }
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
 
     if (!this.shadowRoot) {
       this.attachShadow({ mode: 'open' });
@@ -201,10 +200,6 @@ export class DropletTheme extends HTMLElementBase {
     ancestorWatches.get(this)?.disconnect();
     cancelAnimationFrame(this.frame);
     this.frame = 0;
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (): void {

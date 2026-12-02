@@ -5,6 +5,7 @@ import { engine } from '../core/index.js';
 import { mount, settle } from '../testing/index.js';
 import '../testing/define-all.js';
 import { defineCompat } from '../compat/index.js';
+import { setLights } from '../light/index.js';
 
 import type { DropletElement } from './index.js';
 import { MAX_IDLING, idlingCount, waitingCount } from './idle.js';
@@ -67,7 +68,7 @@ test('a liquid card idles while it is on screen and leaves the engine for every 
   }
 });
 
-test('presses launch a rim wave on liquid only, ripple() needs a strength on a feel with no pokeWave, and jelly-* tags keep their old behavior', async () => {
+test('presses launch a rim wave on liquid only, ripple() needs a strength on a feel with no pokeWave, and a jelly-* tag never waves', async () => {
   defineCompat({ strict: false });
   const host = mount([
     '<droplet-button feel="liquid">Liquid</droplet-button>',
@@ -110,6 +111,9 @@ test('presses launch a rim wave on liquid only, ripple() needs a strength on a f
   expect(legacy!.body!.waveActive).toBe(false);
   liquid!.releaseBody();
   legacy!.releaseBody();
+  legacy!.ripple();
+  legacy!.ripple(0, 1);
+  expect(legacy!.body!.waveActive).toBe(false);
 
   document.documentElement.setAttribute('data-droplet-motion', 'reduce');
   gel!.body!.stopWave();
@@ -124,11 +128,11 @@ test('a flare rising when resting motion stops lets the control sleep', async ()
   const card = host.firstElementChild as DropletElement;
 
   card.config = { idleFlareRise: 3, idleFlareGapMin: 0.5, idleFlareGapMax: 0.5 };
-  expect(await until(() => card.body!.flareRamp !== null)).toBe(true);
+  expect(await until(() => card.body!.idleMotion.flareRamp !== null)).toBe(true);
 
   card.setAttribute('idle', 'none');
   expect(await until(() => !awake(card))).toBe(true);
-  expect(card.body!.flareRamp).toBeNull();
+  expect(card.body!.idleMotion.flareRamp).toBeNull();
 
   host.remove();
 });
@@ -150,4 +154,36 @@ test('no more than the idle budget ripple at once, and a freed slot goes to a wa
 
   host.remove();
   expect(idlingCount(document)).toBe(0);
+});
+
+test('a jelly-* tag under a liquid scope with knobs, a material, and a scene light moves and paints as a plain one', async () => {
+  defineCompat({ strict: false });
+  setLights([{ kind: 'point', x: 0, y: 0, intensity: 1 }, { kind: 'ambient', intensity: 0.7 }], { flashSafety: false });
+  const card = 'style="display:block;width:160px;height:64px"';
+  const host = mount(`<jelly-card ${card}></jelly-card><div data-droplet-feel="liquid" data-droplet-material="gloss"><jelly-card ${card} softness="1" depth="1" intensity="1" material="gloss" quality="low"></jelly-card></div>`);
+  const [plain, dressed] = [...host.querySelectorAll('jelly-card')] as DropletElement[];
+  const pixels = (el: DropletElement): number[] => [...el.canvas.getContext('2d')!.getImageData(0, 0, el.canvas.width, el.canvas.height).data];
+
+  try {
+    await settle(4);
+    dressed!.config = { pressure: 620, pokeWave: 2, idleRipple: 1 };
+    expect(dressed!.resolvedConfig).toEqual(plain!.resolvedConfig);
+    expect(dressed!.litLights()).toBeNull();
+
+    for (const el of [plain!, dressed!]) {
+      const box = el.getBoundingClientRect();
+      el.pressAt(box.left + 40, box.top + 20);
+    }
+    await settle(6);
+    expect(Math.max(...plain!.body!.membrane.map((p) => Math.abs(p.d)))).toBeGreaterThan(0.5);
+    expect(dressed!.body!.membrane).toEqual(plain!.body!.membrane);
+    for (const el of [plain!, dressed!]) el.releaseBody();
+
+    expect(await until(() => !awake(plain!) && !awake(dressed!))).toBe(true);
+    expect(dressed!.body!.waveActive).toBe(false);
+    expect(pixels(dressed!)).toEqual(pixels(plain!));
+  } finally {
+    setLights(null, { flashSafety: false });
+    host.remove();
+  }
 });

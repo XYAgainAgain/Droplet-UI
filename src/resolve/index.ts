@@ -1,17 +1,20 @@
 // One pure function builds every physics record, so attribute order is unobservable
 
-import { DEFAULT_CONFIG } from '../core/index.js';
 import type { DropletConfig } from '../core/index.js';
 import { CONFIG_KEYS, clampToBounds, isConfigKey } from './bounds.js';
 import { getPreset } from '../presets/index.js';
 // Registers the built-in feels, so every resolver consumer sees gel
 import '../presets/feel.js';
-import { applyDerived, applyKnobs } from './knobs.js';
+import { applyDerived, applyKnobs, isKnob } from './knobs.js';
 import type { Knobs } from './knobs.js';
+import { DROPLET_MOTION, JELLY_KEYS, JELLY_MOTION } from './profile.js';
+import type { MotionProfile } from './profile.js';
 
 export { SAFETY_BOUNDS, clampToBounds, isConfigKey, sameConfig } from './bounds.js';
-export { KNOBS, applyDerived, applyKnobs, motionGain, readKnob } from './knobs.js';
+export { KNOBS, applyDerived, applyKnobs, isKnob, motionGain, readKnob } from './knobs.js';
 export type { Knob, Knobs } from './knobs.js';
+export { DROPLET_MOTION, JELLY_MOTION } from './profile.js';
+export type { MotionProfile } from './profile.js';
 
 export type Quality = 'low' | 'medium' | 'high';
 export type Source = 'baseline' | 'profile' | 'feel' | 'knob' | 'raw' | 'quality';
@@ -23,7 +26,7 @@ export interface ResolveInputs {
   raw?: Partial<DropletConfig> | null;
   quality?: Quality;
   document?: Document;
-  /* A jelly-* tag naming no feel: no gel ring and no press depth, so with no dials set Jelly UI's record stands */
+  /* A jelly-* tag: Jelly UI 1.1.0's record, with only the profile and Jelly UI's raw keys over it */
   legacy?: boolean;
 }
 
@@ -35,14 +38,10 @@ export interface Resolved {
   /* The feel's bundle with the element's knobs over it */
   readonly knobs: Readonly<Knobs>;
   readonly legacy: boolean;
+  readonly motion: MotionProfile;
 }
 
 export const DEFAULT_FEEL = 'gel';
-
-// Press depth for droplet-* tags; the depth dial scales the sink, and axisDepth the tilt
-const DROPLET_BASELINE: Partial<DropletConfig> = { pressSink: 3, pressTilt: 0.5 };
-// Gel's jiggle, matching bounce 0.85's loosening, so 0.5 on every dial is gel
-const DROPLET_RING = 2.2 ** 0.7;
 
 const QUALITY_CAPS: Readonly<Record<Quality, Readonly<Partial<Record<keyof DropletConfig, number>>>>> = Object.freeze({
   low: Object.freeze({ samples: 120, normalBlendPasses: 2 }),
@@ -78,11 +77,33 @@ function applyLayer (
   }
 }
 
+function freeze (config: DropletConfig, provenance: Record<keyof DropletConfig, Source>, feel: string, quality: Quality, knobs: Knobs, motion: MotionProfile): Resolved {
+  return Object.freeze({
+    config: Object.freeze(config),
+    provenance: Object.freeze(provenance),
+    feel,
+    quality,
+    knobs: Object.freeze(knobs),
+    legacy: motion === JELLY_MOTION,
+    motion,
+  });
+}
+
+function jellyKeysOf (layer: Partial<DropletConfig> | null | undefined): Partial<DropletConfig> | null {
+  return layer ? Object.fromEntries(Object.entries(layer).filter(([key]) => JELLY_KEYS.has(key))) as Partial<DropletConfig> : null;
+}
+
 export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
-  const config: DropletConfig = { ...DEFAULT_CONFIG };
+  const motion = inputs.legacy ? JELLY_MOTION : DROPLET_MOTION;
+  const config: DropletConfig = { ...motion.baseline };
   const provenance = {} as Record<keyof DropletConfig, Source>;
   for (const key of CONFIG_KEYS) provenance[key] = 'baseline';
-  if (!inputs.legacy) Object.assign(config, DROPLET_BASELINE);
+
+  if (!motion.extras) {
+    applyLayer(config, provenance, jellyKeysOf(inputs.profile), 'profile');
+    applyLayer(config, provenance, jellyKeysOf(inputs.raw), 'raw');
+    return freeze(config, provenance, DEFAULT_FEEL, 'medium', {}, motion);
+  }
 
   applyLayer(config, provenance, inputs.profile, 'profile');
 
@@ -97,19 +118,11 @@ export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
   // The preset's knob bundle, then the element's finite dials over it
   const knobs: Knobs = { ...(preset as { knobs?: Knobs } | null)?.knobs };
   for (const [name, value] of Object.entries(inputs.knobs ?? {})) {
-    if (typeof value === 'number' && Number.isFinite(value)) knobs[name as keyof Knobs] = Math.min(1, Math.max(0, value));
-  }
-
-  // A jelly-* tag gets press depth only from the depth dial, never from a preset bundle a document registered
-  if (inputs.legacy) {
-    const asked = Number.isFinite(inputs.knobs?.depth);
-
-    config.pressSink = asked ? DROPLET_BASELINE.pressSink! : 0;
-    config.pressTilt = asked ? DROPLET_BASELINE.pressTilt! : 0;
+    if (isKnob(name) && typeof value === 'number' && Number.isFinite(value)) knobs[name] = Math.min(1, Math.max(0, value));
   }
 
   const springBefore = config.membraneSpring;
-  const knobbed = applyKnobs(config, knobs, inputs.legacy ? 1 : DROPLET_RING);
+  const knobbed = applyKnobs(config, knobs, motion.ring);
   for (const key of knobbed) provenance[key] = 'knob';
   // The ratio the dials made, before a raw membraneSpring replaces it
   const stiffer = springBefore > 0 && config.membraneSpring > 0 ? config.membraneSpring / springBefore : 1;
@@ -131,12 +144,5 @@ export function resolveConfig (inputs: ResolveInputs = {}): Resolved {
     provenance[key] = 'quality';
   }
 
-  return Object.freeze({
-    config: Object.freeze(config),
-    provenance: Object.freeze(provenance),
-    feel,
-    quality,
-    knobs: Object.freeze(knobs),
-    legacy: inputs.legacy === true,
-  });
+  return freeze(config, provenance, feel, quality, knobs, motion);
 }

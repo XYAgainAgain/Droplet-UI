@@ -3,7 +3,6 @@ import type { Shape }   from '../../element/index.js';
 import type { Border }  from '../../element/index.js';
 
 import { emit }          from '../../utilities/index.js';
-import { triggerHaptic } from '../../utilities/index.js';
 
 import { PALETTE }       from '../../theme/index.js';
 import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
@@ -46,10 +45,7 @@ export class DropletCard extends DropletElement {
   static override usesResolver = true;
 
   card!: HTMLElement;
-  pointerId: number | null = null;
   squishWired = false;
-  enterHeld = false;
-  spaceArmed = false;
 
   static get observedAttributes (): string[] {
     return ['squish', ...DropletElement.AXIS_ATTRIBUTES];
@@ -101,7 +97,6 @@ export class DropletCard extends DropletElement {
     }
   }
 
-  // Hand-rolled instead of wirePress, which would let Space scroll a role="button" div
   syncSquish (): void {
     if (!this.card) {
       return;
@@ -115,9 +110,8 @@ export class DropletCard extends DropletElement {
     } else {
       this.card.removeAttribute('tabindex');
       this.card.removeAttribute('role');
-      this.endPress();
-      this.enterHeld = false;
-      this.spaceArmed = false;
+      this.keyboardActive = false;
+      this.cancelPress();
       this.releaseBody(false);
     }
 
@@ -133,105 +127,14 @@ export class DropletCard extends DropletElement {
     this.useHostFocusTarget(this.card);
     this.trackFocus(this.card);
     this.preventReleaseOutsideActivation(this.card);
-
-    this.card.addEventListener('pointerdown', (event) => {
-      if (!this.hasAttribute('squish') || event.button !== 0 || this.pointerId !== null) {
-        return;
-      }
-
-      if (!this.pressStartsOnControl(event, this.card)) {
-        try {
-          this.card.setPointerCapture(event.pointerId);
-        } catch {
-          // Pointer gone
-        }
-      }
-
-      this.pointerId = event.pointerId;
-      this.armPointerActivation(this.card, event);
-      this.pressAt(event.clientX, event.clientY, 1);
-      triggerHaptic();
-    });
-
-    this.card.addEventListener('pointermove', (event) => {
-      if (event.pointerId === this.pointerId) {
-        this.moveAt(event.clientX, event.clientY);
-      }
-    });
-
-    const endPress = (event: PointerEvent): void => {
-      if (event.pointerId === this.pointerId) this.endPress(event);
-    };
-
-    this.card.addEventListener('pointerup', endPress);
-    this.card.addEventListener('pointercancel', endPress);
-    this.card.addEventListener('lostpointercapture', endPress);
-    this.card.addEventListener('pointerleave', endPress);
-
-    // Native timing: Enter clicks on keydown, Space on keyup; the target check skips slotted controls
-    this.card.addEventListener('keydown', (event) => {
-      if (!this.hasAttribute('squish') || event.target !== this.card || (event.key !== 'Enter' && event.key !== ' ')) {
-        return;
-      }
-
-      event.preventDefault();
-
-      if (event.repeat) {
-        return;
-      }
-
-      if (event.key === 'Enter') {
-        this.enterHeld = true;
-        this.centerPulse();
-        emit(this, 'click');
-      } else if (!this.spaceArmed) {
-        this.spaceArmed = true;
-        this.centerPulse();
-      }
-    });
-
-    this.card.addEventListener('keyup', (event) => {
-      if (event.key === 'Enter' && this.enterHeld) {
-        this.enterHeld = false;
-        this.settleKeyPress();
-      } else if (event.key === ' ' && this.spaceArmed) {
-        this.spaceArmed = false;
-        this.settleKeyPress();
-        emit(this, 'click');
-      }
-    });
-
-    this.card.addEventListener('blur', () => {
-      if (this.enterHeld || this.spaceArmed) {
-        this.enterHeld = false;
-        this.spaceArmed = false;
-        this.settleKeyPress(false);
-      }
-    });
+    this.wirePress(this.card, { mode: 'button', keysHold: false, disabled: () => !this.hasAttribute('squish'), activate: () => emit(this, 'click') });
   }
 
+  // A held key lets go silently; only a held pointer releases the body here
   override disconnectedCallback (): void {
-    this.endPress();
-    this.enterHeld = false;
-    this.spaceArmed = false;
+    this.keyboardActive = false;
+    this.cancelPress();
     super.disconnectedCallback();
-  }
-
-  endPress (event?: PointerEvent): void {
-    const id = this.pointerId;
-
-    if (id === null) return;
-
-    this.pointerId = null;
-    this.finishPointerActivation(event);
-    if (this.card.hasPointerCapture(id)) this.card.releasePointerCapture(id);
-    this.releaseBody(event?.type === 'pointerup');
-  }
-
-  settleKeyPress (hold = true): void {
-    if (!this.enterHeld && !this.spaceArmed && this.pointerId === null) {
-      this.releaseBody(hold);
-    }
   }
 
   attributeChangedCallback (name: string): void {

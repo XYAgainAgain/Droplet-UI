@@ -2,8 +2,9 @@
 
 import { DropletElement }     from '../../element/index.js';
 import { FORM_ATTRIBUTES }    from '../../element/form-control.js';
-import { FormControl }        from '../../element/form-control.js';
 import type { RestoreState }  from '../../element/form-control.js';
+import { Checkable }          from '../../element/checkable.js';
+import { ScalePop }           from '../../element/checkable.js';
 import type { Shape }       from '../../element/index.js';
 
 import { canonicalizeSize } from '../../utilities/index.js';
@@ -12,8 +13,6 @@ import { isRTL }            from '../../utilities/index.js';
 import { listNavigate }     from '../../utilities/index.js';
 import { triggerHaptic }    from '../../utilities/index.js';
 import { uniqueId }         from '../../utilities/index.js';
-import { integrateSpring }  from '../../utilities/index.js';
-import { calmDamping }      from '../../utilities/index.js';
 
 import { PALETTE }          from '../../theme/index.js';
 import { variantColors }    from '../../theme/index.js';
@@ -51,7 +50,7 @@ import radioStyles          from './radio.css?inline';
  * @cssprop [--droplet-on] - Selected fill color.
  * @cssprop [--droplet-radio-dot-color] - Center dot color.
  */
-export class DropletRadio extends FormControl(DropletElement) {
+export class DropletRadio extends ScalePop(Checkable(DropletElement)) {
 
   static define (options?: DefineOptions): DefineResult {
     return defineRadio(options);
@@ -67,9 +66,6 @@ export class DropletRadio extends FormControl(DropletElement) {
 
   control!: HTMLElement;
   wrap!: HTMLElement;
-
-  scale = 1;
-  scaleVelocity = 0;
 
   static get observedAttributes (): string[] {
     return ['checked', 'disabled', 'label', 'size', 'value', 'name', 'form', ...DropletElement.AXIS_ATTRIBUTES, ...FORM_ATTRIBUTES];
@@ -125,21 +121,6 @@ export class DropletRadio extends FormControl(DropletElement) {
     queueMicrotask(() => this.ensureTabbable());
   }
 
-  // +v expands, -v collapses
-  pop (v: number): void {
-    if (this.reducedMotion) {
-      return;
-    }
-
-    this.scaleVelocity += v * this.motionGain;
-    this.requestFrame();
-  }
-
-  // Paints this.body without stepping it, so a wave never moves
-  override waveTargets (): [] {
-    return [];
-  }
-
   override frame (dt: number): boolean {
     const body = this.body;
 
@@ -147,12 +128,7 @@ export class DropletRadio extends FormControl(DropletElement) {
       return false;
     }
 
-    [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, 1, 260, calmDamping(260, 17, this.motionGain), dt);
-
-    this.clearCanvas();
-    this.paintBody(body, { fill: this.fill(), scaleX: this.scale, scaleY: this.scale, ring: this.focusRing() });
-
-    return Math.abs(1 - this.scale) > 0.0015 || Math.abs(this.scaleVelocity) > 0.0015;
+    return this.stepScale(body, 1, dt);
   }
 
   group (): DropletRadio[] {
@@ -374,40 +350,7 @@ export class DropletRadio extends FormControl(DropletElement) {
     }
   }
 
-  get checked (): boolean {
-    return this.hasAttribute('checked');
-  }
-
-  set checked (value: boolean) {
-    this.toggleAttribute('checked', Boolean(value));
-  }
-
-  get value (): string {
-    return this.getAttribute('value') ?? 'on';
-  }
-
-  set value (value: string) {
-    this.setAttribute('value', String(value));
-  }
-
-  override focus (options?: FocusOptions): void {
-    this.control?.focus(options);
-  }
-
-  defaultCheckedValue: boolean | null = null;
-
-  // What a form reset returns to: the markup's checked attribute at first connect
-  get defaultChecked (): boolean {
-    return this.defaultCheckedValue ?? this.hasAttribute('checked');
-  }
-
-  set defaultChecked (value: boolean) {
-    this.defaultCheckedValue = Boolean(value);
-  }
-
   override connectedCallback (): void {
-    this.defaultCheckedValue ??= this.hasAttribute('checked');
-
     super.connectedCallback();
 
     this.rememberGroup();
@@ -452,19 +395,9 @@ export class DropletRadio extends FormControl(DropletElement) {
     return !this.group().some((radio) => radio.checked);
   }
 
-  override formOwnLabels (): Element[] {
-    const label = this.shadowRoot?.querySelector('.label');
-
-    return label ? [label] : [];
-  }
-
   override formActivate (): void {
     this.control?.focus();
     this.select(true);
-  }
-
-  override formReset (): void {
-    this.checked = this.defaultChecked;
   }
 
   override formRestore (state: RestoreState): void {

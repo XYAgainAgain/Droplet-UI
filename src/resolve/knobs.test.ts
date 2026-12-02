@@ -269,15 +269,13 @@ describe('feel knobs', () => {
     for (const [feel, value] of Object.entries(ratios)) expect(ratio(resolveConfig({ feel }).config), feel).toBeCloseTo(value, 2);
   });
 
-  test('keep a jelly-* record exactly as Jelly UI had it, a profiled one included, unless a page sets a dial', async () => {
+  test('keep a jelly-* record exactly as Jelly UI had it, a profiled one included, whatever dials or feels a page sets', async () => {
     const thumb = { ...DEFAULT_CONFIG, membraneSpring: 82, membraneDamping: 14, waveCoupling: 170, pressure: 700, volumeCorrection: 0.14, insideLocalBulgeImpulse: 330, rippleWidth: 10 };
 
-    expect(resolveConfig({ legacy: true, knobs: { intensity: 0 } }).config.maxBulge).toBeCloseTo(DEFAULT_CONFIG.maxBulge * 0.04, 6);
-
     const page = document.implementation.createHTMLDocument('');
-    registerPreset('feel', 'gel', { knobs: { depth: 1 } }, { document: page, override: true });
-    expect(resolveConfig({ legacy: true, document: page }).config.pressSink, 'a bundle depth opts nothing in').toBe(0);
-    expect(resolveConfig({ legacy: true, document: page, knobs: { depth: 1 } }).config.pressSink).toBeGreaterThan(0);
+    registerPreset('feel', 'gel', { pressure: 900, knobs: { depth: 1 } }, { document: page, override: true });
+    expect(resolveConfig({ legacy: true, document: page, feel: 'liquid', quality: 'low', knobs: { intensity: 0, depth: 1 }, profile: { membraneSpring: 82, tempo: 2 }, raw: { pressure: 300, pokeWave: 1, tempo: 2 } }).config)
+      .toEqual({ ...DEFAULT_CONFIG, membraneSpring: 82, pressure: 300 });
 
     defineCompat({ strict: false });
     const host = mount('<jelly-button>Old</jelly-button><jelly-switch intensity="0"></jelly-switch><jelly-button feel=" ">Old</jelly-button><jelly-slider></jelly-slider><jelly-range></jelly-range><droplet-slider></droplet-slider><jelly-pagination total="5" page="2"></jelly-pagination>');
@@ -286,7 +284,7 @@ describe('feel knobs', () => {
     await settle(4);
     expect(button!.resolvedConfig).toEqual(DEFAULT_CONFIG);
     expect(button!.motionGain).toBe(1);
-    expect(toggle!.motionGain).toBeCloseTo(0.04, 6);
+    expect(toggle!.motionGain).toBe(1);
     expect(unnamed!.resolvedConfig).toEqual(DEFAULT_CONFIG);
     expect(slider!.thumbConfig).toEqual(thumb);
     expect(range!.thumbs[0]!.config).toEqual(thumb);
@@ -296,13 +294,11 @@ describe('feel knobs', () => {
 
     expect(getComputedStyle(current).getPropertyValue('--droplet-button-height').trim()).toBe('40px');
 
-    expect([button!.body!.sizeAwareReach, button!.body!.softLimits, button!.body!.tunedRate]).toEqual([false, false, false]);
+    expect([button!.body!.mode, range!.thumbs[0]!.mode, forked!.body!.mode]).toEqual(['jelly', 'jelly', 'droplet']);
     button!.setAttribute('feel', 'liquid');
     await settle(2);
-    expect([button!.body!.sizeAwareReach, button!.body!.softLimits, button!.body!.tunedRate]).toEqual([true, true, true]);
-    button!.removeAttribute('feel');
-    await settle(2);
-    expect([button!.body!.sizeAwareReach, button!.body!.softLimits, button!.body!.tunedRate]).toEqual([false, false, false]);
+    expect(button!.body!.mode).toBe('jelly');
+    expect(button!.resolvedConfig).toEqual(DEFAULT_CONFIG);
     host.remove();
   });
 
@@ -422,7 +418,7 @@ describe('knob stability sweep', () => {
 
     body.recoverIfUnstable = () => {
       rescued ||= body.membrane.some((p) => !Number.isFinite(p.d) || !Number.isFinite(p.v) || Math.abs(p.d) > 500)
-        || (body.waveD?.some((w) => !Number.isFinite(w) || Math.abs(w) > 500) ?? false);
+        || (body.rim.d?.some((w) => !Number.isFinite(w) || Math.abs(w) > 500) ?? false);
       recover();
     };
 

@@ -6,6 +6,7 @@ import { MONO_FONT_STACK } from './tokens.js';
 import { FOCUS_RING }      from './tokens.js';
 import { LIGHT_TOKENS }    from './tokens.js';
 import { DARK_TOKENS }     from './tokens.js';
+import { THEME_TOKENS }    from './token-names.js';
 import { readToken }       from './token-read.js';
 import { installRelink }   from './relink.js';
 import { relinkFor }       from './relink.js';
@@ -16,18 +17,18 @@ function tokenDeclarations (tokens: TokenMap): string {
     .join('\n');
 }
 
-const COLOR_TOKENS = [...new Set([...Object.keys(LIGHT_TOKENS), ...Object.keys(DARK_TOKENS)].map((name) => `color-${name}`))];
+const COLOR_TOKENS = THEME_TOKENS.colors.map((name) => `color-${name}`);
 
-// Every :root-inheritable token the canvas resolves; the highlight pair mirrors LITERALS in variants.ts
+// Every :root-inheritable token the canvas resolves
 const PAINTED_TOKENS = [
-  ...COLOR_TOKENS, 'color-background-highlight', 'color-foreground-on-highlight',
+  ...COLOR_TOKENS, ...Object.keys(THEME_TOKENS.unthemed).map((name) => `color-${name}`),
   'ring', 'ring-width', 'ring-gap', 'ring-alpha',
 ];
 
 // Linked on :root, so var(--jelly-*) reads the live theme and a --jelly-* override wins
 function legacyLinks (): string {
   const names = [
-    'font-display', 'font-text', 'font-mono', 'ring-width', 'ring-gap', 'ring-color', 'shadow-raised', 'shadow-overlay',
+    'font-display', 'font-text', 'font-mono', ...THEME_TOKENS.rings, 'shadow-raised', 'shadow-overlay',
     ...COLOR_TOKENS,
   ];
 
@@ -288,37 +289,47 @@ function installThemeWatchers (doc: Document): void {
     syncRootAttributes(doc.documentElement, null);
     notifiedModes.set(doc, modeOf(doc));
     notifiedMotions.set(doc, motionOf(doc));
-    new view.MutationObserver((records) => {
-      syncRootAttributes(doc.documentElement, records.map((record) => record.attributeName));
-      notifyIfModeChanged(doc);
-      notifyIfMotionChanged(doc);
-      scheduleTokenCheck(doc, false);
-    }).observe(doc.documentElement, { attributes: true, attributeFilter: ATTRIBUTE_PAIRS.flat() });
+
+    const paired  = ATTRIBUTE_PAIRS.flat();
+    const watched = [...paired, 'dir'];
 
     // The baseline waits for a frame, so install never forces a style flush
     if (typeof view.requestAnimationFrame === 'function') {
       tokenWatches.set(doc, { signature: null, frame: null, notify: false });
       scheduleTokenCheck(doc, false);
-      new view.MutationObserver(() => scheduleTokenCheck(doc, true))
-        .observe(doc.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+      watched.push('style', 'class');
     }
 
-    const directionObserver = new view.MutationObserver(() => notifyThemeChange());
-
-    directionObserver.observe(doc.documentElement, { attributes: true, attributeFilter: ['dir'] });
-
     let observed: HTMLElement | null = null;
+
+    // The body may be missing at install or replaced later
     const observeBody = (): void => {
       if (doc.body && doc.body !== observed) {
         observed = doc.body;
-        directionObserver.observe(doc.body, { attributes: true, attributeFilter: ['dir'] });
+        observer.observe(doc.body, { attributes: true, attributeFilter: ['dir'] });
       }
     };
 
-    observeBody();
+    const observer = new view.MutationObserver((records) => {
+      // Before the listeners run, so one that sets a replacement body's dir is heard
+      if (records.some((record) => record.type === 'childList')) observeBody();
 
-    // The body may be missing at install or replaced later
-    new view.MutationObserver(observeBody).observe(doc.documentElement, { childList: true });
+      const names = records.map((record) => record.attributeName);
+      const pairs = names.filter((name) => name !== null && paired.includes(name));
+
+      if (pairs.length > 0) {
+        syncRootAttributes(doc.documentElement, pairs);
+        notifyIfModeChanged(doc);
+        notifyIfMotionChanged(doc);
+        scheduleTokenCheck(doc, false);
+      }
+
+      if (names.includes('style') || names.includes('class')) scheduleTokenCheck(doc, true);
+      if (names.includes('dir')) notifyThemeChange();
+    });
+
+    observer.observe(doc.documentElement, { attributes: true, attributeFilter: watched, childList: true });
+    observeBody();
   }
 }
 

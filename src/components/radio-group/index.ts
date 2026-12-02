@@ -4,14 +4,12 @@ import { canonicalizeSize }  from '../../utilities/index.js';
 import { propagateSize }     from '../../utilities/index.js';
 import { uniqueId }          from '../../utilities/index.js';
 
-import { ensureThemeTokens } from '../../theme/index.js';
-import { HTMLElementBase }   from '../../element/base.js';
+import { DropletPlainElement } from '../../element/plain.js';
 import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { DropletRadio }        from '../radio/index.js';
 
 import radioGroupStyles      from './radio-group.css?inline';
-import { hostRelink } from '../../theme/relink.js';
 
 /**
  * A labeled container that gives its `<droplet-radio>` children radiogroup semantics, a legend, and shared sizing.
@@ -27,7 +25,7 @@ import { hostRelink } from '../../theme/relink.js';
  * @csspart legend - The legend text.
  * @csspart items - The radiogroup container.
  */
-export class DropletRadioGroup extends HTMLElementBase {
+export class DropletRadioGroup extends DropletPlainElement {
 
   static define (options?: DefineOptions): DefineResult {
     return defineRadioGroup(options);
@@ -44,8 +42,8 @@ export class DropletRadioGroup extends HTMLElementBase {
     return ['label', 'direction', 'size', 'tabindex'];
   }
 
-  connectedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
+  override connectedCallback (): void {
+    super.connectedCallback();
     canonicalizeSize(this);
 
     if (!this.built) {
@@ -60,22 +58,15 @@ export class DropletRadioGroup extends HTMLElementBase {
     this.built    = true;
     this.legendId = uniqueId('droplet-radio-group-legend');
 
-    this.attachShadow({ mode: 'open' });
-
-    this.shadowRoot!.innerHTML = `
-      <style>${hostRelink(this.ownerDocument)}${radioGroupStyles}</style>
+    this.buildShadow(radioGroupStyles, `
       <div class="legend" part="legend" id="${this.legendId}"></div>
-      <div class="items" part="items" role="radiogroup"><slot></slot></div>`;
+      <div class="items" part="items" role="radiogroup"><slot></slot></div>`);
 
     this.legend = this.shadowRoot!.querySelector('.legend')!;
     this.items  = this.shadowRoot!.querySelector('.items')!;
     this.slotEl = this.shadowRoot!.querySelector('slot')!;
 
     this.slotEl.addEventListener('slotchange', () => propagateSize(this, anyTag('radio')));
-  }
-
-  adoptedCallback (): void {
-    ensureThemeTokens(this.ownerDocument);
   }
 
   attributeChangedCallback (name: string): void {
