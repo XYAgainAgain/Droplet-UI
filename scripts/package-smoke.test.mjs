@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -29,7 +29,7 @@ before(() => {
 after(() => rmSync(WORK, { recursive: true, force: true }));
 
 const ENTRIES = [
-  'droplet-ui', 'droplet-ui/core', 'droplet-ui/register', 'droplet-ui/compat', 'droplet-ui/experimental',
+  'droplet-ui', 'droplet-ui/core', 'droplet-ui/register', 'droplet-ui/compat', 'droplet-ui/backdrop',
   'droplet-ui/button', 'droplet-ui/select', 'droplet-ui/tabs', 'droplet-ui/snippet',
 ];
 
@@ -45,7 +45,10 @@ test('every documented entry point evaluates in plain Node and registers nothing
     const button = (await import('droplet-ui/button')).DropletButton;
     results.sameClass = (await import('droplet-ui/register')).DropletButton === button;
     results.legacyPathSameClass = [root, await import('droplet-ui/dist/jelly.js'), await import('droplet-ui/dist/droplet.js')].every((mod) => mod.DropletButton === button);
+    const backdropBundle = await import('droplet-ui/dist/droplet-backdrop.js');
+    results.backdropBundle = backdropBundle.DropletButton === button && backdropBundle.registerBackdrop === (await import('droplet-ui/backdrop')).registerBackdrop;
     results.compatExtends = (await import('droplet-ui/compat')).JellyButton.prototype instanceof root.DropletButton;
+    results.experimentalGone = await import('droplet-ui/experimental').then(() => false, (error) => error.code === 'ERR_MODULE_NOT_FOUND');
     console.log(JSON.stringify(results));
   `;
   const out = JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: APP, encoding: 'utf8' }));
@@ -53,12 +56,16 @@ test('every documented entry point evaluates in plain Node and registers nothing
   assert.deepEqual(out.defineAll, { defined: [], alreadyDefined: [], collisions: [] });
   assert.equal(out.sameClass, true, 'two entries share one class, not two copies');
   assert.equal(out.legacyPathSameClass, true, "Jelly UI's dist/jelly.js import joins the root's module graph");
+  assert.equal(out.backdropBundle, true, "a bundler's dist/droplet-backdrop.js joins the root and backdrop graph");
   assert.equal(out.compatExtends, true);
+  assert.equal(out.experimentalGone, true, 'droplet-ui/experimental resolves to no file');
 });
 
-test('the single-file bundle and its Jelly UI path ship beside the module tree, with every attribute set expanded', () => {
+test('the single-file bundle and its Jelly UI path ship beside the module tree, with every attribute set expanded and no web font', () => {
   const dist = join(APP, 'node_modules', 'droplet-ui', 'dist');
   assert.ok(readFileSync(join(dist, 'droplet.js'), 'utf8').length > 10000);
+  assert.ok(readFileSync(join(dist, 'droplet-backdrop.js'), 'utf8').includes('#version 300 es'), 'the backdrop bundle ships with its shaders');
+  assert.equal(readFileSync(join(dist, 'droplet-backdrop.d.ts'), 'utf8').trim(), "export * from './esm/droplet-backdrop.js';");
   assert.equal(readFileSync(join(dist, 'jelly.js'), 'utf8').trim(), "export * from './droplet.js';");
   assert.equal(PKG.exports['./dist/*'], './dist/*');
 
@@ -71,6 +78,9 @@ test('the single-file bundle and its Jelly UI path ship beside the module tree, 
   const module = readFileSync(join(dist, 'esm/components/card/index.js'), 'utf8');
   assert.ok(module.includes('Shared attributes: `feel`'), 'the card module names the physics set');
   assert.ok(!module.includes('@attrset'), 'the card module has no @attrset tag left');
+
+  const packed = readdirSync(join(APP, 'node_modules', 'droplet-ui'), { recursive: true });
+  assert.deepEqual(packed.filter((file) => file.endsWith('.woff2')), [], 'the docs font stays out of the tarball');
 });
 
 test('a strict TypeScript consumer type-checks against the published declarations', () => {
@@ -81,11 +91,15 @@ test('a strict TypeScript consumer type-checks against the published declaration
     import { JellyButton, defineCompat } from 'droplet-ui/compat';
     import { DropletSelect } from 'droplet-ui/select';
     import { DropletSnippet, defineSnippet } from 'droplet-ui/snippet';
+    import { registerBackdrop, type BackdropFrame } from 'droplet-ui/backdrop';
+    import { DropletButton, registerBackdrop as bundled, type BackdropHandle } from 'droplet-ui/dist/droplet-backdrop.js';
+    const same: typeof registerBackdrop = bundled;
+    const render = (frame: BackdropFrame, handle: BackdropHandle | null): number => frame.lenses.length + (handle ? 1 : 0);
     const config: Partial<DropletConfig> = { pressure: 1 };
     const tag: string = TAGS.button;
     const snippetTag: 'droplet-snippet' = TAGS.snippet;
     const copied = (el: DropletSnippet): Promise<boolean> => el.copy();
-    export const pieces = [DropletElement, JellyElement, defineAll, DropletBody, defineButton, JellyButton, defineCompat, DropletSelect, DropletSnippet, defineSnippet, copied, config, tag, snippetTag];
+    export const pieces = [DropletElement, JellyElement, defineAll, DropletBody, defineButton, JellyButton, defineCompat, DropletSelect, DropletSnippet, defineSnippet, copied, config, tag, snippetTag, DropletButton, same, render];
   `);
   writeFileSync(join(APP, 'tsconfig.json'), JSON.stringify({
     compilerOptions: { strict: true, noEmit: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', lib: ['ES2022', 'DOM', 'DOM.Iterable'], skipLibCheck: false },

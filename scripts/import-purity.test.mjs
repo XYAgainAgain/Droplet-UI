@@ -17,7 +17,7 @@ test('the register entry evaluates in plain Node and defines nothing', async () 
 });
 
 test('the root entry and the single-file bundle evaluate in plain Node', async () => {
-  for (const path of ['../dist/esm/droplet.js', '../dist/droplet.js']) {
+  for (const path of ['../dist/esm/droplet.js', '../dist/droplet.js', '../dist/esm/droplet-backdrop.js', '../dist/droplet-backdrop.js']) {
     const mod = await import(path);
     assert.equal(typeof mod.DropletElement, 'function', path);
     assert.equal(mod.JellyElement, mod.DropletElement, path);
@@ -26,12 +26,33 @@ test('the root entry and the single-file bundle evaluate in plain Node', async (
   }
 });
 
-test('the experimental entry evaluates in plain Node, where setting lights is a no-op', async () => {
-  const { setLights, getLights, materialRecord } = await import('../dist/esm/experimental.js');
+test('the root entry carries scene light, where setting lights is a no-op in plain Node', async () => {
+  const { setLights, getLights, materialRecord } = await import('../dist/esm/droplet.js');
   setLights([{ kind: 'ambient', intensity: 0.5 }]);
   assert.deepEqual(getLights(), []);
   assert.equal(materialRecord('gloss').specular > 0, true);
   assert.equal(materialRecord('matte').specular, 0);
+});
+
+test('the backdrop entry evaluates in plain Node and defines nothing', async () => {
+  const mod = await import('../dist/esm/backdrop.js');
+  assert.equal(typeof mod.sampleBackdrop, 'function');
+  assert.equal(typeof mod.watchBackdrop, 'function');
+  assert.equal(typeof globalThis.customElements, 'undefined');
+});
+
+test('the backdrop bundles carry the backdrop entry, and the root bundle carries no shader source', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const backdrop = await import('../dist/esm/backdrop.js');
+  for (const path of ['../dist/esm/droplet-backdrop.js', '../dist/droplet-backdrop.js']) {
+    const mod = await import(path);
+    for (const name of Object.keys(backdrop)) assert.equal(typeof mod[name], typeof backdrop[name], `${path} ${name}`);
+    assert.equal(typeof mod.registerBackdrop, 'function', path);
+  }
+  const root = await readFile(new URL('../dist/droplet.js', import.meta.url), 'utf8');
+  for (const marker of ['#version 300 es', '@fragment', 'createGlassPass']) {
+    assert.ok(!root.includes(marker), `dist/droplet.js carries ${marker}`);
+  }
 });
 
 test('the compat entry evaluates in plain Node and defines nothing', async () => {

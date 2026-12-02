@@ -3,7 +3,9 @@ import { escapeHTML }           from '../../utilities/index.js';
 import { prefersReducedMotion } from '../../utilities/index.js';
 
 import '../segmented/index.js';
+import { installScopeBridge }   from '../../cascade/index.js';
 import { DropletPlainElement }  from '../../element/plain.js';
+import { GLASS_ATTRIBUTES }     from '../../material/glass/surface.js';
 import { anyTag, defineStrict, isLegacy, LEGACY_TAGS, TAGS }   from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 import { DropletSegment }         from '../segment/index.js';
@@ -132,11 +134,13 @@ export class DropletTabs extends DropletPlainElement {
 
   override connectedCallback (): void {
     super.connectedCallback();
+    installScopeBridge(this.ownerDocument);
 
     this.panelObserver.observe(this, { childList: true, subtree: true, attributes: true, attributeFilter: ['label', 'value'] });
 
     if (this.built) {
       this.renderBar();
+      this.syncGlass();
       return;
     }
 
@@ -167,10 +171,43 @@ export class DropletTabs extends DropletPlainElement {
     this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => this.renderBar());
 
     this.renderBar();
+    this.syncGlass();
   }
 
   disconnectedCallback (): void {
     this.panelObserver.disconnect();
+    this.syncGlass();
+  }
+
+  protected override glassPanels (): readonly HTMLElement[] {
+    const panels = this.shadowRoot?.querySelector<HTMLElement>('.panels');
+
+    return panels ? [panels] : [];
+  }
+
+  // Only these are removed from the bar, so an attribute the page set there stays
+  private forwarded = new Set<string>();
+
+  // The bar takes glass through its body; the document observer calls this for each glass attribute
+  override syncGlass (): void {
+    super.syncGlass();
+
+    if (!this.segmented || isLegacy(this)) {
+      return;
+    }
+
+    const glass = this.glassSurface !== null;
+
+    for (const name of GLASS_ATTRIBUTES) {
+      const value = glass ? this.getAttribute(name) : null;
+
+      if (value === null) {
+        if (this.forwarded.delete(name)) this.segmented.removeAttribute(name);
+      } else if (this.segmented.getAttribute(name) !== value) {
+        this.segmented.setAttribute(name, value);
+        this.forwarded.add(name);
+      }
+    }
   }
 
   // Nested tab sets keep their panels

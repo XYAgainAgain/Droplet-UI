@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
+import { GlassHost } from '../../element/glass.js';
 import { mount, settle } from '../../testing/index.js';
 
 import type { DropletSwitch } from './index.js';
@@ -57,6 +58,23 @@ test('on-state mint variant paints the mint track', async () => {
   expect(Math.abs(pixel[1]! - 135)).toBeLessThan(12);
   expect(Math.abs(pixel[2]! - 70)).toBeLessThan(12);
 
+  host.remove();
+});
+
+test('on glass, only the checked track paints opaque', async () => {
+  const opaque = new Map<unknown, boolean>();
+  const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation((input) => {
+    opaque.set(input.body, input.opaque);
+    return false;
+  });
+  const host = mount('<droplet-switch material="glass" checked>On</droplet-switch><droplet-switch material="glass">Off</droplet-switch>');
+  const [on, off] = host.children as unknown as [DropletSwitch, DropletSwitch];
+
+  await settle(16);
+
+  expect([on.body, on.thumbBody, off.body, off.thumbBody].map((body) => opaque.get(body))).toEqual([true, false, false, false]);
+
+  paint.mockRestore();
   host.remove();
 });
 

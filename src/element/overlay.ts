@@ -42,6 +42,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     canonicalizeSize(this);
 
     if (this.built) {
+      this.syncGlass();
       return;
     }
 
@@ -54,6 +55,21 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     triggerSlot.addEventListener('click', () => this.toggle());
     triggerSlot.addEventListener('slotchange', () => this.reflectTrigger());
     this.reflectTrigger();
+    this.syncGlass();
+  }
+
+  protected override glassPanels (): readonly HTMLElement[] {
+    const surface = this.surface;
+
+    return surface ? [surface] : [];
+  }
+
+  protected override glassShown (panel: HTMLElement): boolean {
+    return panel.hasAttribute('data-open');
+  }
+
+  protected override glassFloats (): boolean {
+    return true;
   }
 
   disconnectedCallback (): void {
@@ -67,6 +83,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     this.unlisten();
 
     this.surface?.removeAttribute('data-open');
+    this.syncGlass();
   }
 
   attributeChangedCallback (name: string): void {
@@ -125,6 +142,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     this.place();
 
     springIn(this.surface, 'top center', this.entranceGain);
+    this.showGlass();
 
     registerOverlay(this, () => this.close());
 
@@ -147,6 +165,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
 
     this.untrack?.();
     this.untrack = trackAnchor(anchor, surface, placement, 8, () => this.close({ returnFocus: false }));
+    this.glassSurface?.remeasure();
   }
 
   close ({ returnFocus = true }: { returnFocus?: boolean } = {}): void {
@@ -169,6 +188,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
       if (seq === this.openSeq) {
         this.exit = undefined;
         surface.removeAttribute('data-open');
+        this.showGlass();
       }
     });
     this.exit = surface.getAnimations?.().find((animation) => !existing.has(animation));

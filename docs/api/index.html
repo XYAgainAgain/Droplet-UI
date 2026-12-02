@@ -19,11 +19,13 @@
       }
     </script>
 
+    <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Bold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../docs/shared/site.css" />
     <link rel="stylesheet" href="../docs/api/reference.css" />
 
-    <!-- Preload hint, not an import: fetches the bundle alongside package.js -->
-    <link rel="modulepreload" href="../package.js" />
+    <!-- Before any module loads: maps droplet-ui to this page's bundle -->
+    <script type="importmap">{ "imports": { "droplet-ui": "../dist/droplet.js" } }</script>
     <link rel="modulepreload" href="../dist/droplet.js" />
   </head>
 

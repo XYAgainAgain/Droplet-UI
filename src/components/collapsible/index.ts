@@ -42,6 +42,8 @@ export class DropletCollapsible extends DropletPlainElement {
 
   head!: HTMLButtonElement;
 
+  #surface: HTMLElement | null = null;
+
   readonly #internals: ElementInternals;
 
   // An `open` present at upgrade is initial state and fires no toggle, like <details>
@@ -75,10 +77,17 @@ export class DropletCollapsible extends DropletPlainElement {
     }
 
     this.#syncOpen();
+    this.syncGlass();
   }
 
   disconnectedCallback (): void {
     this.#internals.states.delete('open');
+    this.syncGlass();
+  }
+
+  // The header and the content together, shown open or closed
+  protected override glassPanels (): readonly HTMLElement[] {
+    return this.#surface ? [this.#surface] : [];
   }
 
   attributeChangedCallback (name: string, previous: string | null, next: string | null): void {
@@ -152,18 +161,21 @@ export class DropletCollapsible extends DropletPlainElement {
 
     this.buildShadow(collapsibleStyles, `
 
-      <button class="head" part="header" id="${id}-header" aria-expanded="${this.hasAttribute('open')}" aria-controls="${id}-panel">
-        <span class="label"><slot name="header">Details</slot></span>
-        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-      </button>
+      <div class="surface">
+        <button class="head" part="header" id="${id}-header" aria-expanded="${this.hasAttribute('open')}" aria-controls="${id}-panel">
+          <span class="label"><slot name="header">Details</slot></span>
+          <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </button>
 
-      <div class="wrap">
-        <div class="content" id="${id}-panel" role="region" aria-labelledby="${id}-header">
-          <div class="inner"><slot></slot></div>
+        <div class="wrap">
+          <div class="content" id="${id}-panel" role="region" aria-labelledby="${id}-header">
+            <div class="inner"><slot></slot></div>
+          </div>
         </div>
       </div>
     `, true);
 
+    this.#surface = this.shadowRoot!.querySelector('.surface')!;
     this.head = this.shadowRoot!.querySelector('.head')!;
     this.head.addEventListener('click', () => this.toggle());
   }

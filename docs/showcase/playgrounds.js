@@ -1,6 +1,6 @@
 // Playground config per tag for index.js; a tag without one appears only on /api
 
-import { dropletIcon } from '../../package.js';
+import { dropletIcon } from 'droplet-ui';
 
 const VARIANTS = ['azure', 'rose', 'amber', 'mint', 'graphite', 'platinum', 'white'];
 

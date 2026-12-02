@@ -12,6 +12,7 @@ import { syncModals }           from '../anchor/index.js';
 import { overlayTakesEscape }   from '../anchor/dismiss.js';
 
 import { emit }                 from '../utilities/index.js';
+import { readScopedAxis }       from '../cascade/index.js';
 
 import { DropletIntensityElement } from './plain.js';
 
@@ -50,15 +51,59 @@ export abstract class DropletModal extends DropletIntensityElement {
       } else {
         this.syncOpen();
       }
+      // The portal's move keeps the surface; afterOpen shows it once the origin is marked
+      if (!this.moving) this.syncGlass();
       return;
     }
 
     this.built = true;
     this.build();
     this.syncOpen();
+    this.syncGlass();
+  }
+
+  protected override glassPanels (): readonly HTMLElement[] {
+    const surface = this.surface;
+
+    return surface ? [surface] : [];
+  }
+
+  protected override glassShown (): boolean {
+    return this.modalActive;
+  }
+
+  protected override glassFloats (): boolean {
+    return true;
+  }
+
+  protected override glassScrim (): HTMLElement | null {
+    return this.shadowRoot?.querySelector<HTMLElement>('.backdrop') ?? null;
+  }
+
+  // While portaled, a scoped material resolves where the modal came from; a material attribute on the modal wins
+  protected override glassMaterial (): string | null {
+    const own    = this.getAttribute('material')?.trim();
+    const origin = this.modalActive ? this.portalMarker?.parentNode : null;
+
+    const here   = own || readScopedAxis(this, 'material');
+
+    if (own || !origin) return here;
+
+    const parent = this.parentElement;
+
+    // A value the portal's parent does not give is declared on the modal, and outranks the origin's scope
+    if (this.hasAttribute('data-droplet-material') || (parent && here !== readScopedAxis(parent, 'material'))) return here;
+
+    // Not instanceof: a shadow root made in another window's realm fails it
+    const scope = origin.nodeType === 1 ? origin as Element : 'host' in origin ? (origin as ShadowRoot).host : null;
+
+    return scope ? readScopedAxis(scope, 'material') : here;
   }
 
   disconnectedCallback (): void {
+    // Reactions run after the move, so a portal's reconnect has happened and its connectedCallback resolves
+    if (!this.isConnected) this.syncGlass();
+
     // Portaling disconnects and reconnects synchronously; only a real removal tears down
     queueMicrotask(() => {
       if (this.isConnected || !this.modalActive) {
@@ -188,6 +233,7 @@ export abstract class DropletModal extends DropletIntensityElement {
     this.headingWatch.observe(this, { subtree: true, childList: true, characterData: true, attributeFilter: [this.titleAttribute] });
 
     this.enter();
+    this.showGlass();
     this.surface.focus({ preventScroll: true });
 
     if (announce) {
@@ -302,6 +348,8 @@ export abstract class DropletModal extends DropletIntensityElement {
       syncModals(doc);
     }
 
+    this.showGlass();
+
     return wasTop;
   }
 
@@ -318,6 +366,7 @@ export abstract class DropletModal extends DropletIntensityElement {
       if (this.closing) {
         this.exitSeq++;
         this.closing = false;
+        this.glassSurface?.veiled(true);
         this.surface.getAnimations?.().forEach((animation) => animation.cancel());
       }
 
@@ -339,6 +388,7 @@ export abstract class DropletModal extends DropletIntensityElement {
     const seq = ++this.exitSeq;
 
     this.closing = true;
+    this.glassSurface?.veiled(false);
 
     this.exit(() => {
       if (seq !== this.exitSeq) {

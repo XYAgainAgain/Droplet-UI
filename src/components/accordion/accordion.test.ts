@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
 
+import { defineCompat } from '../../compat/index.js';
 import { mount, raf } from '../../testing/index.js';
 
 import type { DropletCollapsible } from '../collapsible/index.js';
@@ -55,6 +56,49 @@ test('a single accordion ignores toggles from an inner accordion and nested coll
   expect(inner.open).toBe(true);
   expect(nested.open).toBe(true);
   expect(outer.open).toBe(true);
+
+  host.remove();
+});
+
+test('a glass slab gives its ink to an item on it, and a host with a fill between them ends it', async () => {
+  defineCompat({ strict: false });
+
+  const host = mount(`
+    <droplet-accordion material="smoked">
+      <droplet-collapsible open id="slab"><span slot="header">On the slab</span>1</droplet-collapsible>
+      <droplet-collapsible open>
+        <span slot="header">Holds a card and a dialog</span>
+        <droplet-card><droplet-collapsible id="card"><span slot="header">On the card</span>2</droplet-collapsible></droplet-card>
+        <droplet-dialog><droplet-collapsible id="dialog"><span slot="header">In the dialog</span>3</droplet-collapsible></droplet-dialog>
+      </droplet-collapsible>
+      <jelly-collapsible id="legacy"><span slot="header">Legacy</span>4</jelly-collapsible>
+    </droplet-accordion>`);
+  const ink = (id: string): string => getComputedStyle(host.querySelector(`#${id}`)!).getPropertyValue('--droplet-glass-ink').trim();
+
+  for (let i = 0; i < 120 && !ink('slab'); i++) await raf();
+
+  expect(ink('slab')).not.toBe('');
+  expect(ink('card'), 'through a card').toBe('');
+  expect(ink('dialog'), 'through a matte dialog').toBe('');
+  expect(ink('legacy'), 'a jelly-* item').toBe('');
+
+  host.remove();
+});
+
+test('a jelly-accordion lays its items out under a flex the page sets on it', async () => {
+  defineCompat({ strict: false });
+
+  const host = mount(`
+    <jelly-accordion style="display: flex; gap: 8px">
+      <jelly-collapsible><span slot="header">One</span>1</jelly-collapsible>
+      <jelly-collapsible><span slot="header">Two</span>2</jelly-collapsible>
+    </jelly-accordion>`);
+  await raf();
+
+  const [one, two] = [...host.querySelectorAll('jelly-collapsible')].map((item) => item.getBoundingClientRect());
+
+  expect(two!.left).toBeGreaterThanOrEqual(one!.right + 8);
+  expect(two!.top).toBe(one!.top);
 
   host.remove();
 });

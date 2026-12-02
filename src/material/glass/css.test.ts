@@ -1,0 +1,362 @@
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { server } from 'vitest/browser';
+
+import type { DropletElement } from '../../element/index.js';
+import { mount, raf } from '../../testing/index.js';
+import '../../testing/define-all.js';
+
+import { backdropProperty, engineOf } from './capability.js';
+import { ClipStore, filterCap, foldLayerTier, GlassLayer, LAYER_REFRACT, membraneClip, refractEngine, setGlassRefraction } from './css.js';
+import { mapCache } from './map.js';
+import { Outline } from './outline.js';
+import { SMOKED } from './record.js';
+import type { GlassRecord } from './record.js';
+import { cssTier, surfaceTier } from './tier.js';
+
+const GLASS = { blur: 8 } as GlassRecord;
+
+const vertices = (path: string): Array<[number, number]> => [...path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g)].map((m) => [Number(m[1]), Number(m[2])]);
+
+async function until (done: () => boolean, ms = 6000): Promise<void> {
+  const end = performance.now() + ms;
+
+  while (!done()) {
+    if (performance.now() > end) throw new Error(`until: not done after ${ms} ms`);
+
+    await raf();
+  }
+}
+
+function offPolygon (x: number, y: number, poly: Array<[number, number]>): number {
+  let best = Infinity;
+
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i]!;
+    const [bx, by] = poly[(i + 1) % poly.length]!;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+
+  return best;
+}
+
+// The outline's furthest point from the clip, sampled every ~0.25 px of perimeter
+function worstGap (outline: Outline, path: string): number {
+  const poly = vertices(path);
+  const steps = Math.ceil(outline.perimeter * 4);
+  const at = { x: 0, y: 0 };
+  let worst = 0;
+
+  for (let i = 0; i < steps; i++) {
+    outline.point(i / steps, at);
+    worst = Math.max(worst, offPolygon(at.x, at.y, poly));
+  }
+
+  return worst;
+}
+
+describe('the CSS layer', () => {
+
+  const restore: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const undo of restore.splice(0)) undo();
+  });
+
+  test('the tier table', () => {
+    const rows = (['high', 'medium', 'low'] as const).map((quality) => [quality, cssTier(quality, false), cssTier(quality, true)]);
+
+    expect(rows).toEqual([['high', 'blur', 'blur'], ['medium', 'tint', 'blur'], ['low', 'tint', 'tint']]);
+
+    for (const quality of ['high', 'medium', 'low'] as const) {
+      for (const moving of [false, true]) {
+        expect(surfaceTier(null, true, quality, moving)).toBe('lens');
+        expect(surfaceTier(null, false, quality, moving)).toBe(cssTier(quality, moving));
+
+        for (const lens of [false, true]) {
+          expect(surfaceTier('forced-colors', lens, quality, moving)).toBe('opaque');
+          expect(surfaceTier('reduced-transparency', lens, quality, moving)).toBe('opaque');
+        }
+      }
+    }
+
+    expect([foldLayerTier(null, null), foldLayerTier('blur', null), foldLayerTier('blur', 'mirror'), foldLayerTier('refract', 'mirror')]).toEqual([null, 'blur', 'mirror', 'refract']);
+  });
+
+  test('the clip follows the outline in frame px and skips a move under 0.25 px', () => {
+    const outline = new Outline(document.body, document.body);
+    const store = new ClipStore();
+
+    outline.captureRect(50, 20, 50, 20, 0);
+    expect(membraneClip(outline, store)).toBe("path('M0.0 0.0L100.0 0.0L100.0 40.0L0.0 40.0Z')");
+
+    outline.cx += 0.2;
+    expect(membraneClip(outline, store)).toBeNull();
+
+    outline.cx += 0.1;
+    expect(membraneClip(outline, store)!.startsWith("path('M0.3 0.0")).toBe(true);
+
+    outline.cy += 0.3;
+    expect(membraneClip(outline, store)!.startsWith("path('M0.3 0.3")).toBe(true);
+
+    outline.cx = Number.NaN;
+    expect(membraneClip(outline, store)).toBeNull();
+  });
+
+  test('the clip stays within 1 px of a rounded and a dented outline', () => {
+    const report: string[] = [];
+
+    for (const [w, h, r] of [[120, 40, 20], [300, 200, 24], [600, 400, 26]] as const) {
+      const outline = new Outline(document.body, document.body);
+
+      outline.captureRect(w / 2, h / 2, w / 2, h / 2, r);
+
+      const rest = membraneClip(outline, new ClipStore())!;
+
+      expect(worstGap(outline, rest), `${w}×${h} at rest`).toBeLessThan(1);
+
+      outline.count = 240;
+      outline.table = new Float32Array(480);
+
+      for (let i = 0; i < 240; i++) {
+        const along = (i / 240) * outline.perimeter - (w / 2 - r);
+
+        outline.table[2 * i] = -8 * Math.exp(-((along / 20) ** 2));
+      }
+
+      const t0 = performance.now();
+      const dented = membraneClip(outline, new ClipStore())!;
+      const cost = performance.now() - t0;
+
+      expect(worstGap(outline, dented), `${w}×${h} dented`).toBeLessThan(1);
+      report.push(`${w}×${h} r${r}: ${vertices(rest).length} points at rest, ${vertices(dented).length} dented, ${cost.toFixed(3)} ms`);
+    }
+
+    console.log(`clip cost ${server.browser}: ${report.join('; ')}`);
+  });
+
+  test('a layer claims once per filter and releases once', () => {
+    const panel = document.body.appendChild(document.createElement('div'));
+    const claim = vi.spyOn(filterCap, 'claim');
+    const release = vi.spyOn(filterCap, 'release');
+
+    restore.push(() => {
+      claim.mockRestore();
+      release.mockRestore();
+      panel.remove();
+    });
+
+    const layer = GlassLayer.inPanel(panel);
+
+    expect([panel.style.position, panel.style.isolation]).toEqual(['relative', 'isolate']);
+
+    layer.hold(true, GLASS);
+    layer.hold(true, GLASS);
+    layer.hold(true, GLASS);
+    expect([claim.mock.calls.length, release.mock.calls.length, layer.tier]).toEqual([1, 0, 'blur']);
+
+    layer.hold(false, GLASS);
+    expect([claim.mock.calls.length, release.mock.calls.length, layer.filtered]).toEqual([1, 1, false]);
+
+    layer.hold(true, GLASS, false);
+    layer.hold(false, GLASS);
+    expect(layer.filtered).toBe(true);
+    layer.hold(true, GLASS);
+    expect([claim.mock.calls.length, release.mock.calls.length]).toEqual([2, 1]);
+
+    layer.hold(false, GLASS, false);
+    expect([claim.mock.calls.length, release.mock.calls.length, layer.tier]).toEqual([2, 2, null]);
+    expect([panel.style.position, panel.style.isolation]).toEqual(['relative', 'isolate']);
+
+    layer.hold(true, GLASS);
+    layer.remove();
+    expect([claim.mock.calls.length, release.mock.calls.length]).toEqual([3, 3]);
+    expect([panel.style.position, panel.style.isolation, panel.childElementCount]).toEqual(['', '', 0]);
+
+    const kept = GlassLayer.inPanel(panel);
+
+    panel.style.isolation = 'auto';
+    kept.remove();
+    expect([panel.style.position, panel.style.isolation]).toEqual(['', 'auto']);
+
+    panel.style.cssText = 'position: static !important; isolation: auto';
+    GlassLayer.inPanel(panel).remove();
+    expect([panel.style.position, panel.style.getPropertyPriority('position'), panel.style.isolation]).toEqual(['static', 'important', 'auto']);
+  });
+
+  test('a blurred layer bends in Chromium alone, and two layers of one shape share one map', async () => {
+    const box = mount('<div style="position:relative;width:240px;height:160px"><span></span></div>');
+    const anchor = box.querySelector('span')!;
+    const outline = new Outline(document.body, document.body);
+    const blink = engineOf(document) === 'blink';
+    const bakes = mapCache.bakes;
+    const glass = { ...SMOKED, strength: 77 };
+    const layers = [GlassLayer.before(anchor), GlassLayer.before(anchor)];
+
+    setGlassRefraction(true);
+    restore.push(() => {
+      for (const layer of layers) layer.remove();
+      box.remove();
+      setGlassRefraction(false);
+    });
+    outline.captureRect(120, 80, 100, 60, 20);
+
+    for (const layer of layers) {
+      layer.place(0, 0, 240, 160);
+      layer.hold(true, glass);
+      layer.clip(outline);
+    }
+
+    if (blink) await until(() => layers.every((layer) => layer.tier === 'refract'));
+    else for (let i = 0; i < 4; i++) await raf();
+
+    const term = layers[0]!.el.style.getPropertyValue(LAYER_REFRACT);
+
+    expect([mapCache.bakes - bakes, layers[1]!.el.style.getPropertyValue(LAYER_REFRACT) === term]).toEqual([blink ? 1 : 0, true]);
+    expect(getComputedStyle(layers[0]!.el).getPropertyValue(backdropProperty(document)).includes('url(')).toBe(blink);
+
+    const of = refractEngine.of;
+
+    restore.push(() => {
+      refractEngine.of = of;
+    });
+    refractEngine.of = () => 'gecko';
+    layers[0]!.hold(true, { ...glass });
+    expect([layers[0]!.tier, layers[0]!.el.style.getPropertyValue(LAYER_REFRACT)]).toEqual(['blur', '']);
+  });
+
+  test.skipIf(server.browser !== 'chromium')('a refracting layer drops its term for a shape that cannot bake, with no bake asked', async () => {
+    const box = mount('<div style="position:relative;width:240px;height:160px"><span></span></div>');
+    const outline = new Outline(document.body, document.body);
+    const layer = GlassLayer.before(box.querySelector('span')!);
+    const tiers: string[] = [];
+
+    setGlassRefraction(true);
+    restore.push(() => {
+      layer.remove();
+      box.remove();
+      setGlassRefraction(false);
+    });
+    layer.onTier = () => tiers.push(String(layer.tier));
+    outline.captureRect(120, 80, 100, 60, 20);
+    layer.place(0, 0, 240, 160);
+    layer.hold(true, SMOKED);
+    layer.clip(outline);
+    await until(() => layer.tier === 'refract');
+
+    const bakes = mapCache.bakes;
+
+    layer.place(0, 0, 1500, 1100);
+    expect(layer.tier).toBe('blur');
+    layer.place(0, 0, 240, 160);
+    expect(layer.tier).toBe('refract');
+    layer.hold(true, { ...SMOKED, strength: 0.24 });
+    expect(layer.tier).toBe('blur');
+    layer.hold(true, { ...SMOKED, ior: 1.004 });
+    expect(layer.tier).toBe('blur');
+    for (let i = 0; i < 3; i++) await raf();
+    expect([mapCache.bakes - bakes, tiers]).toEqual([0, ['refract']]);
+  });
+
+  test('a card at medium bends while blurred and drops both at rest', async () => {
+    const host = mount('<droplet-card material="smoked" quality="high" style="display:block;width:300px;height:200px"></droplet-card>');
+    const card = host.firstElementChild as DropletElement;
+    const layer = (): HTMLElement | null => card.shadowRoot!.querySelector<HTMLElement>('[part~="glass"]');
+
+    setGlassRefraction(true);
+    restore.push(() => {
+      host.remove();
+      setGlassRefraction(false);
+    });
+    await until(() => card.renderingTier === (engineOf(document) === 'blink' ? 'refract' : 'blur'));
+
+    card.setAttribute('quality', 'medium');
+    await until(() => card.renderingTier === 'tint' && getComputedStyle(layer()!).getPropertyValue(backdropProperty(document)) === 'none');
+    expect(getComputedStyle(layer()!).getPropertyValue(LAYER_REFRACT)).toBe('');
+  });
+
+  test('a pinned layer covers its padded pane across a sideways scroll, left to right and right to left', async () => {
+    const seen: string[] = [];
+
+    for (const dir of ['ltr', 'rtl']) {
+      const panel = mount(`<div dir="${dir}" style="width:200px;height:120px;padding:20px 30px 20px 10px;overflow:auto"><div style="width:600px;height:400px"></div></div>`).firstElementChild as HTMLElement;
+      const layer = GlassLayer.inPanel(panel);
+      // The layer's box against the scrollport's, which a start-side scrollbar moves
+      const cover = (): number[] => {
+        const a = layer.el.getBoundingClientRect();
+        const p = panel.getBoundingClientRect();
+        const left = p.left + panel.clientLeft;
+        const top = p.top + panel.clientTop;
+
+        return [a.left - left, a.top - top, left + panel.clientWidth - a.right, top + panel.clientHeight - a.bottom];
+      };
+
+      restore.push(() => panel.parentElement!.remove());
+      layer.measure();
+      layer.fit(2, 10);
+      await raf();
+
+      for (const far of [false, true]) {
+        if (far) {
+          panel.scrollLeft = dir === 'rtl' ? -panel.scrollWidth : panel.scrollWidth;
+          panel.scrollTop = panel.scrollHeight;
+          await raf();
+          expect(Math.abs(panel.scrollLeft), 'scrolled past the padding').toBeGreaterThan(40);
+          expect(panel.scrollTop).toBeGreaterThan(40);
+        }
+
+        const sides = cover();
+        // The Windows WebKit build sticks no box sideways in a right-to-left scroller
+        const checked = server.browser === 'webkit' && dir === 'rtl' && far ? [sides[1]!, sides[3]!] : sides;
+
+        seen.push(`${dir} ${far ? 'far corner' : 'scroll 0'}: ${sides.map((v) => v.toFixed(1)).join(' ')}`);
+        for (const side of checked) expect(Math.abs(side - 2), `${dir}, ${far ? 'far corner' : 'scroll 0'}: ${sides.join(' ')}`).toBeLessThanOrEqual(1);
+      }
+
+      expect(layer.pinned).toBe(true);
+    }
+
+    console.log(`pinned cover ${server.browser} (left top right bottom insets, px): ${seen.join('; ')}`);
+  });
+
+  test('refraction is off by default, and the switch moves a resting high card to refract and back', async () => {
+    const host = mount('<droplet-card material="smoked" quality="high" style="display:block;width:300px;height:200px"></droplet-card>');
+    const card = host.firstElementChild as DropletElement;
+    const blink = engineOf(document) === 'blink';
+
+    restore.push(() => {
+      host.remove();
+      setGlassRefraction(false);
+    });
+    await until(() => card.renderingTier === 'blur');
+    for (let i = 0; i < 10; i++) await raf();
+    expect(card.renderingTier).toBe('blur');
+
+    setGlassRefraction(true);
+    await until(() => card.renderingTier === (blink ? 'refract' : 'blur'));
+
+    setGlassRefraction(false);
+    expect(card.renderingTier).toBe('blur');
+  });
+
+  test('engine detection and the backdrop property match the browser', () => {
+    const expected = { chromium: 'blink', firefox: 'gecko', webkit: 'webkit' }[server.browser];
+
+    expect(engineOf(document)).toBe(expected);
+    expect(backdropProperty(document)).toBe('backdrop-filter');
+
+    const prefixed = { defaultView: { CSS: { supports: (property: string) => property.startsWith('-webkit-') } } } as unknown as Document;
+
+    expect(backdropProperty(prefixed)).toBe('-webkit-backdrop-filter');
+
+    const late = { defaultView: null } as { defaultView: unknown };
+
+    expect(engineOf(late as Document)).toBe('webkit');
+    late.defaultView = { navigator: { userAgentData: {} }, CSS: { supports: () => false } };
+    expect(engineOf(late as Document)).toBe('blink');
+  });
+
+});

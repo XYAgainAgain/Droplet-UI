@@ -1,5 +1,5 @@
-import { expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { cdp, page, server } from 'vitest/browser';
 
 import { DEFAULT_CONFIG } from '../core/index.js';
 import type { DropletConfig } from '../core/index.js';
@@ -7,7 +7,23 @@ import { registerPreset } from '../presets/index.js';
 import { mount, settle } from '../testing/index.js';
 
 import { DropletElement } from './index.js';
+import '../testing/define-all.js';
+import { DropletButton } from '../components/button/index.js';
+import { defineCompat } from '../compat/index.js';
+import { MATTE } from '../material/index.js';
+import { LAGOON, SMOKED } from '../material/glass/record.js';
+import { setThemeMode } from '../theme/runtime.js';
 import type { PainterFrame } from './index.js';
+import { engine } from '../core/engine.js';
+import { raf } from '../testing/index.js';
+import { backdropProperty } from '../material/glass/capability.js';
+import { refractEngine, setGlassRefraction } from '../material/glass/css.js';
+import { lensesDrawn, outlinesIn, registerBackdrop } from '../material/glass/registry.js';
+import { RENDERING_CHANGE_EVENT } from '../material/glass/tier.js';
+import { SURFACE_FILL } from '../material/glass/surface.js';
+import type { RenderingChangeDetail } from '../material/glass/tier.js';
+import { GlassHost } from './glass.js';
+import type { RenderingTier } from './glass.js';
 
 class PlainJelly extends DropletElement {}
 
@@ -378,4 +394,501 @@ test('the overhang wrapper never intercepts pointer hits beside the host', async
   expect(document.elementFromPoint(box.left + 20, box.top + 20)).toBe(el);
 
   host.remove();
+});
+
+test('the glass knobs reflect, replay on upgrade, and reach the glass record', async () => {
+  class GlassProbe extends DropletButton {}
+
+  const early  = document.createElement('droplet-glass-probe') as GlassProbe;
+  const marked = document.createElement('droplet-glass-probe') as GlassProbe;
+
+  early.setAttribute('material', 'smoked');
+  Object.assign(early, { frost: 1, tintStrength: 0.25 });
+  marked.setAttribute('tint-strength', '0.8');
+  Object.assign(marked, { tintStrength: 0.25 });
+  customElements.define('droplet-glass-probe', GlassProbe);
+
+  const host = mount('');
+  host.append(early, marked);
+  await settle();
+
+  expect(early.getAttribute('frost')).toBe('1');
+  expect(early.getAttribute('tint-strength')).toBe('0.25');
+  expect(marked.getAttribute('tint-strength')).toBe('0.8');
+  expect(early.materialRecordCache.glass!.blur).toBeCloseTo(SMOKED.blur * 4);
+
+  early.refraction = 0.5;
+  early.bezel = 1;
+  early.clarity = 0.9;
+  early.clarity = null;
+  expect(early.hasAttribute('clarity')).toBe(false);
+  expect(early.getAttribute('refraction')).toBe('0.5');
+  expect(early.materialRecordCache.glass!.strength).toBe(SMOKED.strength);
+  expect(early.materialRecordCache.glass!.bezel).toBeCloseTo(SMOKED.bezel * 2);
+  expect(early.clarity).toBeNull();
+
+  early.material = 'gloss';
+  expect(early.glossKnob).toBe(0.6);
+  early.gloss = 1;
+  expect(early.glossKnob).toBe(1);
+  expect(early.renderingTier).toBeNull();
+
+  host.remove();
+});
+
+test('material="glass" follows the theme, and renderingTier is null unless the surface is glass', async () => {
+  const host = mount('<droplet-button material="glass">Glass</droplet-button><droplet-button>Matte</droplet-button>');
+  await settle();
+
+  const [glass, matte] = host.children as unknown as [DropletElement, DropletElement];
+
+  try {
+    setThemeMode('dark');
+    expect(glass.materialRecordCache.glass).toEqual(SMOKED);
+    expect(glass.renderingTier).not.toBeNull();
+
+    setThemeMode('light');
+    expect(glass.materialRecordCache.glass).toEqual(LAGOON);
+    expect(matte.renderingTier).toBeNull();
+
+    glass.material = 'matte';
+    expect(glass.renderingTier).toBeNull();
+  } finally {
+    setThemeMode('auto');
+    host.remove();
+  }
+});
+
+test('a jelly-* tag with material="glass" and glass knobs stays matte', async () => {
+  defineCompat({ strict: false });
+
+  const host = mount('<jelly-button material="glass" frost="1" gloss="1">Legacy</jelly-button>');
+  await settle();
+
+  const el = host.firstElementChild as DropletElement;
+
+  expect(el.materialRecordCache).toBe(MATTE);
+  expect(el.glossKnob).toBe(MATTE.sharpness);
+  expect(el.renderingTier).toBeNull();
+
+  host.remove();
+});
+
+describe('droplet-renderingchange', () => {
+
+  type Heard = { target: EventTarget | null; origin: EventTarget | undefined; detail: RenderingChangeDetail };
+
+  const engineState = engine as unknown as { running: boolean };
+  const done: Array<() => void> = [];
+
+  afterEach(() => {
+    for (const undo of done.splice(0).reverse()) undo();
+  });
+
+  async function until (check: () => boolean, ms = 8000): Promise<void> {
+    const end = performance.now() + ms;
+
+    while (!check()) {
+      if (performance.now() > end) throw new Error(`until: not done after ${ms} ms`);
+
+      await raf();
+    }
+  }
+
+  const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function listen (): Heard[] {
+    const heard: Heard[] = [];
+    const on = (event: Event): void => {
+      heard.push({ target: event.target, origin: event.composedPath()[0], detail: (event as CustomEvent<RenderingChangeDetail>).detail });
+    };
+
+    document.addEventListener(RENDERING_CHANGE_EVENT, on);
+    done.push(() => document.removeEventListener(RENDERING_CHANGE_EVENT, on));
+
+    return heard;
+  }
+
+  function place (html: string): HTMLElement {
+    const host = mount(html);
+
+    done.push(() => host.remove());
+
+    return host;
+  }
+
+  const tierOf = (el: Element): RenderingTier | null => (el as DropletElement).renderingTier;
+  const of = (heard: Heard[], el: Element): Array<[RenderingTier | null, string]> => heard.filter((h) => h.origin === el).map((h) => [h.detail.tier, h.detail.reason]);
+
+  // The map term lands from a promise in Chromium alone, so counts hold in every engine with it off
+  const blink = refractEngine.of;
+
+  beforeEach(() => {
+    refractEngine.of = () => 'gecko';
+  });
+
+  afterEach(() => {
+    refractEngine.of = blink;
+  });
+
+  const press = (el: DropletElement, id: number): (() => void) => {
+    const face = el.shadowRoot!.querySelector('.card') as HTMLElement;
+    const rect = face.getBoundingClientRect();
+    const touch = { pointerId: id, pointerType: 'touch', bubbles: true, composed: true, clientX: rect.left + 20, clientY: rect.top + 20 };
+
+    face.dispatchEvent(new PointerEvent('pointerdown', touch));
+
+    return () => face.dispatchEvent(new PointerEvent('pointerup', touch));
+  };
+
+  const CARD = (attrs: string): string => `<droplet-card material="smoked" idle="none" ${attrs} style="display:block;width:160px;height:80px">Card</droplet-card>`;
+
+  test('a glass card fires once after mount; a matte card and a jelly-card fire nothing', async () => {
+    defineCompat({ strict: false });
+
+    const heard = listen();
+    const host = place(CARD('quality="low"') + '<droplet-card idle="none">Matte</droplet-card><jelly-card material="smoked">Legacy</jelly-card>');
+    const [glass, matte, legacy] = [...host.children] as DropletElement[];
+
+    await until(() => !engineState.running && tierOf(glass!) === 'tint');
+    await wait(300);
+
+    expect(heard.filter((h) => h.origin === glass).map((h) => h.detail)).toEqual([{ tier: 'tint', quality: 'low', lensScale: 1, reason: 'attribute' }]);
+    expect(of(heard, matte!)).toEqual([]);
+    expect(of(heard, legacy!)).toEqual([]);
+  });
+
+  test('at medium, a press fires blur and its settle fires tint, once each', async () => {
+    const card = place(CARD('quality="medium" squish')).firstElementChild as DropletElement;
+
+    await until(() => !engineState.running && tierOf(card) === 'tint');
+    await wait(300);
+
+    const heard = listen();
+    const release = press(card, 41);
+
+    await until(() => tierOf(card) === 'blur');
+    release();
+    await until(() => !engineState.running && tierOf(card) === 'tint');
+    await wait(300);
+
+    expect(of(heard, card)).toEqual([['blur', 'motion'], ['tint', 'motion']]);
+  });
+
+  test('a lens a backdrop draws fires lens, and unregister() fires the CSS tier', async () => {
+    const host = place('<canvas style="position:fixed;left:0;top:0;width:400px;height:300px"></canvas>' + CARD('quality="low"').replace('display:block', 'position:fixed;left:20px;top:20px'));
+    const card = host.children[1] as DropletElement;
+
+    await until(() => !engineState.running && tierOf(card) === 'tint');
+    await wait(200);
+
+    const heard = listen();
+    const handle = registerBackdrop({
+      canvas: host.firstElementChild as HTMLCanvasElement, api: 'webgl2',
+      render: (frame) => lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length),
+    });
+
+    done.push(() => handle.unregister());
+    await until(() => of(heard, card).length === 1);
+    expect(of(heard, card)).toEqual([['lens', 'backdrop']]);
+
+    handle.unregister();
+    await until(() => of(heard, card).length === 2);
+    await wait(200);
+    expect(of(heard, card)).toEqual([['lens', 'backdrop'], ['tint', 'backdrop']]);
+  });
+
+  test('a host leaves its fill and rim to a lens drawn with a mate, and paints both again once it is not', async () => {
+    const host = place('<canvas style="position:fixed;left:0;top:0;width:400px;height:300px"></canvas><div data-droplet-glass-group style="position:fixed;left:20px;top:20px">' + CARD('quality="low"') + '</div>');
+    const card = host.querySelector('droplet-card') as DropletElement;
+    const state = { mated: true, draw: true };
+
+    await until(() => !engineState.running && tierOf(card) === 'tint');
+
+    const handle = registerBackdrop({
+      canvas: host.firstElementChild as HTMLCanvasElement, api: 'webgl2',
+      render: (frame) => {
+        for (const lens of frame.lenses) lens.outline.mates = state.mated ? 1 : 0;
+        lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), state.draw ? frame.lenses.length : 0);
+      },
+    });
+
+    done.push(() => handle.unregister());
+
+    const outline = [...outlinesIn(document)].find((o) => o.owner === card)!;
+    const canvas = card.shadowRoot!.querySelector('canvas')!;
+    const row = (): number[] => {
+      const data = canvas.getContext('2d')!.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1).data;
+
+      return Array.from({ length: canvas.width }, (_, x) => data[x * 4 + 3]!);
+    };
+    const settled = async (merged: boolean): Promise<number[]> => {
+      handle.request();
+      await until(() => (outline.fill[3] > 0) === merged);
+      await raf();
+      await raf();
+      return row();
+    };
+
+    const left = await settled(true);
+
+    expect(outline.fill.slice(0, 3).every((c) => Math.round(c * 255) === c * 255)).toBe(true);
+    expect(outline.rim).toBeGreaterThan(0);
+
+    state.mated = false;
+    const painted = await settled(false);
+    // Inside the card's theme border, which stays on the canvas and covers 2 device px
+    const first = painted.findIndex((a) => a > 0) + 2;
+    const last = painted.length - 1 - [...painted].reverse().findIndex((a) => a > 0) - 2;
+
+    expect(outline.rim).toBe(0);
+    expect(Math.max(...left.slice(first, last + 1))).toBe(0);
+    expect(Math.min(...painted.slice(first, last + 1))).toBeGreaterThan(0);
+    // The rim's inner band, brighter than the fill beside it
+    expect(painted[first]).toBeGreaterThan(painted[first + 4]!);
+
+    state.mated = true;
+    await settled(true);
+    state.draw = false;
+    expect((await settled(false))).toEqual(painted);
+  });
+
+  test('a material or quality change fires with reason attribute', async () => {
+    const host = place(CARD('quality="medium"') + CARD('quality="high"'));
+    const [medium, high] = [...host.children] as DropletElement[];
+
+    await until(() => !engineState.running && tierOf(medium!) === 'tint' && tierOf(high!) === 'blur');
+    await wait(300);
+
+    const heard = listen();
+
+    medium!.setAttribute('material', 'matte');
+    high!.setAttribute('quality', 'low');
+    await until(() => of(heard, medium!).length === 1 && of(heard, high!).length === 1);
+    await wait(400);
+
+    expect(of(heard, medium!)).toEqual([[null, 'attribute']]);
+    expect(heard.filter((h) => h.origin === high).map((h) => h.detail)).toEqual([{ tier: 'tint', quality: 'low', lensScale: 1, reason: 'attribute' }]);
+  });
+
+  test('the transparency override turns resting glass opaque and back with no wake', async () => {
+    const host = place(`<div style="background:#222">${CARD('quality="medium"')}${CARD('quality="high"')}<droplet-popover material="smoked" quality="medium"><button slot="trigger">Open</button><p slot="content">Body</p></droplet-popover><droplet-collapsible material="smoked"><span slot="header">Header</span><p>Body</p></droplet-collapsible></div>`);
+    const [card, high, popover, collapsible] = [...host.firstElementChild!.children] as Array<DropletElement & { open (): void; close (): void; renderingTier: RenderingTier | null }>;
+    const filtered = (el: Element): boolean => [...el.shadowRoot!.querySelectorAll<HTMLElement>('[part~="glass"]')].some((layer) => (getComputedStyle(layer).getPropertyValue(backdropProperty(document)) || 'none') !== 'none');
+    const published = (el: Element): boolean => [...outlinesIn(document)].some((outline) => outline.owner === el);
+
+    popover!.open();
+    await until(() => !engineState.running && tierOf(card!) === 'tint' && tierOf(high!) === 'blur' && tierOf(popover!) === 'blur' && tierOf(collapsible!) === 'tint');
+    expect([filtered(high!), filtered(popover!), published(high!), published(popover!)]).toEqual([true, true, true, true]);
+    await wait(400);
+
+    const before = [card!, high!, popover!, collapsible!].map(tierOf);
+    const heard = listen();
+
+    done.push(() => document.documentElement.removeAttribute('data-droplet-transparency'));
+    document.documentElement.setAttribute('data-droplet-transparency', 'reduce');
+    await raf();
+    await raf();
+
+    for (const el of [card!, high!, popover!, collapsible!]) expect(of(heard, el), el.localName).toEqual([['opaque', 'preference']]);
+    expect([filtered(high!), filtered(popover!), published(high!), published(popover!)]).toEqual([false, false, false, false]);
+
+    const panel = popover!.shadowRoot!.querySelector<HTMLElement>('.panel')!;
+    const thin = [panel.style.getPropertyValue(SURFACE_FILL), panel.style.color];
+
+    document.documentElement.removeAttribute('data-droplet-transparency');
+    await raf();
+    await raf();
+
+    expect([filtered(high!), filtered(popover!), published(high!), published(popover!)]).toEqual([true, true, true, true]);
+    await wait(400);
+    expect([card!, high!, popover!, collapsible!].map((el) => of(heard, el))).toEqual(before.map((tier) => [['opaque', 'preference'], [tier, 'preference']]));
+
+    // A parked panel restyles on reopen, before its first frame
+    popover!.close();
+    await until(() => tierOf(popover!) === 'tint');
+    document.documentElement.setAttribute('data-droplet-transparency', 'reduce');
+    await raf();
+    popover!.open();
+    expect([panel.style.getPropertyValue(SURFACE_FILL), panel.style.color]).toEqual(thin);
+  });
+
+  test('a material change under the opaque preference fires with reason attribute', async () => {
+    const card = place(CARD('quality="medium"')).firstElementChild as DropletElement;
+
+    done.push(() => document.documentElement.removeAttribute('data-droplet-transparency'));
+    document.documentElement.setAttribute('data-droplet-transparency', 'reduce');
+    await until(() => !engineState.running && tierOf(card) === 'opaque');
+    await wait(200);
+
+    const heard = listen();
+
+    card.setAttribute('material', 'matte');
+    await until(() => of(heard, card).length === 1);
+    expect(of(heard, card)).toEqual([[null, 'attribute']]);
+  });
+
+  test('a listener that changes a later element in its flush leaves it one event, with its final state', async () => {
+    const heard = listen();
+    const host = place(CARD('quality="high"') + CARD('quality="high"'));
+    const [first, second] = [...host.children] as DropletElement[];
+
+    first!.addEventListener(RENDERING_CHANGE_EVENT, () => second!.setAttribute('quality', 'low'), { once: true });
+    await until(() => of(heard, first!).length === 1 && of(heard, second!).length === 1);
+    await wait(500);
+
+    expect(heard.filter((h) => h.origin === second).map((h) => h.detail)).toEqual([{ tier: 'tint', quality: 'low', lensScale: 1, reason: 'attribute' }]);
+  });
+
+  test.runIf(server.browser === 'chromium')('the reduced-transparency media query does the same in Chromium', async () => {
+    const card = place(CARD('quality="medium"')).firstElementChild as DropletElement;
+
+    await until(() => !engineState.running && tierOf(card) === 'tint');
+    await wait(300);
+
+    const heard = listen();
+    const session = cdp();
+
+    done.push(() => void session.send('Emulation.setEmulatedMedia', { features: [] }));
+    await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+    await until(() => of(heard, card).length === 1, 1000);
+    expect(of(heard, card)).toEqual([['opaque', 'preference']]);
+
+    await session.send('Emulation.setEmulatedMedia', { features: [] });
+    await until(() => of(heard, card).length === 2, 1000);
+    expect(of(heard, card)).toEqual([['opaque', 'preference'], ['tint', 'preference']]);
+
+    await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+    await until(() => of(heard, card).length === 3, 1000);
+    await session.send('Emulation.setEmulatedMedia', { features: [] });
+    await until(() => of(heard, card).length === 4, 1000);
+    expect(of(heard, card).slice(2)).toEqual([['opaque', 'preference'], ['tint', 'preference']]);
+  });
+
+  test.runIf(server.browser === 'chromium')('a map term that lands from its promise fires refract with reason ready', async () => {
+    refractEngine.of = blink;
+    setGlassRefraction(true);
+    done.push(() => setGlassRefraction(false));
+
+    const heard = listen();
+    const card = place(CARD('quality="high"').replace('width:160px;height:80px', 'width:173px;height:91px')).firstElementChild as DropletElement;
+
+    await until(() => !engineState.running && tierOf(card) === 'refract');
+    await wait(200);
+    expect(of(heard, card)).toEqual([['blur', 'attribute'], ['refract', 'ready']]);
+
+    setGlassRefraction(false);
+    await until(() => of(heard, card).length === 3);
+    expect(of(heard, card)[2]).toEqual(['blur', 'ready']);
+  });
+
+  test('a paused fade lets its hold go after its length, and its strip still fires', async () => {
+    const card = place(CARD('quality="high"')).firstElementChild as DropletElement;
+
+    await until(() => !engineState.running && tierOf(card) === 'blur');
+    await wait(300);
+
+    const layer = card.shadowRoot!.querySelector<HTMLElement>('[part~="glass"]')!;
+    const animate = layer.animate.bind(layer);
+    let fade: Animation | null = null;
+
+    layer.animate = (keyframes, options) => {
+      const made = animate(keyframes, options);
+
+      if (Array.isArray(keyframes) && Number(keyframes.at(-1)?.opacity) === 0) {
+        made.pause();
+        fade = made;
+      }
+
+      return made;
+    };
+    done.push(() => Reflect.deleteProperty(layer, 'animate'));
+
+    const heard = listen();
+
+    card.setAttribute('quality', 'low');
+    await until(() => of(heard, card).length === 1, 2000);
+    expect([fade!.playState, heard.at(-1)!.detail.quality, of(heard, card)]).toEqual(['paused', 'low', [['blur', 'attribute']]]);
+
+    fade!.play();
+    await until(() => of(heard, card).length === 2, 2000);
+    expect(of(heard, card)[1]).toEqual(['tint', 'motion']);
+  });
+
+  test('the event leaves a shadow root and reaches a listener on document', async () => {
+    const heard = listen();
+    const outer = place('<div></div>').firstElementChild!;
+    const root = outer.attachShadow({ mode: 'open' });
+
+    root.innerHTML = CARD('quality="low"');
+
+    const card = root.firstElementChild as DropletElement;
+
+    await until(() => of(heard, card).length === 1);
+    expect(heard.find((h) => h.origin === card)!.target).toBe(outer);
+  });
+
+  test('a listener that removes its element or changes its material throws nothing and repeats nothing', async () => {
+    const errors: unknown[] = [];
+    const onError = (event: ErrorEvent): void => void errors.push(event.error);
+
+    window.addEventListener('error', onError);
+    done.push(() => window.removeEventListener('error', onError));
+
+    const heard = listen();
+    const host = place(CARD('quality="high"') + CARD('quality="high"'));
+    const [removed, changed] = [...host.children] as DropletElement[];
+
+    removed!.addEventListener(RENDERING_CHANGE_EVENT, () => removed!.remove(), { once: true });
+    changed!.addEventListener(RENDERING_CHANGE_EVENT, () => changed!.setAttribute('material', 'matte'), { once: true });
+    await until(() => of(heard, removed!).length === 1 && of(heard, changed!).length === 2);
+    await wait(400);
+
+    expect(errors).toEqual([]);
+    expect(of(heard, removed!)).toEqual([['blur', 'attribute']]);
+    expect(of(heard, changed!)).toEqual([['blur', 'attribute'], [null, 'attribute']]);
+  });
+
+  test('sixty resting glass cards dispatch nothing and paint nothing over 120 frames', async () => {
+    const host = place(Array.from({ length: 60 }, () => CARD('quality="low"').replace('width:160px;height:80px', 'width:60px;height:30px')).join(''));
+    const cards = [...host.children] as DropletElement[];
+
+    await until(() => !engineState.running && cards.every((card) => tierOf(card) === 'tint'), 15000);
+    await wait(300);
+
+    const heard = listen();
+    const paints = vi.spyOn(GlassHost.prototype, 'paint');
+
+    done.push(() => paints.mockRestore());
+
+    for (let i = 0; i < 120; i++) await raf();
+
+    expect(heard).toEqual([]);
+    expect(paints.mock.calls.length).toBe(0);
+    expect(engineState.running).toBe(false);
+  });
+
+  test('disabling a resting glass range at high strips its filter, and enabling restores it', async () => {
+    const range = place('<droplet-range material="smoked" quality="high" idle="none" style="display:block;width:200px"></droplet-range>').firstElementChild as DropletElement;
+    const filtered = (): boolean => [...range.shadowRoot!.querySelectorAll<HTMLElement>('[part~="glass"]')].some((layer) => (getComputedStyle(layer).getPropertyValue(backdropProperty(document)) || 'none') !== 'none');
+
+    await until(() => !engineState.running && filtered());
+    await wait(300);
+
+    const heard = listen();
+    const asked = vi.spyOn(range, 'requestFrame');
+
+    done.push(() => asked.mockRestore());
+    // The attribute observer runs later, so only the explicit request can count here
+    range.setAttribute('disabled', '');
+    expect(asked.mock.calls.length).toBeGreaterThan(0);
+    await until(() => !filtered());
+    expect(range.renderingTier).toBe('tint');
+
+    range.removeAttribute('disabled');
+    await until(() => filtered());
+    await wait(100);
+    expect(of(heard, range)).toEqual([['tint', 'attribute'], ['blur', 'attribute']]);
+  });
+
 });

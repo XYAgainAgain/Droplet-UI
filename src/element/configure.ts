@@ -83,7 +83,8 @@ export function replayProperties (el: Element, names: readonly string[]): void {
 
     delete own[name];
 
-    if (!el.hasAttribute(name)) {
+    // hasAttribute() lowercases, which finds readonly for readOnly but not tint-strength for tintStrength
+    if (!el.hasAttribute(name) && !el.hasAttribute(name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`))) {
       own[name] = captured;
     }
   }

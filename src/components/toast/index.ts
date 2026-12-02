@@ -57,6 +57,8 @@ export class DropletToaster extends DropletPlainElement {
 
   #removals: MutationObserver | null = null;
 
+  #rail: HTMLElement | null = null;
+
   static get observedAttributes (): string[] {
     return ['quality'];
   }
@@ -73,6 +75,7 @@ export class DropletToaster extends DropletPlainElement {
     canonicalizeQualityAttribute(this);
 
     if (this.built) {
+      this.syncGlass();
       return;
     }
 
@@ -85,20 +88,40 @@ export class DropletToaster extends DropletPlainElement {
 
     // A toast the page removes must not leave a live timeout holding it
     this.#removals = new MutationObserver((records) => {
+      let removed = false;
+
       for (const record of records) {
         for (const node of record.removedNodes) {
           this.#cancelTimer(node as Element);
+          removed = true;
         }
       }
+
+      if (removed) this.showGlass();
     });
 
-    this.#removals.observe(this.shadowRoot!.querySelector('.rail')!, { childList: true });
+    this.#rail = this.shadowRoot!.querySelector('.rail');
+    this.#removals.observe(this.#rail!, { childList: true });
+    this.syncGlass();
   }
 
   attributeChangedCallback (name: string): void {
     if (name === 'quality') {
       canonicalizeQualityAttribute(this);
     }
+  }
+
+  disconnectedCallback (): void {
+    this.syncGlass();
+  }
+
+  // One panel per toast; the rail holds only toasts
+  protected override glassPanels (): readonly HTMLElement[] {
+    return this.#rail ? [...this.#rail.children] as HTMLElement[] : [];
+  }
+
+  protected override glassFloats (): boolean {
+    return true;
   }
 
   get quality (): Quality {
@@ -161,9 +184,13 @@ export class DropletToaster extends DropletPlainElement {
 
     el.append(dot, spoken, text, close);
 
-    this.shadowRoot!.querySelector('.rail')!.appendChild(el);
+    this.#rail!.appendChild(el);
 
     toastIn(el);
+
+    // With no toast nothing is attached, so the first resolves the material once for the rest
+    if (this.#rail!.children.length === 1) this.syncGlass();
+    else this.showGlass();
 
     const remove = (): void => {
       this.#cancelTimer(el);

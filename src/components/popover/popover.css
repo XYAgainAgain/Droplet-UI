@@ -7,6 +7,10 @@
   --droplet-popover-padding-inline: 14px; --jelly-popover-padding-inline: var(--droplet-popover-padding-inline);
   --droplet-popover-radius: 16px; --jelly-popover-radius: var(--droplet-popover-radius);
   --droplet-popover-font-size: 14.5px; --jelly-popover-font-size: var(--droplet-popover-font-size);
+
+  /* Glass on an outer panel must not reach this one through inheritance */
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
 }
 
 :host([size="small"]) {
@@ -33,10 +37,10 @@
   min-width: var(--jelly-popover-min-width, var(--droplet-popover-min-width));
   max-width: min(360px, calc(100vw - 24px));
 
-  background:    var(--jelly-color-background-surface, var(--droplet-color-background-surface));
+  background:    var(--droplet-glass-fill, var(--jelly-color-background-surface, var(--droplet-color-background-surface)));
   border:        1px solid var(--jelly-color-border-default, var(--droplet-color-border-default));
   border-radius: var(--jelly-popover-radius, var(--droplet-popover-radius));
-  box-shadow:    var(--jelly-shadow-raised, var(--droplet-shadow-raised));
+  box-shadow:    var(--droplet-glass-rim, 0 0 #0000), var(--jelly-shadow-raised, var(--droplet-shadow-raised));
 
   padding-block:  var(--jelly-popover-padding-block, var(--droplet-popover-padding-block));
   padding-inline: var(--jelly-popover-padding-inline, var(--droplet-popover-padding-inline));

@@ -1,7 +1,45 @@
 /* Shared docs chrome; light-dark() fallbacks cover first paint before the theme tokens load */
 
+/* Ships 400 and 700 only; the ranges send every weight to the nearer face, never a synthesized one */
+@font-face {
+  font-family: "Providence Sans Pro";
+  src: url("fonts/Providence-Sans-Pro-Regular.woff2") format("woff2");
+  font-weight: 1 550;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Providence Sans Pro";
+  src: url("fonts/Providence-Sans-Pro-Bold.woff2") format("woff2");
+  font-weight: 551 1000;
+  font-display: swap;
+}
+/* Segoe UI or Arial matched to Providence's metrics (measured in Firefox), so the swap holds the layout */
+@font-face {
+  font-family: "Providence Fallback";
+  src: local("Segoe UI"), local("Arial");
+  font-weight: 1 550;
+  size-adjust: 109.9%;
+  ascent-override: 60.3%;
+  descent-override: 30.7%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Providence Fallback";
+  src: local("Segoe UI Bold"), local("Arial Bold");
+  font-weight: 551 1000;
+  size-adjust: 105.8%;
+  ascent-override: 62.7%;
+  descent-override: 31.9%;
+  line-gap-override: 0%;
+}
+
 :root {
   color-scheme: light dark;
+
+  /* Unlayered, so these beat the library's @layer droplet defaults */
+  --droplet-font-display: "Providence Sans Pro", "Providence Fallback", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --droplet-font-text:    var(--droplet-font-display);
+  font-synthesis: none;
 
   --bg:      var(--droplet-color-background-default, light-dark(#FFFFFF, #181B1D));
   --surface: var(--droplet-color-background-surface,    light-dark(#FFFFFF, #1E222A));
@@ -11,10 +49,10 @@
   --accent:  var(--droplet-color-background-accent,     light-dark(#0077CC, #4DA6FF));
   --field:   var(--droplet-color-background-muted,      light-dark(#F4F5F7, #262B34));
 
-  /* Fallbacks mirror src/theme/tokens.ts */
-  --display: var(--droplet-font-display, ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif);
-  --body:    var(--droplet-font-text,    system-ui, -apple-system, "Segoe UI", sans-serif);
-  --mono:    var(--droplet-font-mono,     ui-monospace, "SF Mono", Menlo, monospace);
+  --display: var(--droplet-font-display);
+  --body:    var(--droplet-font-text);
+  /* Mirrors src/theme/tokens.ts */
+  --mono:    var(--droplet-font-mono, ui-monospace, "SF Mono", Menlo, monospace);
 
   /* A 42px small droplet-button plus 8px above and below */
   --header-h: 58px;

@@ -10,6 +10,10 @@
   /* Inverted colors stay AA in both themes */
   --droplet-tooltip-background: var(--jelly-color-foreground-default, var(--droplet-color-foreground-default)); --jelly-tooltip-background: var(--droplet-tooltip-background);
   --droplet-tooltip-color: var(--jelly-color-background-default, var(--droplet-color-background-default)); --jelly-tooltip-color: var(--droplet-tooltip-color);
+
+  /* Glass on an outer panel must not reach this one through inheritance */
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
 }
 
 :host([size="small"]) {
@@ -35,7 +39,8 @@
   z-index:        10000;
   pointer-events: none;
 
-  background:     var(--jelly-tooltip-background, var(--droplet-tooltip-background));
+  background:     var(--droplet-glass-fill, var(--jelly-tooltip-background, var(--droplet-tooltip-background)));
+  box-shadow:     var(--droplet-glass-rim, none);
   color:          var(--jelly-tooltip-color, var(--droplet-tooltip-color));
   font:           600 var(--jelly-tooltip-font-size, var(--droplet-tooltip-font-size))/1.35 var(--jelly-font-display, var(--droplet-font-display));
 

@@ -1,6 +1,6 @@
 // Lazy Lottie for the docs, outside the zero-dependency library; a failed load is skipped
 
-import { prefersReducedMotion } from '../../package.js';
+import { prefersReducedMotion } from 'droplet-ui';
 
 // server.mjs and build-site.mjs both serve the player here
 const PLAYER_URL = new URL('./lottie_light.min.js', import.meta.url).href;

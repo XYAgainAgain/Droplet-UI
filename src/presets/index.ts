@@ -2,6 +2,7 @@
 
 import { INTEGER_KEYS, SAFETY_BOUNDS, isConfigKey } from '../resolve/bounds.js';
 import { KNOBS, isKnob } from '../resolve/knobs.js';
+import { GLASS_BOUNDS, GLASS_FIELDS, GLASS_INKS, isGlassField } from '../material/glass/record.js';
 
 export type PresetAxis = 'feel' | 'material' | 'palette' | 'substance';
 
@@ -23,7 +24,7 @@ const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 const BUILT_INS: Readonly<Record<PresetAxis, ReadonlySet<string>>> = Object.freeze({
   feel: new Set<string>(['gel', 'solid', 'liquid', 'goo', 'plasma', 'gas']),
-  material: new Set<string>(['matte', 'gloss']),
+  material: new Set<string>(['matte', 'gloss', 'smoked', 'lagoon']),
   palette: new Set<string>(),
   substance: new Set<string>(),
 });
@@ -75,6 +76,11 @@ function assertJsonSafe (value: unknown, path: string, seen: Set<object>): void 
     }
   }
 
+  // JSON.stringify calls an inherited toJSON, so the stored copy could differ from the validated record
+  if (typeof (object as { toJSON?: unknown }).toJSON === 'function') {
+    throw new PresetError(`preset value at ${path} must not carry a toJSON method`);
+  }
+
   if (Object.getOwnPropertySymbols(object).length > 0) {
     throw new PresetError(`preset value at ${path} must not carry symbol-keyed properties`);
   }
@@ -109,13 +115,34 @@ function assertJsonSafe (value: unknown, path: string, seen: Set<object>): void 
 // diffuse, specular, sharpness, and rim are 0–1; defaultLight uses the default rig on an unlit page
 const MATERIAL_KEYS = new Set(['diffuse', 'specular', 'sharpness', 'rim', 'glint', 'transmission', 'meniscus']);
 
+function validateGlass (glass: unknown): void {
+  if (glass === null || typeof glass !== 'object' || Array.isArray(glass)) {
+    throw new PresetError('material preset key "glass" must be a plain object');
+  }
+  for (const [key, value] of Object.entries(glass)) {
+    if (key === 'ink') {
+      if (!GLASS_INKS.includes(value as never)) throw new PresetError(`glass key "ink" must be one of ${GLASS_INKS.join(', ')}`);
+      continue;
+    }
+    if (!isGlassField(key)) throw new PresetError(`glass key "${key}" is not one of ${GLASS_FIELDS.join(', ')}, ink`);
+    const [min, max] = GLASS_BOUNDS[key];
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+      throw new PresetError(`glass key "${key}" must be a number within ${min}–${max}`);
+    }
+  }
+}
+
 function validateMaterial (record: object): void {
   for (const [key, value] of Object.entries(record)) {
     if (key === 'defaultLight') {
       if (typeof value !== 'boolean') throw new PresetError('material preset key "defaultLight" must be a boolean');
       continue;
     }
-    if (!MATERIAL_KEYS.has(key)) throw new PresetError(`material preset key "${key}" is not one of diffuse, specular, sharpness, rim, glint, transmission, meniscus, defaultLight`);
+    if (key === 'glass') {
+      validateGlass(value);
+      continue;
+    }
+    if (!MATERIAL_KEYS.has(key)) throw new PresetError(`material preset key "${key}" is not one of diffuse, specular, sharpness, rim, glint, transmission, meniscus, defaultLight, glass`);
     if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
       throw new PresetError(`material preset key "${key}" must be a number within 0–1`);
     }
@@ -176,6 +203,9 @@ export function registerPreset (axis: PresetAxis, name: string, record: object, 
   // Palette and substance have no schema: any JSON-safe record passes
   if (axis === 'feel') validateFeel(record);
   if (axis === 'material') validateMaterial(record);
+
+  // An alias for smoked or lagoon by theme, in materialRecord(), so no record may take it
+  if (axis === 'material' && name === 'glass') throw new PresetError('material name "glass" is reserved for the theme-following glass alias');
 
   const target = scopeFor(options.document, true)!;
   const byName = axisMap(target, axis);

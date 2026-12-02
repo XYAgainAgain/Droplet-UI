@@ -9,6 +9,10 @@
   --droplet-menu-item-padding-inline: 12px; --jelly-menu-item-padding-inline: var(--droplet-menu-item-padding-inline);
   --droplet-menu-item-gap: 9px; --jelly-menu-item-gap: var(--droplet-menu-item-gap);
   --droplet-menu-item-radius: 10px; --jelly-menu-item-radius: var(--droplet-menu-item-radius);
+
+  /* Glass on an outer panel must not reach this one through inheritance */
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
 }
 
 :host([size="small"]) {
@@ -44,11 +48,11 @@
   z-index:   9998;
   min-width: var(--jelly-menu-min-width, var(--droplet-menu-min-width));
 
-  background:    var(--jelly-color-background-surface, var(--droplet-color-background-surface));
+  background:    var(--droplet-glass-fill, var(--jelly-color-background-surface, var(--droplet-color-background-surface)));
   border:        1px solid var(--jelly-color-border-default, var(--droplet-color-border-default));
   border-radius: var(--jelly-menu-radius, var(--droplet-menu-radius));
   padding:       var(--jelly-menu-padding, var(--droplet-menu-padding));
-  box-shadow:    var(--jelly-shadow-raised, var(--droplet-shadow-raised));
+  box-shadow:    var(--droplet-glass-rim, 0 0 #0000), var(--jelly-shadow-raised, var(--droplet-shadow-raised));
 
   opacity:    0;
   visibility: hidden;
@@ -94,6 +98,31 @@
 .item[data-danger]:focus,
 .item[data-danger].active {
   background: color-mix(in srgb, var(--jelly-color-background-rose, var(--droplet-color-background-rose)) 15%, transparent);
+}
+
+/* The solver holds only the ink at 4.5:1, so on glass all text takes it and a highlight moves away from it */
+:host([data-droplet-glass="light"]) {
+  --droplet-glass-highlight: rgb(0 0 0 / 0.2);
+}
+
+:host([data-droplet-glass="dark"]) {
+  --droplet-glass-highlight: rgb(255 255 255 / 0.32);
+}
+
+:host([data-droplet-glass]) .item {
+  color: inherit;
+}
+
+:host([data-droplet-glass]) .item:is(:hover, :focus-visible, :focus, .active) {
+  background: var(--droplet-glass-highlight);
+}
+
+:host([data-droplet-glass]) .item[data-danger] {
+  box-shadow: inset 3px 0 0 var(--jelly-color-background-rose, var(--droplet-color-background-rose));
+}
+
+:host([data-droplet-glass]) .item[data-danger]:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--jelly-color-background-rose, var(--droplet-color-background-rose));
 }
 
 @media (forced-colors: active) {

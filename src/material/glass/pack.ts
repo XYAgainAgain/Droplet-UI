@@ -1,0 +1,390 @@
+import type { Quality } from '../../resolve/index.js';
+import type { Outline } from './outline.js';
+import { backdropBehind } from './registry.js';
+import type { BackdropClip, BackdropFrame } from './registry.js';
+import { FILL_SLOT, JOIN, LENS_VEC4S, MATE_CAP, MATE_SLOT, RIM_SLOT } from './shader/glsl.js';
+
+/** Floats per packed lens: the `uLens` block, then the draw box in CSS uv. */
+export const LENS_STRIDE = LENS_VEC4S * 4 + 4;
+
+/** Golden-angle blur taps per quality; `low` drops blur and dispersion. */
+export const LENS_TAPS: Readonly<Record<Quality, number>> = Object.freeze({ low: 0, medium: 8, high: 12 });
+
+// From paint.ts: the rim band as a share of the bezel, and its clamp, body px
+const RIM_SHARE = 0.06;
+const RIM_MIN = 1;
+const RIM_MAX = 4;
+// CSS px the draw box reaches past the outline's bounds, for the antialiased edge
+const PAD = 2;
+// CSS px a clip side must sit inside the bounds to count as a cut
+const CUT = 0.5;
+
+// A mate counts while the gap between the two bounding boxes is under the join radius, where its pull on the field
+// is still 0; a neck forms only under half of it
+const REACH = JOIN;
+// CSS px the folded field can sink below the nearest member's, by mate count: the most each owner's draw box grows
+const NECK = [0];
+
+for (let m = 1; m <= MATE_CAP; m++) NECK.push(NECK[m - 1]! + (JOIN - NECK[m - 1]!) ** 2 / (4 * JOIN));
+
+const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
+
+const darkest: [number, number, number] = [0, 0, 0];
+const brightest: [number, number, number] = [1, 1, 1];
+
+/** One frame's lenses as uniform blocks, plus the displacement rows they read; grown by doubling and never shrunk. A lens in a group carries up to `MATE_CAP` mates: the nearest packed members of its group at its depth whose bounding boxes lie within `JOIN` CSS px of its own. */
+export class LensPack {
+
+  data = new Float32Array(LENS_STRIDE * 4);
+  outlines: Array<Outline | null> = [null, null, null, null];
+  depths = new Int32Array(4);
+  count = 0;
+  // Per packed lens: its group, its bounds in canvas uv, and its clip in canvas uv (NaN without one)
+  private groups = new Float64Array(4);
+  private bounds = new Float64Array(16);
+  private clips = new Float64Array(16);
+  private near = new Int32Array(MATE_CAP);
+  private gaps = new Float64Array(MATE_CAP);
+
+  /* False when the canvas rect is unknown. Skips a lens with no look, a disconnected owner, an unmeasured or degenerate outline, a table wider than `limit`, or nothing left inside its clip; keeps at most `limit` lenses */
+  pack (frame: BackdropFrame, limit = Infinity): boolean {
+    this.count = 0;
+
+    const view = frame.rect;
+    const valid = !!view && view.width > 0 && view.height > 0;
+
+    for (const lens of valid ? frame.lenses : []) {
+      const outline = lens.outline;
+
+      if (this.count >= limit) break;
+      if (!outline.look || !outline.owner.isConnected || !outline.rect || outline.frameW <= 0 || outline.frameH <= 0 || outline.count > limit) continue;
+
+      this.grow(this.count + 1);
+
+      if (this.write(this.count, outline, lens.flatten, lens.quality, lens.clip ?? null, view!)) {
+        this.outlines[this.count] = outline;
+        this.depths[this.count] = outline.depth;
+        this.groups[this.count] = lens.group ?? 0;
+        this.count += 1;
+      }
+    }
+
+    for (let i = this.count; i < this.outlines.length && this.outlines[i]; i++) this.outlines[i] = null;
+    for (let i = 0; i < this.count; i++) this.mate(i, view!);
+
+    return valid;
+  }
+
+  /* Widest displacement table among the packed lenses, in samples */
+  tableWidth (): number {
+    let width = 0;
+
+    for (let i = 0; i < this.count; i++) width = Math.max(width, this.outlines[i]!.count);
+
+    return width;
+  }
+
+  private grow (n: number): void {
+    if (n <= this.depths.length) {
+      return;
+    }
+
+    let size = this.depths.length;
+
+    while (size < n) size *= 2;
+
+    const data = new Float32Array(LENS_STRIDE * size);
+    const depths = new Int32Array(size);
+    const groups = new Float64Array(size);
+    const bounds = new Float64Array(4 * size);
+    const clips = new Float64Array(4 * size);
+
+    data.set(this.data);
+    depths.set(this.depths);
+    groups.set(this.groups);
+    bounds.set(this.bounds);
+    clips.set(this.clips);
+    this.data = data;
+    this.depths = depths;
+    this.groups = groups;
+    this.bounds = bounds;
+    this.clips = clips;
+
+    while (this.outlines.length < size) this.outlines.push(null);
+  }
+
+  private write (index: number, o: Outline, flatten: number, quality: Quality, clip: BackdropClip | null, view: DOMRectReadOnly): boolean {
+    const box = o.rect!;
+    const look = o.look!;
+    const glass = look.glass;
+    const kx = box.width / o.frameW;
+    const ky = box.height / o.frameH;
+    const cos = Math.cos(o.rotation);
+    const sin = Math.sin(o.rotation);
+    // Body px → CSS uv of the canvas
+    const a00 = (kx / view.width) * cos * o.scaleX;
+    const a01 = -(kx / view.width) * sin * o.scaleY;
+    const a10 = (ky / view.height) * sin * o.scaleX;
+    const a11 = (ky / view.height) * cos * o.scaleY;
+    const det = a00 * a11 - a01 * a10;
+
+    if (!(Math.abs(det) > 1e-12) || o.halfW <= 0 || o.halfH <= 0) {
+      return false;
+    }
+
+    const tx = (box.left + o.cx * kx - view.left) / view.width;
+    const ty = (box.top + o.cy * ky - view.top) / view.height;
+    // Half sizes in viewport CSS px, and the body's mean scale into them
+    const hw = o.halfW * Math.abs(o.scaleX) * Math.hypot(kx * cos, ky * sin);
+    const hh = o.halfH * Math.abs(o.scaleY) * Math.hypot(kx * sin, ky * cos);
+    const scale = Math.sqrt((hw * hh) / (o.halfW * o.halfH));
+    // Body px clamped to half the short side as paint.ts does, then CSS px clamped to the scaled half sizes
+    const bezel = clamp(glass.bezel, 0, Math.min(o.halfW, o.halfH)) || 0;
+    const bezelCss = Math.min(bezel * scale, hw, hh);
+    const taps = LENS_TAPS[quality] ?? LENS_TAPS.medium;
+    // Clamped as restPoint() clamps it, with the perimeter its samples are spread over
+    const radius = clamp(o.radius, 0, Math.min(o.halfW, o.halfH)) || 0;
+    const perimeter = 4 * (o.halfW + o.halfH - 2 * radius) + 2 * Math.PI * radius;
+
+    // The key light's direction mapped from body to screen, with the xy length of the body vector kept
+    const raking = Math.hypot(look.dirX, look.dirY);
+    let dirX = 0;
+    let dirY = 0;
+    let reach = 0;
+
+    if (raking > 1e-6) {
+      const ux = look.dirX / raking;
+      const uy = look.dirY / raking;
+      const sx = kx * (cos * o.scaleX * ux - sin * o.scaleY * uy);
+      const sy = ky * (sin * o.scaleX * ux + cos * o.scaleY * uy);
+      const length = Math.hypot(sx, sy);
+
+      if (length > 1e-9) {
+        dirX = (sx / length) * raking;
+        dirY = (sy / length) * raking;
+        reach = Math.max(1, hw * Math.abs(ux) + hh * Math.abs(uy));
+      }
+    }
+
+    // Corners of the bounds in uv, for the draw box
+    let minU = Infinity;
+    let minV = Infinity;
+    let maxU = -Infinity;
+    let maxV = -Infinity;
+
+    for (let c = 0; c < 4; c++) {
+      const px = c & 1 ? o.maxX : o.minX;
+      const py = c & 2 ? o.maxY : o.minY;
+      const u = tx + a00 * px + a01 * py;
+      const v = ty + a10 * px + a11 * py;
+
+      minU = Math.min(minU, u);
+      minV = Math.min(minV, v);
+      maxU = Math.max(maxU, u);
+      maxV = Math.max(maxV, v);
+    }
+
+    const b = 4 * index;
+
+    this.bounds[b] = minU;
+    this.bounds[b + 1] = minV;
+    this.bounds[b + 2] = maxU;
+    this.bounds[b + 3] = maxV;
+    this.clips[b] = NaN;
+
+    if (clip) {
+      const left = clip.x / view.width;
+      const top = clip.y / view.height;
+      const right = (clip.x + clip.width) / view.width;
+      const bottom = (clip.y + clip.height) / view.height;
+
+      if (!(right > left && bottom > top)) {
+        return false;
+      }
+
+      this.clips[b] = left;
+      this.clips[b + 1] = top;
+      this.clips[b + 2] = right;
+      this.clips[b + 3] = bottom;
+    }
+
+    if (!this.place(index, PAD, view)) {
+      return false;
+    }
+
+    const protect = look.protect && backdropBehind(o, darkest, brightest);
+    const d = this.data;
+    const at = index * LENS_STRIDE;
+
+    d[at] = a11 / det;
+    d[at + 1] = -a01 / det;
+    d[at + 2] = -a10 / det;
+    d[at + 3] = a00 / det;
+    d[at + 4] = tx;
+    d[at + 5] = ty;
+    d[at + 6] = view.width;
+    d[at + 7] = view.height;
+    d[at + 8] = o.halfW;
+    d[at + 9] = o.halfH;
+    d[at + 10] = radius;
+    d[at + 11] = bezelCss;
+    d[at + 12] = glass.strength;
+    d[at + 13] = Math.max(1, glass.ior) || 1;
+    d[at + 14] = taps > 0 ? glass.dispersion : 0;
+    d[at + 15] = taps > 0 ? glass.blur : 0;
+    d[at + 16] = look.tint[0];
+    d[at + 17] = look.tint[1];
+    d[at + 18] = look.tint[2];
+    d[at + 19] = glass.tint;
+    d[at + 20] = glass.body;
+    d[at + 21] = glass.through;
+    d[at + 22] = glass.glow;
+    d[at + 23] = glass.rim;
+    d[at + 24] = look.power;
+    d[at + 25] = clamp(flatten, 0, 1) || 0;
+    d[at + 26] = o.count;
+    d[at + 27] = index;
+    d[at + 28] = dirX;
+    d[at + 29] = dirY;
+    d[at + 30] = look.dirZ;
+    d[at + 31] = perimeter;
+    d[at + 32] = look.color[0];
+    d[at + 33] = look.color[1];
+    d[at + 34] = look.color[2];
+    d[at + 35] = Math.min(clamp(bezel * RIM_SHARE, RIM_MIN, RIM_MAX) * scale, bezelCss);
+    d[at + 36] = look.specPeak;
+    d[at + 37] = look.rimPeak;
+    d[at + 38] = reach;
+    d[at + 39] = look.ambient;
+    d[at + 40] = taps;
+    d[at + 41] = index;
+    // The flat top, or the middle half where the bezel covers it
+    d[at + 42] = Math.max(o.halfW - bezel, o.halfW * 0.5);
+    d[at + 43] = Math.max(o.halfH - bezel, o.halfH * 0.5);
+    d[at + 44] = a00;
+    d[at + 45] = a01;
+    d[at + 46] = a10;
+    d[at + 47] = a11;
+    d[at + 48] = darkest[0];
+    d[at + 49] = darkest[1];
+    d[at + 50] = darkest[2];
+    d[at + 51] = protect ? 1 : 0;
+    d[at + 52] = brightest[0];
+    d[at + 53] = brightest[1];
+    d[at + 54] = brightest[2];
+    d[at + 55] = clamp(look.gain, 0, 1) || 0;
+    d.fill(0, at + 4 * MATE_SLOT, at + 4 * LENS_VEC4S);
+
+    // Only while the host leaves them to the lens, so a lone lens's block is unchanged
+    if (o.fill[3] > 0 || o.rim > 0) {
+      for (let c = 0; c < 4; c++) d[at + 4 * FILL_SLOT + c] = clamp(o.fill[c]!, 0, 1) || 0;
+
+      d[at + 4 * RIM_SLOT] = clamp(o.rim, 0, 1) || 0;
+    }
+
+    return true;
+  }
+
+  /* Writes the draw box, `pad` CSS px past the bounds and inside the clip; false when nothing is left */
+  private place (index: number, pad: number, view: DOMRectReadOnly): boolean {
+    const b = 4 * index;
+    const minU = this.bounds[b]!;
+    const minV = this.bounds[b + 1]!;
+    const maxU = this.bounds[b + 2]!;
+    const maxV = this.bounds[b + 3]!;
+    const padU = pad / view.width;
+    const padV = pad / view.height;
+    let u0 = Math.max(0, minU - padU);
+    let v0 = Math.max(0, minV - padV);
+    let u1 = Math.min(1, maxU + padU);
+    let v1 = Math.min(1, maxV + padV);
+
+    if (!Number.isNaN(this.clips[b]!)) {
+      const nearU = CUT / view.width;
+      const nearV = CUT / view.height;
+
+      // A clip side on the bounds is no cut, so that side keeps its pad
+      if (this.clips[b]! > minU + nearU) u0 = Math.max(u0, this.clips[b]!);
+      if (this.clips[b + 1]! > minV + nearV) v0 = Math.max(v0, this.clips[b + 1]!);
+      if (this.clips[b + 2]! < maxU - nearU) u1 = Math.min(u1, this.clips[b + 2]!);
+      if (this.clips[b + 3]! < maxV - nearV) v1 = Math.min(v1, this.clips[b + 3]!);
+    }
+
+    if (!(u1 > u0 && v1 > v0)) {
+      return false;
+    }
+
+    const at = index * LENS_STRIDE + 4 * LENS_VEC4S;
+
+    this.data[at] = u0;
+    this.data[at + 1] = v0;
+    this.data[at + 2] = u1;
+    this.data[at + 3] = v1;
+
+    return true;
+  }
+
+  /* Copies the nearest members of the lens's group at its depth into its mate slots, nearest first and the lower index on a tie */
+  private mate (index: number, view: DOMRectReadOnly): void {
+    const group = this.groups[index]!;
+    let found = 0;
+
+    this.outlines[index]!.mates = 0;
+
+    if (group !== 0) {
+      const b = 4 * index;
+
+      for (let j = 0; j < this.count; j++) {
+        if (j === index || this.groups[j] !== group || this.depths[j] !== this.depths[index]) continue;
+
+        const c = 4 * j;
+        const gx = Math.max(0, this.bounds[c]! - this.bounds[b + 2]!, this.bounds[b]! - this.bounds[c + 2]!) * view.width;
+        const gy = Math.max(0, this.bounds[c + 1]! - this.bounds[b + 3]!, this.bounds[b + 1]! - this.bounds[c + 3]!) * view.height;
+        const gap = Math.hypot(gx, gy);
+
+        if (!(gap < REACH)) continue;
+
+        let k = Math.min(found, MATE_CAP - 1);
+
+        if (found === MATE_CAP && !(gap < this.gaps[k]!)) continue;
+
+        for (; k > 0 && gap < this.gaps[k - 1]!; k--) {
+          this.near[k] = this.near[k - 1]!;
+          this.gaps[k] = this.gaps[k - 1]!;
+        }
+
+        this.near[k] = j;
+        this.gaps[k] = gap;
+        found = Math.min(found + 1, MATE_CAP);
+      }
+    }
+
+    if (found === 0) {
+      return;
+    }
+
+    const d = this.data;
+    const at = index * LENS_STRIDE + 4 * MATE_SLOT;
+
+    d[at] = found;
+    this.outlines[index]!.mates = found;
+
+    for (let m = 0; m < found; m++) {
+      const from = this.near[m]! * LENS_STRIDE;
+      const to = at + 4 + 16 * m;
+
+      d.copyWithin(to, from, from + 6);
+      d[to + 6] = d[from + 8]!;
+      d[to + 7] = d[from + 9]!;
+      d[to + 8] = d[from + 10]!;
+      d[to + 9] = d[from + 26]!;
+      d[to + 10] = d[from + 27]!;
+      d[to + 11] = d[from + 31]!;
+      d.copyWithin(to + 12, from + 4 * FILL_SLOT, from + 4 * FILL_SLOT + 4);
+      d[index * LENS_STRIDE + 4 * RIM_SLOT + 1 + m] = d[from + 4 * RIM_SLOT]!;
+    }
+
+    this.place(index, PAD + NECK[found]!, view);
+  }
+
+}

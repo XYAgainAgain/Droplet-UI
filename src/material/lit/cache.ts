@@ -44,6 +44,82 @@ export const RUN_STRETCH = 0.35;
 export const SHADE_SETTLE = 120;
 export const SHARP_STRETCH = 0.02;
 
+// Per glass body: rim and specular gradients in the body's local CSS px, reused under the same stretch and settle rule as a ShadeEntry
+export interface GlassShade {
+  bounds: Bounds;
+  lights: readonly object[] | null;
+  glass: object;
+  turn: number;
+  spot: number;
+  reach: number;
+  rim: CanvasGradient | string | null;
+  rimWidth: number;
+  spec: CanvasGradient | null;
+  specX: number;
+  specY: number;
+  specR: number;
+  // What the flash gate samples: the rim gradient runs along (dirX, dirY) over ±reachLen from (cx, cy)
+  rimPeak: number;
+  rimRgb: RGB;
+  dirX: number;
+  dirY: number;
+  reachLen: number;
+  cx: number;
+  cy: number;
+  specPeak: number;
+  specRgb: RGB;
+  shadedW: number;
+  shadedH: number;
+  seenW: number;
+  seenH: number;
+  changedAt: number;
+  // When the layout first left the shaded size; Infinity while it holds that size
+  pendingAt: number;
+  // The whole surface drawn once at device px, valid while every number in layerKey and the fill and span hold
+  layer: HTMLCanvasElement | null;
+  layerKey: Float64Array;
+  layerFill: string;
+  layerSpan: string;
+  layerX: number;
+  layerY: number;
+  // The last outline painted; an unmoved one draws from the layer
+  lastX: Float64Array;
+  lastY: Float64Array;
+  lastLength: number;
+}
+
+export const glassShades = new WeakMap<object, GlassShade>();
+
+export type Reuse = 'miss' | 'hit' | 'pending';
+
+// ms
+export const GLASS_PENDING_MAX = 500;
+
+/* 'pending' keeps the entry, but the caller stays awake until the size holds and it re-shades */
+export function reuseShade (entry: GlassShade | undefined, same: boolean, w: number, h: number, layoutW: number, layoutH: number, now: number): Reuse {
+  if (!entry) return 'miss';
+
+  if (layoutW !== entry.seenW || layoutH !== entry.seenH) {
+    entry.changedAt = now;
+    entry.seenW = layoutW;
+    entry.seenH = layoutH;
+  }
+
+  const stretch = Math.max(Math.abs(w / entry.bounds.w - 1), Math.abs(h / entry.bounds.h - 1));
+  const running = now - entry.changedAt < SHADE_SETTLE;
+  const pending = layoutW !== entry.shadedW || layoutH !== entry.shadedH;
+
+  // A flip back through the shaded size keeps the deadline; only settling there clears it
+  if (pending && entry.pendingAt === Infinity) entry.pendingAt = now;
+  else if (!pending && !running) entry.pendingAt = Infinity;
+
+  const overdue = pending && now - entry.pendingAt > GLASS_PENDING_MAX;
+
+  if (!same || overdue || !(stretch < (running ? RUN_STRETCH : SHADE_STRETCH)) || (!running && pending)) return 'miss';
+
+  return pending ? 'pending' : 'hit';
+}
+
 // Sized liveW × liveH device px and redrawn only when tail or the size changes; null when it can't be made
 export function liveLayer (doc: Document, entry: ShadeEntry, liveW: number, liveH: number, exact: boolean, settled: boolean, now: number, draw: (lc: CanvasRenderingContext2D) => void, tail: string, shiftX = 0, shiftY = 0): HTMLCanvasElement | null {
   const live = (entry.live ??= doc.createElement('canvas'));

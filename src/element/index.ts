@@ -99,6 +99,16 @@ import { overlaps }              from '../material/lit/index.js';
 import { paintLit as paintLitOn } from '../material/lit/index.js';
 import { SHEEN_SHIFT }           from '../material/lit/index.js';
 import type { LitPlace }         from '../material/lit/index.js';
+import { applyGlassKnobs }       from '../material/glass/knobs.js';
+import { glossSharpness }        from '../material/glass/knobs.js';
+import { GLASS_KNOBS }           from '../material/glass/knobs.js';
+import { readGlassKnobs }        from '../material/glass/knobs.js';
+import type { GlassKnob }        from '../material/glass/knobs.js';
+
+import { INK_CSS }               from '../material/glass/ink.js';
+import { noticeTier }            from '../material/glass/tier.js';
+import { GlassHost }             from './glass.js';
+import type { RenderingTier }    from './glass.js';
 
 export type { RGBA, Shape, Ring, Border, PaintOptions, WirePressOptions } from './types.js';
 export type { PainterFrame } from './painter.js';
@@ -157,9 +167,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   static legacyPart = true;
 
   // Replayed through setters on upgrade; subclasses spread it so a new axis reaches every component
-  static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', 'idle', ...KNOBS, 'config'];
+  static REPLAYED: readonly string[] = ['feel', 'quality', 'palette', 'material', 'idle', ...KNOBS, 'gloss', 'clarity', 'refraction', 'frost', 'tintStrength', 'bezel', 'config'];
 
-  static AXIS_ATTRIBUTES: readonly string[] = ['feel', 'quality', 'material', 'gloss', 'color', 'idle', ...KNOBS];
+  static AXIS_ATTRIBUTES: readonly string[] = ['feel', 'quality', 'material', 'gloss', 'color', 'idle', ...KNOBS, ...GLASS_KNOBS, 'contrast'];
 
   // Text sits on the fill, so light must keep it readable
   static textOnFill = true;
@@ -208,8 +218,18 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       record = MATTE;
     }
 
-    const knob   = lit ? parseFloat(this.getAttribute('gloss') ?? '') : NaN;
-    const gloss  = Number.isFinite(knob) ? Math.min(1, Math.max(0, knob)) : record.sharpness;
+    if (record.glass) {
+      record = { ...record, glass: applyGlassKnobs(record.glass, readGlassKnobs((name) => this.getAttribute(name))) };
+    }
+
+    if (record.glass && this.isConnected) {
+      (this.glassHost ??= new GlassHost(this, record.glass)).update(record.glass);
+    } else if (this.glassHost) {
+      this.glassHost.detach();
+      this.glassHost = null;
+    }
+
+    const gloss  = lit ? glossSharpness(record.sharpness, readKnob(this.getAttribute('gloss'))) : record.sharpness;
     const before = lightSignature(this.litLights());
 
     const changed = gloss !== this.glossKnob || JSON.stringify(record) !== JSON.stringify(this.materialRecordCache);
@@ -229,6 +249,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   materialRecordCache: Readonly<MaterialRecord> = MATTE;
   glossKnob = MATTE.sharpness;
+  glassHost: GlassHost | null = null;
+
+  // null on a surface that is not glass
+  get renderingTier (): RenderingTier | null {
+    return this.glassHost?.tier ?? null;
+  }
 
   // Viewport rects from the light service's read phase
   lightRects = new WeakMap<HTMLCanvasElement, DOMRect>();
@@ -324,6 +350,20 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   get intensity (): number | null { return this.knob('intensity'); }
   set intensity (value: number | string | null) { this.setKnob('intensity', value); }
 
+  // Material knobs, 0–1, where 0.5 keeps the material preset's value
+  get gloss (): number | null { return readKnob(this.getAttribute('gloss')); }
+  set gloss (value: number | string | null) { this.setKnob('gloss', value); }
+  get clarity (): number | null { return readKnob(this.getAttribute('clarity')); }
+  set clarity (value: number | string | null) { this.setKnob('clarity', value); }
+  get refraction (): number | null { return readKnob(this.getAttribute('refraction')); }
+  set refraction (value: number | string | null) { this.setKnob('refraction', value); }
+  get frost (): number | null { return readKnob(this.getAttribute('frost')); }
+  set frost (value: number | string | null) { this.setKnob('frost', value); }
+  get tintStrength (): number | null { return readKnob(this.getAttribute('tint-strength')); }
+  set tintStrength (value: number | string | null) { this.setKnob('tint-strength', value); }
+  get bezel (): number | null { return readKnob(this.getAttribute('bezel')); }
+  set bezel (value: number | string | null) { this.setKnob('bezel', value); }
+
   /* Intensity's share of the motion outside the physics record (lean, travel overshoot); 1 at 0.5 and above */
   get motionGain (): number {
     return motionGain(this.resolvedRecord?.knobs.intensity);
@@ -333,7 +373,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     return readKnob(this.getAttribute(name));
   }
 
-  setKnob (name: Knob, value: number | string | null | undefined): void {
+  setKnob (name: Knob | GlassKnob, value: number | string | null | undefined): void {
     if (value === null || value === undefined) {
       this.removeAttribute(name);
     } else {
@@ -419,7 +459,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // True when the change was an axis and is fully handled
   axisAttributeChanged (name: string): boolean {
-    if (name === 'material' || name === 'gloss') {
+    // holdLayer() reads disabled inside a paint, and a resting host paints only when asked
+    if (name === 'disabled' && this.glassHost) {
+      noticeTier(this, 'attribute');
+      this.requestFrame();
+    }
+
+    if (name === 'material' || name === 'gloss' || name === 'contrast' || (GLASS_KNOBS as readonly string[]).includes(name)) {
       this.refreshMaterial();
       return true;
     }
@@ -587,6 +633,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   // A theme or direction change can move the box without a resize the observer would catch
   onThemeChange = (): void => {
+    // material="glass" names a different preset in each mode
+    if (this.motionProfile.lit && this.material === 'glass') this.refreshMaterial();
     this.textColorCache = undefined;
     this.litGeneration  = -1;
     syncColorPick(this);
@@ -767,6 +815,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.lightUnsubscribe = null;
     forgetRelight(this);
 
+    this.glassHost?.detach();
+    this.glassHost = null;
+
     // A detached control holds no grown canvas, and its reconnect lands on the resting size
     this.shrinkOverhang();
 
@@ -792,7 +843,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // SVG overflow is ink overflow in every engine, so the overhang paints but never scrolls an ancestor
   build (): void {
     this.shadowRoot!.innerHTML =
-      `<style>${baseStyles}${hostRelink(this.ownerDocument)}${this.styles()}</style>` +
+      `<style>${baseStyles}${hostRelink(this.ownerDocument)}${this.styles()}${INK_CSS}</style>` +
       `<svg class="droplet-overhang" aria-hidden="true"><foreignObject>` +
       `<canvas class="droplet-canvas" part="${(this.constructor as typeof DropletElement).legacyPart ? 'droplet jelly' : 'droplet'}" aria-hidden="true"></canvas>` +
       `</foreignObject></svg>` +
@@ -1233,6 +1284,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       // Bodies painted in one frame pass distinct easeKeys so their colors don't share a track
       ease    = true,
       easeKey = 'body',
+      opaque  = false,
     } = options;
 
     // Ring and border stay exact
@@ -1285,9 +1337,10 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     ctx.fillStyle = surface;
 
     const lights = this.litLights();
+    const glass  = this.glassHost !== null && this.glassHost.paintBody(body, ctx, path, points, surface, opaque, lights, centerX, centerY, cssW, cssH, scaleX, scaleY);
 
-    // A lit surface is painted entirely by paintLit, so the painter and matte fill sit out here
-    const isolate = lights !== null;
+    // paintLit or the glass host paints a lit surface entirely, so the painter and matte fill sit out here
+    const isolate = lights !== null || glass;
 
     let painted = isolate;
 
@@ -1311,7 +1364,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       ctx.fill(path);
     }
 
-    if (lights) {
+    if (lights && !glass) {
       // The cached sheen slides with the press tilt, inside AREA_PAD so it covers the outline
       const lean  = SHEEN_SHIFT * body.config.axisDepth / DEFAULT_CONFIG.axisDepth;
       const sheen = { x: clamp(-body.state.tiltY * lean, 1 - AREA_PAD, AREA_PAD - 1), y: clamp(-body.state.tiltX * lean, 1 - AREA_PAD, AREA_PAD - 1) };
@@ -1498,13 +1551,21 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       return;
     }
 
-    const path = new Path2D();
+    const path  = new Path2D();
+    const place = { centerX: 0, centerY: 0, cssW: this.cssW, cssH: this.cssH, rotation: 0, scaleX: 1, scaleY: 1 };
 
     path.roundRect(x, y, width, height, height / 2);
 
-    const place = { centerX: 0, centerY: 0, cssW: this.cssW, cssH: this.cssH, rotation: 0, scaleX: 1, scaleY: 1 };
-
     this.paintLit(ctx, path, { x: Float64Array.of(x, x + width), y: Float64Array.of(y, y + height), length: 2 }, lights, surface, place, redraw, true, false, null, accents?.() ?? []);
+  }
+
+  /* True when glass painted the capsule and its filled span (canvas x, CSS px), so the track painter and shadeTrack() sit out */
+  glassTrack (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, surface: string, from: number, to: number, accent: string): boolean {
+    if (!this.glassHost) {
+      return false;
+    }
+
+    return this.glassHost.paintTrack(ctx, x, y, width, height, this.cssW, this.cssH, surface, this.litLights(), from, to, accent);
   }
 
   // Painting is synchronous: whatever a returned promise draws lands on a cleared canvas
@@ -1527,9 +1588,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     body.update(dt);
 
     this.clearCanvas();
-    this.paintBody(body, { ring: this.focusRing(), border: this.surfaceBorder() });
+    this.paintBody(body, { ring: this.focusRing(), border: this.surfaceBorder(), opaque: this.glassHost !== null && this.accentFill });
 
     return !body.isResting();
+  }
+
+  /* True when the body's fill is an accent color, which stays opaque on glass */
+  get accentFill (): boolean {
+    return false;
   }
 
   surfaceBorder (): Border | null {

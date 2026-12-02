@@ -1,0 +1,292 @@
+import { WGSL } from './shaders/wgsl.js';
+import { UNIFORM_VEC4S, MAP_SIZE_AT, GRID_AT, CURTAIN_AT, seabedShown, gridIndices } from './layout.js';
+import { VOLUME_SIZE } from './noise.js';
+import { RIPPLE_N } from './ripple.js';
+import { BLUE_NOISE, BLUE_SIZE } from './bluenoise.js';
+
+const ema = (prev, x) => (prev ? prev * 0.9 + x * 0.1 : x);
+const ADD = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
+const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+
+/* A WebGPU renderer on canvas; onLost(why) fires once it has been handed out; an aborted signal rejects with its reason */
+export async function createWebGPU (canvas, volume, onLost, signal = null) {
+  const gpu = canvas.ownerDocument.defaultView?.navigator.gpu;
+  if (!gpu) throw new Error('no navigator.gpu');
+  const adapter = await gpu.requestAdapter();
+  signal?.throwIfAborted();
+  if (!adapter) throw new Error('no adapter');
+  const canTime = adapter.features.has('timestamp-query');
+  const device = await adapter.requestDevice({ requiredFeatures: canTime ? ['timestamp-query'] : [] });
+  try {
+    return await setup(canvas, volume, onLost, signal, gpu, device, canTime);
+  } catch (err) {
+    // fail() and checkAbort() destroy the device themselves; this covers every other throw, and destroy() is safe to repeat
+    device.destroy();
+    throw err;
+  }
+}
+
+async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
+  let dead = false;
+  const fail = (message) => {
+    dead = true;
+    device.destroy();
+    throw new Error(message);
+  };
+  const checkAbort = () => {
+    if (!signal?.aborted) return;
+    dead = true;
+    device.destroy();
+    throw signal.reason;
+  };
+  checkAbort();
+  let ready = false;
+  let lostEarly = '';
+  const lose = (why) => {
+    if (dead) return;
+    if (ready) {
+      self.lost ||= why;
+      onLost(why);
+    } else lostEarly ||= why;
+  };
+  device.lost.then((info) => lose(info.message || info.reason));
+  device.addEventListener('uncapturederror', (e) => lose(e.error.message));
+
+  const context = canvas.getContext('webgpu');
+  if (!context) fail('no webgpu canvas context');
+  const format = gpu.getPreferredCanvasFormat();
+  // COPY_DST lets showScene() put the scene target on the canvas when nothing else draws there
+  context.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+
+  device.pushErrorScope('validation');
+  const module = device.createShaderModule({ code: WGSL });
+  const errors = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
+  if (errors.length) {
+    await device.popErrorScope();
+    fail(`WGSL: ${errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('; ')}`);
+  }
+  checkAbort();
+  const pipeline = (entryPoint, targetFormat, vertex = 'vs', blend = undefined) => device.createRenderPipelineAsync({
+    layout: 'auto',
+    vertex: { module, entryPoint: vertex },
+    fragment: { module, entryPoint, targets: [{ format: targetFormat, blend }] },
+    primitive: { topology: 'triangle-list' },
+  });
+  let mainPipe, curtainPipe, causticPipe, accPipe, downPipe;
+  try {
+    [mainPipe, curtainPipe, causticPipe, accPipe, downPipe] = await Promise.all([
+      pipeline('fs', format), pipeline('fsCurtain', 'rgba16float'), pipeline('fsCaustic', 'r16float', 'vsCaustic', ADD),
+      pipeline('fsCausticAcc', 'r16float'), pipeline('fsCausticDown', 'r16float'),
+    ]);
+  } catch (err) {
+    await device.popErrorScope();
+    fail(`pipeline: ${err.message}`);
+  }
+  checkAbort();
+
+  const n = VOLUME_SIZE;
+  const sampled = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
+  const volTex = device.createTexture({ size: [n, n, n], dimension: '3d', format: 'r8unorm', usage: sampled });
+  device.queue.writeTexture({ texture: volTex }, volume, { bytesPerRow: n, rowsPerImage: n }, [n, n, n]);
+  const sampler = device.createSampler({
+    addressModeU: 'repeat', addressModeV: 'repeat', addressModeW: 'repeat', magFilter: 'linear', minFilter: 'linear',
+  });
+  const ubo = device.createBuffer({ size: UNIFORM_VEC4S * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const ripTex = device.createTexture({ size: [RIPPLE_N, RIPPLE_N], format: 'rg16float', usage: sampled });
+  const clampSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear' });
+  const blueTex = device.createTexture({ size: [BLUE_SIZE, BLUE_SIZE], format: 'r8unorm', usage: sampled });
+  device.queue.writeTexture({ texture: blueTex }, BLUE_NOISE, { bytesPerRow: BLUE_SIZE }, [BLUE_SIZE, BLUE_SIZE]);
+  const shared = [
+    { binding: 0, resource: { buffer: ubo } },
+    { binding: 1, resource: volTex.createView({ dimension: '3d' }) },
+    { binding: 2, resource: sampler },
+    { binding: 3, resource: ripTex.createView() },
+    { binding: 4, resource: clampSampler },
+  ];
+  const blueView = blueTex.createView();
+  let ripVersion = -1;
+  let curtain = null;
+  let turn = 0;
+  function curtainFor (w, h) {
+    if (curtain?.w === w && curtain?.h === h) return curtain;
+    for (const t of curtain?.tex ?? []) t.destroy();
+    const tex = [0, 1].map(() => device.createTexture({
+      size: [w, h], format: 'rgba16float', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    }));
+    const views = tex.map((t) => t.createView());
+    const groups = [0, 1].map((k) => device.createBindGroup({
+      layout: curtainPipe.getBindGroupLayout(0),
+      entries: [...shared, { binding: 5, resource: blueView }, { binding: 7, resource: views[1 - k] }],
+    }));
+    curtain = { w, h, tex, views, groups };
+    return curtain;
+  }
+  const causticGroup = device.createBindGroup({ layout: causticPipe.getBindGroupLayout(0), entries: shared });
+  const fadeUbos = [0, 1].map(() => device.createBuffer({ size: UNIFORM_VEC4S * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+  const fadeGroups = fadeUbos.map((buffer) => device.createBindGroup({
+    layout: causticPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }, ...shared.slice(1)],
+  }));
+  let seabed = null;
+  function seabedFor (res) {
+    if (seabed?.res === res) return seabed;
+    for (const t of seabed?.tex ?? []) t.destroy();
+    const levels = Math.floor(Math.log2(res)) + 1;
+    const tex = [levels, levels, 1, 1].map((mipLevelCount) => device.createTexture({
+      size: [res, res], format: 'r16float', mipLevelCount, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+    }));
+    const views = tex.map((t) => t.createView());
+    const level = (t, baseMipLevel) => t.createView({ baseMipLevel, mipLevelCount: 1 });
+    // [turn][fading]: a fade blends the 'from' map in views[3] with the 'to' map in views[2]
+    const acc = [0, 1].map((k) => [2, 3].map((from) => device.createBindGroup({
+      layout: accPipe.getBindGroupLayout(0),
+      entries: [{ binding: 0, resource: { buffer: ubo } }, { binding: 4, resource: clampSampler }, { binding: 9, resource: views[2] }, { binding: 10, resource: views[1 - k] }, { binding: 11, resource: views[from] }],
+    })));
+    const mips = [0, 1].map((k) => Array.from({ length: levels - 1 }, (_, i) => ({
+      view: level(tex[k], i + 1),
+      group: device.createBindGroup({
+        layout: downPipe.getBindGroupLayout(0),
+        entries: [{ binding: 4, resource: clampSampler }, { binding: 9, resource: level(tex[k], i) }],
+      }),
+    })));
+    seabed = { res, tex, views, top: [0, 1].map((k) => level(tex[k], 0)), acc, mips };
+    return seabed;
+  }
+  let grid = null;
+  function gridFor (cells) {
+    if (grid?.cells === cells) return grid.buffer;
+    grid?.buffer.destroy();
+    const data = gridIndices(cells);
+    const buffer = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
+    device.queue.writeBuffer(buffer, 0, data);
+    grid = { cells, buffer };
+    return buffer;
+  }
+  let mains = null;
+  function mainFor (c, sb) {
+    if (mains?.c === c && mains?.sb === sb) return mains.groups;
+    const groups = [0, 1].map((k) => device.createBindGroup({
+      layout: mainPipe.getBindGroupLayout(0),
+      entries: [...shared, { binding: 6, resource: c.views[k] }, { binding: 8, resource: sb.views[k] }],
+    }));
+    mains = { c, sb, groups };
+    return groups;
+  }
+  mainFor(curtainFor(1, 1), seabedFor(1));
+  const scopeError = await device.popErrorScope();
+  if (scopeError) fail(scopeError.message);
+  checkAbort();
+
+  const timer = canTime ? {
+    querySet: device.createQuerySet({ type: 'timestamp', count: 2 }),
+    resolve: device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
+    free: [0, 1, 2].map(() => device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })),
+  } : null;
+  const mapLimit = 2 ** Math.floor(Math.log2(device.limits.maxTextureDimension2D));
+  let scene = null;
+
+  // Kept descriptors: beginRenderPass reads them at the call, so each pass sets the view and reuses the rest
+  const attachment = { view: null, clearValue: BLACK, loadOp: 'clear', storeOp: 'store' };
+  const plain = { colorAttachments: [attachment] };
+  const timedFirst = timer && { colorAttachments: [attachment], timestampWrites: { querySet: timer.querySet, beginningOfPassWriteIndex: 0 } };
+  const timedLast = timer && { colorAttachments: [attachment], timestampWrites: { querySet: timer.querySet, endOfPassWriteIndex: 1 } };
+  const clamped = new Float32Array(UNIFORM_VEC4S * 4);
+  const pass = (encoder, view, pipe, group, count, index = null, desc = plain) => {
+    attachment.view = view;
+    const p = encoder.beginRenderPass(desc);
+    p.setPipeline(pipe);
+    p.setBindGroup(0, group);
+    if (index) {
+      p.setIndexBuffer(index, 'uint32');
+      p.drawIndexed(count);
+    } else p.draw(count);
+    p.end();
+  };
+
+  const self = {
+    kind: 'webgpu',
+    canvas,
+    device,
+    format,
+    maxSize: device.limits.maxTextureDimension2D,
+    lost: '',
+    gpuMs: null,
+    gpuNote: canTime ? 'timestamp-query' : 'no timestamp-query on this adapter',
+    /* A texture at the canvas's size and format, for render()'s target; row 0 is the top */
+    sceneTarget () {
+      const { width, height } = canvas;
+      if (scene?.width === width && scene?.height === height) return scene;
+      scene?.texture.destroy();
+      const texture = device.createTexture({
+        size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
+      });
+      scene = { texture, view: texture.createView(), width, height };
+      return scene;
+    },
+    /* The canvas's texture for this frame; fetch it only in a frame that draws into it, since it presents cleared otherwise */
+    canvasTexture: () => context.getCurrentTexture(),
+    /* Copies the scene target onto the canvas; false when there is none at the canvas's size */
+    showScene () {
+      if (self.lost || !scene || scene.width !== canvas.width || scene.height !== canvas.height) return false;
+      const encoder = device.createCommandEncoder();
+      encoder.copyTextureToTexture({ texture: scene.texture }, { texture: context.getCurrentTexture() }, [scene.width, scene.height]);
+      device.queue.submit([encoder.finish()]);
+      return true;
+    },
+    /* ripples: a createRipples() field or null; pair: mid-fade, each theme's block; target: a view in `format`, or null for the canvas */
+    render (data, ripples = null, pair = null, target = null) {
+      const shown = seabedShown(data);
+      // The map stays 1 × 1 until the seabed first shows, and never outgrows the device's texture limit
+      const res = shown ? Math.min(data[MAP_SIZE_AT], mapLimit) : seabed?.res ?? 1;
+      if (shown && res !== data[MAP_SIZE_AT]) {
+        clamped.set(data);
+        clamped[MAP_SIZE_AT] = res;
+        data = clamped;
+      }
+      device.queue.writeBuffer(ubo, 0, data);
+      if (ripples && ripples.version !== ripVersion) {
+        device.queue.writeTexture({ texture: ripTex }, ripples.grad, { bytesPerRow: RIPPLE_N * 4 }, [RIPPLE_N, RIPPLE_N]);
+        ripVersion = ripples.version;
+      }
+      const c = curtainFor(data[CURTAIN_AT], data[CURTAIN_AT + 1]);
+      const sb = seabedFor(res);
+      const groups = mainFor(c, sb);
+      const encoder = device.createCommandEncoder();
+      const readback = timer?.free.pop();
+      turn = 1 - turn;
+      pass(encoder, c.views[turn], curtainPipe, c.groups[turn], 3, null, readback ? timedFirst : plain);
+      if (shown) {
+        const cells = data[GRID_AT];
+        const index = gridFor(cells);
+        if (pair) {
+          device.queue.writeBuffer(fadeUbos[0], 0, pair.from);
+          device.queue.writeBuffer(fadeUbos[1], 0, pair.to);
+          pass(encoder, sb.views[3], causticPipe, fadeGroups[0], 6 * cells * cells, index);
+          pass(encoder, sb.views[2], causticPipe, fadeGroups[1], 6 * cells * cells, index);
+        } else pass(encoder, sb.views[2], causticPipe, causticGroup, 6 * cells * cells, index);
+        pass(encoder, sb.top[turn], accPipe, sb.acc[turn][pair ? 1 : 0], 3);
+        for (const { view, group } of sb.mips[turn]) pass(encoder, view, downPipe, group, 3);
+      }
+      pass(encoder, target ?? context.getCurrentTexture().createView(), mainPipe, groups[turn], 3, null, readback ? timedLast : plain);
+      if (readback) {
+        encoder.resolveQuerySet(timer.querySet, 0, 2, timer.resolve, 0);
+        encoder.copyBufferToBuffer(timer.resolve, 0, readback, 0, 16);
+      }
+      device.queue.submit([encoder.finish()]);
+      if (readback) {
+        readback.mapAsync(GPUMapMode.READ).then(() => {
+          const [a, b] = new BigUint64Array(readback.getMappedRange());
+          if (b > a) self.gpuMs = ema(self.gpuMs, Number(b - a) / 1e6);
+          readback.unmap();
+          timer.free.push(readback);
+        }, () => {});
+      }
+    },
+    destroy () {
+      dead = true;
+      device.destroy();
+    },
+  };
+  if (lostEarly) fail(`lost during setup: ${lostEarly}`);
+  ready = true;
+  return self;
+}

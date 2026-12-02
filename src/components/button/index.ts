@@ -20,6 +20,11 @@ import variantStyles       from '../../styles/variants.css?inline';
 
 export type ButtonType = 'button' | 'submit' | 'reset';
 
+const NEUTRAL_VARIANTS = new Set(['white', 'platinum', 'graphite']);
+
+// Mirrors INTENT_TOKENS in variants.ts
+const INTENTS = new Set(['accent', 'neutral', 'info', 'success', 'warning', 'danger', 'highlight']);
+
 const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'formmethod', 'formnovalidate', 'formtarget'];
 
 /**
@@ -256,6 +261,21 @@ export class DropletButton extends DropletElement {
     const radius   = Number.isFinite(declared) ? Math.min(declared, h / 2) : (square ? h * 0.32 : h / 2);
 
     return { width: w, height: h, radius };
+  }
+
+  // Same precedence as variants.css: pick, then a known intent, then variant
+  override get accentFill (): boolean {
+    if (this.hasAttribute('data-droplet-pick')) {
+      return true;
+    }
+
+    const intent = this.getAttribute('intent');
+
+    if (intent && INTENTS.has(intent) && this.hasAttribute('data-droplet-intent')) {
+      return intent !== 'neutral';
+    }
+
+    return !NEUTRAL_VARIANTS.has(this.getAttribute('variant') ?? '');
   }
 
   override onBuilt (): void {

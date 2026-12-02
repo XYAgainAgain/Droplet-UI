@@ -469,7 +469,9 @@ export class DropletSlider extends FormControl(DropletElement) implements DragHo
     const motion  = this.motion;
     const accent = this.resolveColor(ACCENT_COLOR);
 
-    motion.step(thumb, dt, this.dragging, this.motionGain, this.reducedMotion);
+    const resting = motion.step(thumb, dt, this.dragging, this.motionGain, this.reducedMotion);
+
+    this.glassHost?.stir(thumb, !resting || this.dragging);
 
     this.clearCanvas();
     this.paintTrackPass();
@@ -489,12 +491,21 @@ export class DropletSlider extends FormControl(DropletElement) implements DragHo
   paintTrackPass (ctx: CanvasRenderingContext2D = this.ctx): void {
     const body = this.body;
 
-    if (!this.canPaint || !body || this.trackPainterFailed) {
+    if (!this.canPaint || !body) {
       return;
     }
 
-    const cx = this.cssW / 2;
-    const cy = this.cssH / 2;
+    const cx     = this.cssW / 2;
+    const cy     = this.cssH / 2;
+    const trackH = this.trackH || this.sizeConfig.track;
+
+    if (this.glassHost && this.glassTrack(ctx, cx - this.trackW / 2, cy - trackH / 2, this.trackW, trackH, this.trackColor(), cx + this.originX(), cx + this.motion.x, this.resolveColor(ACCENT_COLOR))) {
+      return;
+    }
+
+    if (this.trackPainterFailed) {
+      return;
+    }
 
     // The shipped paintTrack ignores points, so only an override pays for them
     const custom = this.paintTrack !== DropletSlider.prototype.paintTrack;
@@ -530,8 +541,6 @@ export class DropletSlider extends FormControl(DropletElement) implements DragHo
     if (this.trackPainterFailed) {
       return;
     }
-
-    const trackH = this.trackH || this.sizeConfig.track;
 
     this.shadeTrack(ctx, cx - this.trackW / 2, cy - trackH / 2, this.trackW, trackH, this.trackColor(), (target) => {
       if (this.trackPainterFailed) return;

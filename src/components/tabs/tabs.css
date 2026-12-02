@@ -1,5 +1,13 @@
 :host {
   display: block;
+
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
+}
+
+:host(:not(jelly-tabs)) {
+  --droplet-glass-ink:       inherit;
+  --droplet-glass-highlight: inherit;
 }
 
 .bar {
@@ -8,4 +16,7 @@
 
 .panels {
   padding-block-start: 16px;
+  border-radius:       12px;
+  background:          var(--droplet-glass-fill, transparent);
+  box-shadow:          var(--droplet-glass-rim, 0 0 #0000);
 }

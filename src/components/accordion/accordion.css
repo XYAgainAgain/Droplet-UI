@@ -1,5 +1,24 @@
 :host {
   display: block;
+
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
+}
+
+:host(:not(jelly-accordion)) {
+  --droplet-glass-ink:       inherit;
+  --droplet-glass-highlight: inherit;
+}
+
+/* Jelly UI 1.1.0 has a bare slot: a flex or grid the page sets on the host lays out the items */
+:host(jelly-accordion) .slab {
+  display: contents;
+}
+
+.slab {
+  border-radius: var(--jelly-accordion-radius, var(--droplet-accordion-radius, 12px));
+  background:    var(--droplet-glass-fill, transparent);
+  box-shadow:    var(--droplet-glass-rim, 0 0 #0000);
 }
 
 ::slotted(:is(droplet-collapsible, jelly-collapsible)) {

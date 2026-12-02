@@ -8,6 +8,20 @@
   --droplet-collapsible-body-font: 14.5px; --jelly-collapsible-body-font: var(--droplet-collapsible-body-font);
   --droplet-collapsible-chevron: 16px; --jelly-collapsible-chevron: var(--droplet-collapsible-chevron);
   --droplet-collapsible-radius: 12px; --jelly-collapsible-radius: var(--droplet-collapsible-radius);
+
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
+}
+
+/* A jelly-* tag on a glass slab keeps its Jelly UI colors */
+:host(:not(jelly-collapsible)) {
+  --droplet-glass-ink:       inherit;
+  --droplet-glass-highlight: inherit;
+}
+
+/* Jelly UI 1.1.0 has no wrapper: a layout the page sets on the host reaches the header and the content */
+:host(jelly-collapsible) .surface {
+  display: contents;
 }
 
 :host([size="small"]) {
@@ -30,6 +44,12 @@
   --droplet-collapsible-radius: 14px; --jelly-collapsible-radius: var(--droplet-collapsible-radius);
 }
 
+.surface {
+  border-radius: var(--jelly-collapsible-radius, var(--droplet-collapsible-radius));
+  background:    var(--droplet-glass-fill, transparent);
+  box-shadow:    var(--droplet-glass-rim, 0 0 #0000);
+}
+
 .head {
   appearance:     none;
   width:          100%;
@@ -48,12 +68,12 @@
   padding-inline: var(--jelly-collapsible-padding-inline, var(--droplet-collapsible-padding-inline));
 
   font:           650 var(--jelly-collapsible-header-font, var(--droplet-collapsible-header-font))/1.3 var(--jelly-font-display, var(--droplet-font-display));
-  color:          var(--jelly-color-foreground-default, var(--droplet-color-foreground-default));
+  color:          var(--droplet-glass-ink, var(--jelly-color-foreground-default, var(--droplet-color-foreground-default)));
   border-radius:  var(--jelly-collapsible-radius, var(--droplet-collapsible-radius));
 }
 
 .head:hover {
-  background: color-mix(in srgb, var(--jelly-color-background-accent, var(--droplet-color-background-accent)) 7%, transparent);
+  background: var(--droplet-glass-highlight, color-mix(in srgb, var(--jelly-color-background-accent, var(--droplet-color-background-accent)) 7%, transparent));
 }
 
 .head:focus-visible {
@@ -106,7 +126,7 @@
   padding-block-start:  2px;
   padding-block-end:    var(--jelly-collapsible-padding-inline, var(--droplet-collapsible-padding-inline));
   padding-inline:       var(--jelly-collapsible-padding-inline, var(--droplet-collapsible-padding-inline));
-  color:                var(--jelly-color-foreground-default, var(--droplet-color-foreground-default));
+  color:                var(--droplet-glass-ink, var(--jelly-color-foreground-default, var(--droplet-color-foreground-default)));
   font:                 400 var(--jelly-collapsible-body-font, var(--droplet-collapsible-body-font))/1.6 var(--jelly-font-text, var(--droplet-font-text));
   transform-origin:     top;
 }

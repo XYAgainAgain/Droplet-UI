@@ -21,6 +21,8 @@ describe('preset registry', () => {
 
   it('protects built-ins unless overridden', () => {
     expect(() => registerPreset('feel', 'gel', {})).toThrow(PresetError);
+    expect(() => registerPreset('material', 'smoked', {})).toThrow(PresetError);
+    expect(() => registerPreset('material', 'lagoon', {})).toThrow(PresetError);
   });
 
   it('validates feel records as finite numbers inside safety bounds', () => {

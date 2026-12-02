@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 
+import { GlassHost } from '../../element/glass.js';
 import { mount, settle } from '../../testing/index.js';
 
 import { installScopeBridge } from '../../cascade/index.js';
@@ -1003,5 +1004,25 @@ test.each(['reset', 'set', 'attribute', 'bounds', 'restore'])('preserves a %s ap
     el.removeAttribute('max');
   }
 
+  host.remove();
+});
+
+test('on glass, the track hands its filled span to the glass paint', async () => {
+  const tracks: { from: number; to: number; color: string; left: number; right: number; surface: string }[] = [];
+  const paint = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation((input) => {
+    if (input.span) tracks.push({ ...input.span, left: input.points.x[0]!, right: input.points.x[1]!, surface: input.surface });
+    return false;
+  });
+  const host = mount('<droplet-slider material="glass" min="0" max="100" value="25"></droplet-slider>');
+
+  await settle(16);
+
+  const track = tracks.at(-1)!;
+  expect(track.from).toBeGreaterThanOrEqual(track.left);
+  expect(track.to).toBeGreaterThan(track.from);
+  expect(track.to).toBeLessThanOrEqual(track.right);
+  expect(track.color).not.toBe(track.surface);
+
+  paint.mockRestore();
   host.remove();
 });

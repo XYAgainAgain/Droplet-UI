@@ -1,6 +1,7 @@
 import { canonicalizeSize }    from '../../utilities/index.js';
 import { propagateSize }       from '../../utilities/index.js';
 
+import { installScopeBridge }      from '../../cascade/index.js';
 import { DropletCollapsible }      from '../collapsible/index.js';
 import { DropletPlainElement } from '../../element/plain.js';
 import { anyTag, defineStrict, TAGS }  from '../../registry/index.js';
@@ -32,11 +33,15 @@ export class DropletAccordion extends DropletPlainElement {
     return ['single', 'size'];
   }
 
+  #slab: HTMLElement | null = null;
+
   override connectedCallback (): void {
     super.connectedCallback();
+    installScopeBridge(this.ownerDocument);
     canonicalizeSize(this);
 
     if (this.built) {
+      this.syncGlass();
       return;
     }
 
@@ -44,8 +49,11 @@ export class DropletAccordion extends DropletPlainElement {
 
     this.buildShadow(accordionStyles, `
 
-      <slot></slot>
+      <div class="slab"><slot></slot></div>
     `, true);
+
+    this.#slab = this.shadowRoot!.querySelector('.slab');
+    this.syncGlass();
 
     this.shadowRoot!.querySelector('slot')!.addEventListener('slotchange', () => {
       propagateSize(this, anyTag('collapsible'));
@@ -70,6 +78,15 @@ export class DropletAccordion extends DropletPlainElement {
         }
       }
     });
+  }
+
+  disconnectedCallback (): void {
+    this.syncGlass();
+  }
+
+  // One panel around every item, whose outline follows their total height
+  protected override glassPanels (): readonly HTMLElement[] {
+    return this.#slab ? [this.#slab] : [];
   }
 
   attributeChangedCallback (name: string): void {

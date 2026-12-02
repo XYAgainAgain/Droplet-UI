@@ -3,6 +3,10 @@
   inset:    0;
   z-index:  10001;
   display:  none;
+
+  /* Glass on an outer panel must not reach this one through inheritance */
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
 }
 
 :host([open]) {
@@ -43,13 +47,13 @@
   max-height:    calc(100vh - 48px);
   max-height:    calc(100dvh - 48px);
   overflow:      auto;
-  background:    var(--jelly-color-background-surface, var(--droplet-color-background-surface));
+  background:    var(--droplet-glass-fill, var(--jelly-color-background-surface, var(--droplet-color-background-surface)));
   border-radius: var(--jelly-dialog-radius, var(--droplet-dialog-radius, 24px));
   padding:       var(--jelly-dialog-padding, var(--droplet-dialog-padding, 26px));
   color:         var(--jelly-color-foreground-default, var(--droplet-color-foreground-default));
   font:          400 15px/1.55 var(--jelly-font-text, var(--droplet-font-text));
-  box-shadow:    var(--jelly-shadow-overlay, var(--droplet-shadow-overlay));
-  will-change:   transform, opacity;
+  box-shadow:    var(--droplet-glass-rim, 0 0 #0000), var(--jelly-shadow-overlay, var(--droplet-shadow-overlay));
+  will-change:   transform;
 }
 
 .close {
@@ -66,6 +70,10 @@
   color:            var(--jelly-color-foreground-muted, var(--droplet-color-foreground-muted));
   font-size:        16px;
   transition:       background-color 0.12s ease, color 0.12s ease;
+}
+
+:host([data-droplet-glass]) .close:not(:hover) {
+  color: inherit;
 }
 
 .close:hover {

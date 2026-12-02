@@ -108,6 +108,7 @@ export class DropletTooltip extends DropletIntensityElement {
     watchModality(this.ownerDocument);
 
     if (this.built) {
+      this.syncGlass();
       return;
     }
 
@@ -136,6 +137,19 @@ export class DropletTooltip extends DropletIntensityElement {
       .addEventListener('slotchange', () => this.syncDescription());
 
     this.syncDescription();
+    this.syncGlass();
+  }
+
+  protected override glassPanels (): readonly HTMLElement[] {
+    return this.bubble ? [this.bubble] : [];
+  }
+
+  protected override glassShown (panel: HTMLElement): boolean {
+    return panel.hasAttribute('data-show');
+  }
+
+  protected override glassFloats (): boolean {
+    return true;
   }
 
   disconnectedCallback (): void {
@@ -172,6 +186,7 @@ export class DropletTooltip extends DropletIntensityElement {
 
     this.untrack?.();
     this.untrack = followAnchor(this, this.bubble, (this.getAttribute('placement') as Placement | null) || 'top', 8, this.entrance);
+    this.glassSurface?.remeasure();
   }
 
   // aria-describedby can't reach into this shadow root, so ARIA reflection sets it on the trigger
@@ -208,6 +223,7 @@ export class DropletTooltip extends DropletIntensityElement {
     springIn(bubble, 'center', this.entranceGain);
     this.entrance = bubble.getAnimations?.().find((animation) => !existing.has(animation));
     this.reposition();
+    this.showGlass();
 
     this.registeredIn.addEventListener('keydown', this.onDocumentKey);
   }
@@ -221,6 +237,7 @@ export class DropletTooltip extends DropletIntensityElement {
     this.entrance?.cancel();
     this.entrance = undefined;
     this.bubble?.removeAttribute('data-show');
+    this.showGlass();
 
     if (this.registeredIn) {
       this.registeredIn.removeEventListener('keydown', this.onDocumentKey);

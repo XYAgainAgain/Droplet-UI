@@ -1,0 +1,1413 @@
+import { engine } from '../../core/engine.js';
+import type { AfterFrameHandle } from '../../core/engine.js';
+import { readQuality } from '../../element/configure.js';
+import { lightGeneration, lightsFor, watchMeasure } from '../../light/index.js';
+import type { Light } from '../../light/index.js';
+import { sameLights } from '../../light/signature.js';
+import { isLegacy } from '../../registry/index.js';
+import type { Quality } from '../../resolve/index.js';
+import { linear } from '../../utilities/color.js';
+import type { RGB } from '../../utilities/color.js';
+import { WRITE_THRESHOLD } from './outline.js';
+import type { Outline } from './outline.js';
+import { opaqueReason } from './tier.js';
+
+interface Store {
+  doc: Document;
+  outlines: Set<Outline>;
+  measure: { queue(): void; remove(): void };
+  frame: AfterFrameHandle;
+}
+
+// Created with a document's first outline and dropped with its last
+const stores = new WeakMap<Document, Store>();
+// The store an outline joined; its owner can be adopted into another document before it leaves
+const joined = new WeakMap<Outline, Store>();
+
+const NONE: ReadonlySet<Outline> = new Set();
+
+/* The one gate every publisher passes; an opaque page has no lens to feed */
+export function publishesOutline (owner: Element): boolean {
+  return !isLegacy(owner) && opaqueReason(owner.ownerDocument) === null;
+}
+
+export function publishOutline (outline: Outline): void {
+  const doc = outline.owner.ownerDocument;
+
+  if (!publishesOutline(outline.owner)) {
+    return;
+  }
+
+  const prior = joined.get(outline);
+
+  if (prior?.doc === doc) {
+    return;
+  }
+
+  // Adopted into another document since it joined
+  if (prior) unpublishOutline(outline);
+
+  let store = stores.get(doc);
+
+  if (!store) {
+    store = {
+      doc,
+      outlines: new Set(),
+      measure:  watchMeasure(doc, () => measure(doc)),
+      frame:    engine.afterFrame(() => false),
+    };
+    stores.set(doc, store);
+  }
+
+  store.outlines.add(outline);
+  joined.set(outline, store);
+  store.measure.queue();
+}
+
+export function unpublishOutline (outline: Outline): void {
+  const store = joined.get(outline);
+
+  if (!store) {
+    return;
+  }
+
+  joined.delete(outline);
+  store.outlines.delete(outline);
+  uncover(outline);
+
+  if (store.outlines.size === 0) {
+    store.measure.remove();
+    store.frame.remove();
+    stores.delete(store.doc);
+  } else {
+    store.frame.request();
+  }
+}
+
+/* After a capture writes; repaint() paints outside the engine's tick, so this wakes the after-phase */
+export function outlineChanged (outline: Outline): void {
+  const store = joined.get(outline);
+  const held = covering.get(outline);
+
+  store?.frame.request();
+
+  if (held) wake(held.backdrop);
+  // A wobble can carry the box across the canvas edge
+  if (store) oweCover(store.doc);
+}
+
+/* Queues one batched read of every frame rect in the outline's document */
+export function remeasureOutline (outline: Outline): void {
+  joined.get(outline)?.measure.queue();
+}
+
+export function outlinesIn (doc: Document): ReadonlySet<Outline> {
+  return stores.get(doc)?.outlines ?? NONE;
+}
+
+function measure (doc: Document): void {
+  const store = stores.get(doc);
+
+  if (!store) {
+    return;
+  }
+
+  const set = backdrops.get(doc);
+
+  if (set && !doc.defaultView) {
+    dropAll(set);
+    return;
+  }
+
+  // With a backdrop registered, its triggers say when a computed radius can have changed
+  const restyle = !set || set.radiusSeen !== set.styleGen;
+
+  let changed = false;
+  let clipped = false;
+
+  if (set) {
+    // The viewport less scrollbars: the root's client box in standards mode, the body's in quirks mode
+    const scroller = doc.scrollingElement;
+    const width = scroller ? scroller.clientWidth : doc.defaultView!.innerWidth;
+    const height = scroller ? scroller.clientHeight : doc.defaultView!.innerHeight;
+
+    clipped = width !== set.viewW || height !== set.viewH;
+    set.viewW = width;
+    set.viewH = height;
+
+    if (set.axesSeen !== set.styleGen) {
+      set.axes.clear();
+      set.axesSeen = set.styleGen;
+    }
+  }
+
+  for (const outline of store.outlines) {
+    if (!outline.frame.isConnected) {
+      continue;
+    }
+
+    const moved = outline.measureFrame(restyle);
+    const cut = set ? clipOf(set, outline) : false;
+
+    if (moved || cut) {
+      const held = covering.get(outline);
+
+      if (held) wake(held.backdrop);
+    }
+
+    changed ||= moved;
+    clipped ||= cut;
+  }
+
+  if (set) {
+    set.boxes.clear();
+    set.radiusSeen = set.styleGen;
+  }
+
+  if (changed) store.frame.request();
+  // A page at rest under an animating renderer measures every frame and covers nothing
+  if (changed || clipped || restyle) oweCover(doc);
+}
+
+/* Reads the boxes of the outline's clipping ancestors; true when the box they leave moved */
+function clipOf (set: Backdrops, outline: Outline): boolean {
+  let clip = clippings.get(outline);
+
+  if (!clip) {
+    clip = { set: null, seen: -1, ancestors: [], axes: [], left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    clippings.set(outline, clip);
+  }
+
+  if (clip.set !== set || clip.seen !== set.styleGen) {
+    clip.set = set;
+    clip.seen = set.styleGen;
+    clip.ancestors.length = 0;
+    clip.axes.length = 0;
+
+    for (let node = flatParent(outline.owner); node; node = flatParent(node)) {
+      if (node.nodeType !== 1 || node === set.doc.documentElement) continue;
+
+      const axes = axesOf(set, node as Element);
+
+      if (axes === 0) continue;
+
+      clip.ancestors.push(node as Element);
+      clip.axes.push(axes);
+    }
+  }
+
+  let left = -Infinity;
+  let top = -Infinity;
+  let right = Infinity;
+  let bottom = Infinity;
+
+  for (let i = 0; i < clip.ancestors.length; i++) {
+    const box = boxOf(set, clip.ancestors[i]!);
+
+    if (clip.axes[i]! & 1) {
+      left = Math.max(left, box.left);
+      right = Math.min(right, box.right);
+    }
+
+    if (clip.axes[i]! & 2) {
+      top = Math.max(top, box.top);
+      bottom = Math.min(bottom, box.bottom);
+    }
+  }
+
+  // Infinity against Infinity is NaN, which counts as unmoved
+  if (!(Math.abs(left - clip.left) > WRITE_THRESHOLD || Math.abs(top - clip.top) > WRITE_THRESHOLD
+    || Math.abs(right - clip.right) > WRITE_THRESHOLD || Math.abs(bottom - clip.bottom) > WRITE_THRESHOLD)) {
+    return false;
+  }
+
+  clip.left = left;
+  clip.top = top;
+  clip.right = right;
+  clip.bottom = bottom;
+
+  return true;
+}
+
+function axesOf (set: Backdrops, el: Element): number {
+  let axes = set.axes.get(el);
+
+  if (axes !== undefined) {
+    return axes;
+  }
+
+  const style = getComputedStyle(el);
+
+  // Overflow does not apply to a box that is not there or is inline
+  if (style.display === 'contents' || style.display === 'inline' || style.display === 'none') {
+    axes = 0;
+  } else if (/paint|strict|content/.test(style.contain) || style.contentVisibility === 'auto' || style.contentVisibility === 'hidden') {
+    axes = 3;
+  } else {
+    axes = (style.overflowX !== 'visible' ? 1 : 0) | (style.overflowY !== 'visible' ? 2 : 0);
+  }
+
+  // The body's overflow belongs to the viewport while the root's is visible
+  if (axes !== 0 && el === set.doc.body && axesOf(set, set.doc.documentElement) === 0) axes = 0;
+
+  set.axes.set(el, axes);
+
+  return axes;
+}
+
+// Overflow clips at the padding box, inside the borders and scrollbars
+function boxOf (set: Backdrops, el: Element): Box {
+  let box = set.boxes.get(el);
+
+  if (box) {
+    return box;
+  }
+
+  const rect = el.getBoundingClientRect();
+  const html = el as Partial<HTMLElement>;
+
+  if (html.offsetWidth && html.offsetHeight) {
+    const kx = rect.width / html.offsetWidth;
+    const ky = rect.height / html.offsetHeight;
+    const left = rect.left + el.clientLeft * kx;
+    const top = rect.top + el.clientTop * ky;
+
+    box = { left, top, right: left + el.clientWidth * kx, bottom: top + el.clientHeight * ky };
+  } else {
+    box = { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+  }
+
+  set.boxes.set(el, box);
+
+  return box;
+}
+
+export type BackdropApi = 'webgl2' | 'webgpu';
+
+/** Glass in the browser's top layer (a modal `<dialog>`, a `popover`) is not handled. The library's modals do not use the top layer. */
+export interface RegisterBackdropOptions {
+  canvas: HTMLCanvasElement;
+  /* Glass in this element's flat tree is covered. Absent: glass in the whole document is covered. When two backdrops cover one outline, the deeper scope wins, then the later registration. */
+  scope?: Element | null;
+  api: BackdropApi;
+  /** Runs in the engine's after-phase: after registration, after a change to a lens, the rect, the lights, or a report, and after request(). It never runs while the canvas is out of the page or before the first measure. Requests in one frame give one call. A throw is logged, the backdrop stays registered, and the next call has `dirty` true. */
+  render (frame: BackdropFrame): void;
+}
+
+/** A rect in CSS px from the canvas's top left. */
+export interface BackdropClip {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface BackdropLens {
+  readonly outline: Outline;
+  /* 0–1: how far the lens flattens the luminance behind the label. It is 0 under contrast="none" or over an even backdrop, and 1 before a report. */
+  flatten: number;
+  /* The owner's quality, capped by `frame.quality`. */
+  quality: Quality;
+  /* The part of the outline that clipping ancestors show, or null when no ancestor clips it. The registry always sets it. */
+  clip?: BackdropClip | null;
+  /* The merge group: lenses with the same nonzero group merge, and every member is at the same depth under this backdrop. 0 for none. The registry always sets it. */
+  group?: number;
+}
+
+/** The lens inputs of one frame. The registry reuses this object, the `lenses` array, and each lens. Keep no reference after render() returns. */
+export interface BackdropFrame {
+  /* The covered outlines, shallowest first. The array can be empty. */
+  readonly lenses: readonly BackdropLens[];
+  /* Null when no light scope applies at the canvas. Empty when a scope applies no lights. */
+  readonly lights: readonly Light[] | null;
+  /* (0, 1]: the fraction of the scene resolution that the lens pass works at. The guard lowers it. 1 is full resolution. */
+  readonly lensScale: number;
+  /* The highest quality for this frame. The quality of each lens is at or below it. */
+  readonly quality: Quality;
+  /* True when a lens input changed since the last call, or when the last render() threw. It tells nothing about the scene of the renderer. */
+  readonly dirty: boolean;
+  /* The canvas's rect in viewport CSS px from the last measure. It is never null inside render(). */
+  readonly rect: DOMRectReadOnly | null;
+  /* Seconds since the last engine tick, 0–0.033. */
+  readonly dt: number;
+  /* The frame's timestamp in ms. */
+  readonly now: number;
+}
+
+export interface BackdropHandle {
+  readonly api: BackdropApi;
+  readonly canvas: HTMLCanvasElement;
+  /* Asks for one more render(). A renderer that animates calls it from each render(), and stops when the tab is hidden or motion is reduced. */
+  request (): void;
+  /** Sets the per-channel lowest and highest red, green, and blue (0–1, sRGB-encoded) behind one covered outline, or behind the whole canvas when `outline` is null. Do not give the two colors of lowest and highest luminance: stepInk() holds AA over a saturated backdrop only with per-channel bounds. Call it in render() or after a GPU readback. A whole-canvas report is also accepted before the first render(). The registry discards a report for an outline that this backdrop does not cover, and each report made while the canvas is disconnected. It clamps values to 0–1 and orders them per channel. It stores the first report, and a later report when a channel moves more than 2 of 255. A stored change asks for one more render() when a lens uses it. A report for one outline applies until the center of the outline moves 8 CSS px, its size changes 8 CSS px, or the canvas changes size. Then the whole-canvas report applies. */
+  reportBehind (outline: Outline | null, darkest: RGB, brightest: RGB): void;
+  /* Gives the GPU time in ms of the last lens pass. */
+  reportGpuTime (ms: number): void;
+  /* The last 8 render() times in ms, newest last. The array is updated in place. */
+  readonly cpuMs: readonly number[];
+  /* The last 8 values given to reportGpuTime(), newest last. The array is updated in place. */
+  readonly gpuMs: readonly number[];
+  /** Ends the backdrop. A renderer whose context is lost calls it, and registers again after the restore. A canvas out of the page only suspends the backdrop until it is back in the same document. */
+  unregister (): void;
+}
+
+interface Frame {
+  lenses: BackdropLens[];
+  lights: readonly Light[] | null;
+  lensScale: number;
+  quality: Quality;
+  dirty: boolean;
+  rect: DOMRectReadOnly | null;
+  dt: number;
+  now: number;
+}
+
+interface Backdrop {
+  set: Backdrops;
+  canvas: HTMLCanvasElement;
+  scope: Element | null;
+  render: (frame: BackdropFrame) => void;
+  handle: BackdropHandle;
+  engine: AfterFrameHandle;
+  frame: Frame;
+  asked: boolean;
+  dirty: boolean;
+  sortOwed: boolean;
+  // Rises when the canvas rect moves
+  rectGen: number;
+  live: boolean;
+  // The canvas is out of the page: no lenses, no renders
+  suspended: boolean;
+  whole: Behind | null;
+  // Flat-tree depth of the scope, -1 without one; set by each cover pass
+  reach: number;
+  // Lens group ids by container id, then by depth
+  groups: Map<number, number[]>;
+  cpuMs: number[];
+  gpuMs: number[];
+}
+
+interface Behind {
+  dark: [number, number, number];
+  bright: [number, number, number];
+}
+
+interface Cover {
+  backdrop: Backdrop;
+  lens: BackdropLens;
+  own: Behind | null;
+  // Canvas-relative CSS px of the outline's center when `own` was reported; NaN until both rects exist
+  ax: number;
+  ay: number;
+  // The outline's box and the canvas's size when `own` was reported, CSS px
+  aw: number;
+  ah: number;
+  cw: number;
+  ch: number;
+  clip: { x: number; y: number; width: number; height: number };
+  // Whether the last lens pass drew this lens, the lensesDrawn() call that last named it, and whether it drew with a mate
+  drawn: boolean;
+  drawnAt: number;
+  mated: boolean;
+  protect: boolean;
+  quality: Quality;
+  styled: boolean;
+  placed: number;
+  rectSeen: number;
+  version: number;
+}
+
+interface Backdrops {
+  doc: Document;
+  list: Backdrop[];
+  measure: { queue(): void; remove(): void };
+  sizes: ResizeObserver | null;
+  unwatch: () => void;
+  // The guard's notch, which every frame in the document carries
+  lensScale: number;
+  cap: Quality;
+  // Set by any measure; one coverage pass runs before the next render, over both measurers' rects
+  coverOwed: boolean;
+  // Rises on each trigger that can change a computed style; each cached read keeps the value it last saw
+  styleGen: number;
+  radiusSeen: number;
+  qualitySeen: number;
+  lightsSeen: number;
+  lightGen: number;
+  // Elements with a transition or animation running over glass, with how many each runs
+  moving: Map<Element, number>;
+  // Viewport CSS px, read with the outlines
+  viewW: number;
+  viewH: number;
+  // Which axes each ancestor clips (1 x, 2 y), valid for one style generation
+  axes: Map<Element, number>;
+  axesSeen: number;
+  // Each clipping ancestor's padding box, valid for one measure
+  boxes: Map<Element, Box>;
+}
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+// An outline's clipping ancestors, rebuilt per style generation, and the box their clips leave
+interface Clipping extends Box {
+  set: Backdrops | null;
+  seen: number;
+  ancestors: Element[];
+  axes: number[];
+}
+
+const backdrops = new WeakMap<Document, Backdrops>();
+const covering = new WeakMap<Outline, Cover>();
+const clippings = new WeakMap<Outline, Clipping>();
+
+// Kept per renderer for the guard
+const TIMINGS = 8;
+// A box may overhang its canvas by this much, CSS px, and still count as inside
+const INSIDE = 0.5;
+// A reported bound must move this far before the owner repaints, so an animated backdrop doesn't repaint every covered host every frame
+const BEHIND_STEP = 2 / 255;
+// CSS px an outline may move over its canvas before its own report gives way to the whole-canvas one
+const REPORT_REACH = 8;
+// The backdrop contrast at which flattening is full: past 4.5:1 it competes with the label as hard as AA allows
+const FLATTEN_FULL = Math.log(4.5);
+
+const QUALITY_RANK: Record<Quality, number> = { low: 0, medium: 1, high: 2 };
+
+/** Hands `render` each covered glass outline once a frame, from the engine's after-phase. The library never reads the canvas. */
+export function registerBackdrop (options: RegisterBackdropOptions): BackdropHandle {
+  const { canvas, render, api } = options;
+
+  if (!canvas || typeof canvas.getBoundingClientRect !== 'function') throw new TypeError('registerBackdrop: canvas must be a canvas element');
+  if (typeof render !== 'function') throw new TypeError('registerBackdrop: render must be a function');
+  if (api !== 'webgl2' && api !== 'webgpu') throw new TypeError(`registerBackdrop: api must be 'webgl2' or 'webgpu', not ${String(api)}`);
+
+  const set = backdropsOf(canvas.ownerDocument);
+  const cpuMs: number[] = [];
+  const gpuMs: number[] = [];
+
+  const backdrop: Backdrop = {
+    set, canvas, render, cpuMs, gpuMs,
+    scope:    options.scope ?? null,
+    handle:   null as unknown as BackdropHandle,
+    engine:   null as unknown as AfterFrameHandle,
+    frame:    { lenses: [], lights: null, lensScale: 1, quality: 'high', dirty: true, rect: null, dt: 0, now: 0 },
+    asked:    false,
+    dirty:    true,
+    sortOwed: false,
+    rectGen:  0,
+    live:     true,
+    suspended: false,
+    whole:    null,
+    reach:    -1,
+    groups:   new Map(),
+  };
+
+  backdrop.handle = {
+    api, canvas, cpuMs, gpuMs,
+    request: () => {
+      if (!backdrop.live) return;
+
+      backdrop.asked = true;
+      backdrop.engine.request();
+    },
+    reportBehind: (outline, darkest, brightest) => report(backdrop, outline, darkest, brightest),
+    reportGpuTime: (ms) => {
+      if (backdrop.live && Number.isFinite(ms)) keep(gpuMs, ms);
+    },
+    unregister: () => unregister(backdrop),
+  };
+
+  set.list.push(backdrop);
+  set.sizes?.observe(canvas);
+  set.lightsSeen = -1;
+  backdrop.engine = engine.afterFrame((dt, now) => run(backdrop, dt, now));
+  queueMeasures(set);
+
+  return backdrop.handle;
+}
+
+/* True when a registered backdrop draws this outline's lens */
+export function outlineCovered (outline: Outline): boolean {
+  return covering.has(outline);
+}
+
+/* True while the lens under this outline is on the canvas; a covered outline has none when the pack skipped it or the pass failed */
+export function lensDrawn (outline: Outline): boolean {
+  return covering.get(outline)?.drawn === true;
+}
+
+/* True while the last lens pass drew this lens with a mate, so its fill and rim belong to the merged shape */
+export function lensMerged (outline: Outline): boolean {
+  const held = covering.get(outline);
+
+  return !!held && held.drawn && held.mated;
+}
+
+let drawCall = 0;
+
+/** Records which lenses of `frame` the lens pass drew: the first `count` entries of `drawn`. A lens pass calls it after each draw, and with a count of 0 when it draws no lens. The owner of a lens that changes is asked to repaint. */
+export function lensesDrawn (frame: BackdropFrame, drawn: ReadonlyArray<Outline | null>, count: number): void {
+  drawCall += 1;
+
+  for (let i = 0; i < count; i++) {
+    const held = covering.get(drawn[i]!);
+
+    if (held) held.drawnAt = drawCall;
+  }
+
+  for (const lens of frame.lenses) {
+    const held = covering.get(lens.outline);
+    const on = held?.drawnAt === drawCall;
+    const mated = on && lens.outline.mates > 0;
+
+    if (held && (held.drawn !== on || held.mated !== mated)) {
+      held.drawn = on;
+      held.mated = mated;
+      repaint(lens.outline.owner);
+    }
+  }
+}
+
+/* Copies what the backdrop reported behind a covered outline; false when it is not covered or nothing was reported */
+export function backdropBehind (outline: Outline, darkest: [number, number, number], brightest: [number, number, number]): boolean {
+  const cover = covering.get(outline);
+  const behind = cover && (cover.own ?? cover.backdrop.whole);
+
+  if (!behind) {
+    return false;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    darkest[i] = behind.dark[i]!;
+    brightest[i] = behind.bright[i]!;
+  }
+
+  return true;
+}
+
+function backdropsOf (doc: Document): Backdrops {
+  let set = backdrops.get(doc);
+
+  if (set) {
+    return set;
+  }
+
+  const view = doc.defaultView;
+  const restyle = (): void => {
+    set!.styleGen += 1;
+    queueMeasures(set!);
+  };
+  // A text change can move a box but not change a computed style, unless the text is a style sheet's
+  const mutated = (records: MutationRecord[]): void => {
+    if (records.some((record) => record.type !== 'characterData' || record.target.parentNode?.nodeName === 'STYLE')) restyle();
+    else queueMeasures(set!);
+  };
+  const ended = (event: Event): void => {
+    settleMotion(set!, event.target);
+    restyle();
+  };
+  const begin = (event: Event): void => {
+    const target = event.target as Element;
+
+    if (target?.nodeType !== 1 || !moves(set!, target)) return;
+
+    set!.moving.set(target, (set!.moving.get(target) ?? 0) + 1);
+    restyle();
+    for (const backdrop of set!.list) backdrop.engine.request();
+  };
+  // A page kept for back and forward navigation comes back with its backdrops
+  const hidden = (event: PageTransitionEvent): void => {
+    if (!event.persisted) dropAll(set!);
+  };
+
+  // Nothing reports a box that moves without a resize or a scroll, so any change that can shift layout asks for a read
+  const mutations = view ? new view.MutationObserver(mutated) : null;
+  const sizes = view && 'ResizeObserver' in view ? new view.ResizeObserver(restyle) : null;
+
+  mutations?.observe(doc, { subtree: true, childList: true, attributes: true, characterData: true });
+  sizes?.observe(doc.documentElement);
+  view?.addEventListener('resize', restyle);
+  view?.addEventListener('droplet-theme-change', restyle);
+  view?.addEventListener('pagehide', hidden);
+  doc.addEventListener('transitionend', ended, true);
+  doc.addEventListener('animationend', ended, true);
+  doc.fonts?.addEventListener('loadingdone', restyle);
+  doc.addEventListener('transitionrun', begin, true);
+  doc.addEventListener('animationstart', begin, true);
+  doc.addEventListener('transitioncancel', ended, true);
+  doc.addEventListener('animationcancel', ended, true);
+
+  set = {
+    doc, sizes,
+    list:        [],
+    measure:     watchMeasure(doc, () => measureCanvases(doc)),
+    lensScale:   1,
+    cap:         'high',
+    coverOwed:   false,
+    styleGen:    0,
+    radiusSeen:  -1,
+    qualitySeen: -1,
+    lightsSeen:  -1,
+    lightGen:    -1,
+    moving:      new Map(),
+    viewW:       Infinity,
+    viewH:       Infinity,
+    axes:        new Map(),
+    axesSeen:    -1,
+    boxes:       new Map(),
+    unwatch:     () => {
+      mutations?.disconnect();
+      sizes?.disconnect();
+      view?.removeEventListener('resize', restyle);
+      view?.removeEventListener('droplet-theme-change', restyle);
+      view?.removeEventListener('pagehide', hidden);
+      doc.removeEventListener('transitionend', ended, true);
+      doc.removeEventListener('animationend', ended, true);
+      doc.fonts?.removeEventListener('loadingdone', restyle);
+      doc.removeEventListener('transitionrun', begin, true);
+      doc.removeEventListener('animationstart', begin, true);
+      doc.removeEventListener('transitioncancel', ended, true);
+      doc.removeEventListener('animationcancel', ended, true);
+    },
+  };
+  backdrops.set(doc, set);
+
+  return set;
+}
+
+function queueMeasures (set: Backdrops): void {
+  set.measure.queue();
+  stores.get(set.doc)?.measure.queue();
+}
+
+// Coverage waits for the render, so it sees the rects of every measurer in the batch
+function oweCover (doc: Document): void {
+  const set = backdrops.get(doc);
+
+  if (!set || set.coverOwed) {
+    return;
+  }
+
+  set.coverOwed = true;
+
+  for (const backdrop of set.list) backdrop.engine.request();
+}
+
+function unregister (backdrop: Backdrop): void {
+  if (!backdrop.live) {
+    return;
+  }
+
+  const set = backdrop.set;
+
+  backdrop.live = false;
+  backdrop.asked = false;
+  backdrop.engine.remove();
+  set.list.splice(set.list.indexOf(backdrop), 1);
+  if (!set.list.some((other) => other.canvas === backdrop.canvas)) set.sizes?.unobserve(backdrop.canvas);
+
+  // At once, so tiers flip with no measure between
+  for (const lens of backdrop.frame.lenses) {
+    covering.delete(lens.outline);
+    repaint(lens.outline.owner);
+  }
+
+  backdrop.frame.lenses.length = 0;
+
+  if (set.list.length === 0) {
+    set.measure.remove();
+    set.unwatch();
+    backdrops.delete(set.doc);
+  } else {
+    // Another backdrop may take the lenses this one held
+    oweCover(set.doc);
+  }
+}
+
+// A removed or navigated frame's document has no view, and its backdrops can never render again
+function dropAll (set: Backdrops): void {
+  for (let i = set.list.length - 1; i >= 0; i--) unregister(set.list[i]!);
+}
+
+function run (backdrop: Backdrop, dt: number, now: number): boolean {
+  const set = backdrop.set;
+
+  if (!set.doc.defaultView) {
+    dropAll(set);
+    return false;
+  }
+
+  if (backdrop.canvas.ownerDocument !== set.doc) {
+    unregister(backdrop);
+    return false;
+  }
+
+  const moving = stillMoving(set);
+
+  // A running transition can change a radius or a quality on any frame
+  if (moving) {
+    set.styleGen += 1;
+    queueMeasures(set);
+  }
+
+  if (set.coverOwed) cover(set);
+
+  const frame = backdrop.frame;
+  const rect = frame.rect;
+
+  // Every after-callback runs each tick; only a request or a lens change renders, and never before the canvas has an area
+  if (!backdrop.live || backdrop.suspended || !rect || rect.width <= 0 || rect.height <= 0 || (!backdrop.asked && !backdrop.dirty)) {
+    return moving;
+  }
+
+  // An animating renderer reads rects every frame, so a box moved by a running transition trails by one frame
+  if (backdrop.asked) queueMeasures(set);
+
+  frame.dirty = backdrop.dirty || frame.lensScale !== set.lensScale || frame.quality !== set.cap;
+  frame.lensScale = set.lensScale;
+  frame.quality = set.cap;
+  frame.dt = dt;
+  frame.now = now;
+  // Cleared first, so a request() inside render() survives
+  backdrop.asked = false;
+  backdrop.dirty = false;
+
+  const begin = performance.now();
+
+  try {
+    backdrop.render(frame);
+  } catch (error) {
+    // The engine drops the ask of a callback that throws, so the flag follows; the frame never drew
+    backdrop.asked = false;
+    backdrop.dirty = true;
+    // Every owner takes its fill and the CSS path back
+    lensesDrawn(frame, [], 0);
+    throw error;
+  } finally {
+    keep(backdrop.cpuMs, performance.now() - begin);
+  }
+
+  return moving;
+}
+
+function measureCanvases (doc: Document): void {
+  const set = backdrops.get(doc);
+
+  if (!set) {
+    return;
+  }
+
+  if (!doc.defaultView) {
+    dropAll(set);
+    return;
+  }
+
+  const lights = set.lightsSeen !== set.styleGen || set.lightGen !== lightGeneration();
+
+  let changed = false;
+
+  set.lightsSeen = set.styleGen;
+  set.lightGen = lightGeneration();
+
+  // Backward, since unregister() takes the backdrop out of the list
+  for (let i = set.list.length - 1; i >= 0; i--) {
+    const backdrop = set.list[i]!;
+    const frame = backdrop.frame;
+    const canvas = backdrop.canvas;
+
+    if (canvas.ownerDocument !== doc) {
+      unregister(backdrop);
+      continue;
+    }
+
+    if (!canvas.isConnected) {
+      suspend(backdrop);
+      continue;
+    }
+
+    const resumed = backdrop.suspended;
+
+    backdrop.suspended = false;
+
+    const rect = canvas.getBoundingClientRect();
+    const last = frame.rect;
+
+    // A step into or out of zero area counts at any size: render() must never get an empty rect that reads as drawable
+    if (!last || (rect.width > 0 && rect.height > 0) !== (last.width > 0 && last.height > 0)
+      || Math.abs(rect.left - last.left) > WRITE_THRESHOLD || Math.abs(rect.top - last.top) > WRITE_THRESHOLD
+      || Math.abs(rect.width - last.width) > WRITE_THRESHOLD || Math.abs(rect.height - last.height) > WRITE_THRESHOLD) {
+      frame.rect = rect;
+      backdrop.rectGen += 1;
+      changed = true;
+      wake(backdrop);
+    }
+
+    if (!lights && !resumed) {
+      continue;
+    }
+
+    // lightsFor() can build a fresh array per call, so lights compare by value
+    const next = lightsFor(canvas);
+
+    if (next !== frame.lights && !(next && frame.lights && sameLights(next, frame.lights))) {
+      frame.lights = next;
+      wake(backdrop);
+    }
+  }
+
+  if (changed) oweCover(doc);
+}
+
+const owners = new Set<Element>();
+const GROUP_ATTRIBUTE = 'data-droplet-glass-group';
+const containers = new WeakMap<Element, number>();
+let containerCount = 0;
+let groupCount = 0;
+let container: Element | null = null;
+const corner = { x: 0, y: 0 };
+const spot = { x: 0, y: 0 };
+// The outline's box in viewport CSS px, and the part of it on screen
+const shape: Box = { left: 0, top: 0, right: 0, bottom: 0 };
+const seen: Box = { left: 0, top: 0, right: 0, bottom: 0 };
+const area: Box = { left: 0, top: 0, right: 0, bottom: 0 };
+
+// Pure over the stored rects; runs once per batch, before the next render
+function cover (set: Backdrops): void {
+  const doc = set.doc;
+  const outlines = stores.get(doc)?.outlines ?? NONE;
+  const restyle = set.qualitySeen !== set.styleGen;
+
+  set.coverOwed = false;
+  set.qualitySeen = set.styleGen;
+  owners.clear();
+
+  for (const outline of outlines) owners.add(outline.owner);
+  for (const backdrop of set.list) backdrop.reach = backdrop.scope ? reachOf(backdrop.scope) : -1;
+
+  for (const outline of outlines) {
+    const depth = depthOf(outline.owner);
+    const prior = covering.get(outline)?.backdrop ?? null;
+
+    outline.group = container ? containerId(container) : 0;
+    const next = pick(set, outline);
+
+    if (depth !== outline.depth) {
+      outline.depth = depth;
+
+      if (prior) {
+        prior.sortOwed = true;
+        wake(prior);
+      }
+    }
+
+    if (prior !== next) {
+      if (prior) uncover(outline);
+      if (next) enter(next, outline);
+
+      repaint(outline.owner);
+    }
+
+    const held = covering.get(outline);
+
+    if (!held) {
+      continue;
+    }
+
+    clipLens(held, outline);
+
+    const group = outline.group === 0 ? 0 : lensGroup(held.backdrop, outline.group, depth);
+
+    if (group !== held.lens.group) {
+      held.lens.group = group;
+      wake(held.backdrop);
+    }
+
+    if (restyle || !held.styled) {
+      const protect = outline.owner.getAttribute('contrast') !== 'none';
+      const quality = lower(readQuality(outline.owner), set.cap);
+
+      held.styled = true;
+
+      if (protect !== held.protect || quality !== held.quality) {
+        held.protect = protect;
+        held.quality = quality;
+        held.lens.quality = quality;
+        reflatten(held);
+        wake(held.backdrop);
+      }
+    }
+
+    if (held.placed !== outline.placed || held.rectSeen !== held.backdrop.rectGen || held.version !== outline.version) {
+      held.placed = outline.placed;
+      held.rectSeen = held.backdrop.rectGen;
+      held.version = outline.version;
+      wake(held.backdrop);
+
+      // A report made elsewhere on the canvas, or at another size, does not describe what is behind
+      if (held.own && stale(held, outline)) {
+        held.own = null;
+        reflatten(held);
+        repaint(outline.owner);
+      }
+    }
+  }
+
+  owners.clear();
+
+  for (const backdrop of set.list) {
+    if (!backdrop.sortOwed) continue;
+
+    // Stable, so equal depths keep the order they entered in
+    backdrop.frame.lenses.sort((a, b) => a.outline.depth - b.outline.depth);
+    backdrop.sortOwed = false;
+  }
+}
+
+/* The backdrop that draws this outline's lens: the deepest scope over it, then the later registration */
+function pick (set: Backdrops, outline: Outline): Backdrop | null {
+  if (outline.version === 0 || !outline.frame.isConnected || outline.owner.ownerDocument !== set.doc || !visible(set, outline)) {
+    return null;
+  }
+
+  let best: Backdrop | null = null;
+
+  for (const backdrop of set.list) {
+    if (best && backdrop.reach < best.reach) continue;
+    if (!inside(backdrop)) continue;
+    if (backdrop.scope && !within(outline.owner, backdrop.scope)) continue;
+
+    best = backdrop;
+  }
+
+  return best;
+}
+
+/* Writes `shape` and `seen`; false when no part of the outline is on screen */
+function visible (set: Backdrops, outline: Outline): boolean {
+  if (!extent(outline, shape)) {
+    return false;
+  }
+
+  const clip = clippings.get(outline);
+
+  seen.left = Math.max(shape.left, 0, clip?.left ?? -Infinity);
+  seen.top = Math.max(shape.top, 0, clip?.top ?? -Infinity);
+  seen.right = Math.min(shape.right, set.viewW, clip?.right ?? Infinity);
+  seen.bottom = Math.min(shape.bottom, set.viewH, clip?.bottom ?? Infinity);
+
+  return seen.right > seen.left && seen.bottom > seen.top;
+}
+
+/* Reads `seen`: the visible part lies over the canvas */
+function inside (backdrop: Backdrop): boolean {
+  const rect = backdrop.frame.rect;
+
+  if (!rect || rect.width <= 0 || rect.height <= 0) {
+    return false;
+  }
+
+  return seen.left >= rect.left - INSIDE && seen.top >= rect.top - INSIDE
+    && seen.right <= rect.right + INSIDE && seen.bottom <= rect.bottom + INSIDE;
+}
+
+/* Reads `shape`; the viewport never sets a clip, since the canvas ends the draw there */
+function clipLens (held: Cover, outline: Outline): void {
+  const clip = clippings.get(outline);
+  const rect = held.backdrop.frame.rect!;
+  const lens = held.lens;
+  const cut = clip !== undefined && (clip.left > shape.left + INSIDE || clip.top > shape.top + INSIDE
+    || clip.right < shape.right - INSIDE || clip.bottom < shape.bottom - INSIDE);
+
+  if (!cut) {
+    if (lens.clip !== null) {
+      lens.clip = null;
+      wake(held.backdrop);
+    }
+
+    return;
+  }
+
+  const left = Math.max(shape.left, clip.left);
+  const top = Math.max(shape.top, clip.top);
+  const x = left - rect.left;
+  const y = top - rect.top;
+  const width = Math.min(shape.right, clip.right) - left;
+  const height = Math.min(shape.bottom, clip.bottom) - top;
+  const box = held.clip;
+
+  if (lens.clip === box && Math.abs(box.x - x) <= WRITE_THRESHOLD && Math.abs(box.y - y) <= WRITE_THRESHOLD
+    && Math.abs(box.width - width) <= WRITE_THRESHOLD && Math.abs(box.height - height) <= WRITE_THRESHOLD) {
+    return;
+  }
+
+  box.x = x;
+  box.y = y;
+  box.width = width;
+  box.height = height;
+  lens.clip = box;
+  wake(held.backdrop);
+}
+
+function enter (backdrop: Backdrop, outline: Outline): void {
+  const lens: BackdropLens = { outline, flatten: 1, quality: 'medium', clip: null, group: 0 };
+  const held: Cover = {
+    backdrop, lens,
+    own: null, ax: NaN, ay: NaN, aw: 0, ah: 0, cw: 0, ch: 0,
+    clip: { x: 0, y: 0, width: 0, height: 0 },
+    drawn: false, drawnAt: 0, mated: false,
+    protect: true, quality: 'medium', styled: false,
+    placed: outline.placed, rectSeen: backdrop.rectGen, version: outline.version,
+  };
+
+  covering.set(outline, held);
+  backdrop.frame.lenses.push(lens);
+  backdrop.sortOwed = true;
+  reflatten(held);
+  wake(backdrop);
+}
+
+function uncover (outline: Outline): void {
+  const cover = covering.get(outline);
+
+  if (!cover) {
+    return;
+  }
+
+  const lenses = cover.backdrop.frame.lenses;
+
+  covering.delete(outline);
+  lenses.splice(lenses.indexOf(cover.lens), 1);
+  wake(cover.backdrop);
+  // A host that left its fill to the lens paints it again
+  if (cover.drawn && cover.mated && outline.owner.isConnected) repaint(outline.owner);
+}
+
+/* The outline's bounding box in viewport CSS px; false while its rect is unread or the box has no area */
+function extent (outline: Outline, out: Box): boolean {
+  const box = outline.rect;
+
+  if (!box || outline.frameW <= 0 || outline.frameH <= 0) {
+    return false;
+  }
+
+  const kx = box.width / outline.frameW;
+  const ky = box.height / outline.frameH;
+
+  out.left = Infinity;
+  out.top = Infinity;
+  out.right = -Infinity;
+  out.bottom = -Infinity;
+
+  for (let i = 0; i < 4; i++) {
+    outline.toFrame(i & 1 ? outline.maxX : outline.minX, i & 2 ? outline.maxY : outline.minY, corner);
+    out.left = Math.min(out.left, box.left + corner.x * kx);
+    out.top = Math.min(out.top, box.top + corner.y * ky);
+    out.right = Math.max(out.right, box.left + corner.x * kx);
+    out.bottom = Math.max(out.bottom, box.top + corner.y * ky);
+  }
+
+  return out.right > out.left && out.bottom > out.top;
+}
+
+/* The outline's center in CSS px from the canvas's top left; false while either rect is unread */
+function placement (backdrop: Backdrop, outline: Outline, out: { x: number; y: number }): boolean {
+  const rect = backdrop.frame.rect;
+  const box = outline.rect;
+
+  if (!rect || !box || outline.frameW <= 0 || outline.frameH <= 0) {
+    return false;
+  }
+
+  out.x = box.left + (outline.cx * box.width) / outline.frameW - rect.left;
+  out.y = box.top + (outline.cy * box.height) / outline.frameH - rect.top;
+
+  return true;
+}
+
+/* Pins a per-outline report to where the outline sits and how big it and the canvas are */
+function anchor (held: Cover, outline: Outline): void {
+  const rect = held.backdrop.frame.rect;
+
+  if (!rect || !placement(held.backdrop, outline, spot) || !extent(outline, area)) {
+    held.ax = held.ay = NaN;
+    return;
+  }
+
+  held.ax = spot.x;
+  held.ay = spot.y;
+  held.aw = area.right - area.left;
+  held.ah = area.bottom - area.top;
+  held.cw = rect.width;
+  held.ch = rect.height;
+}
+
+function stale (held: Cover, outline: Outline): boolean {
+  const rect = held.backdrop.frame.rect;
+
+  if (!rect || !placement(held.backdrop, outline, spot) || !extent(outline, area)) {
+    return false;
+  }
+
+  // Reported before both rects were read
+  if (Number.isNaN(held.ax)) {
+    anchor(held, outline);
+    return false;
+  }
+
+  return !(Math.hypot(spot.x - held.ax, spot.y - held.ay) <= REPORT_REACH)
+    || Math.abs(rect.width - held.cw) > WRITE_THRESHOLD || Math.abs(rect.height - held.ch) > WRITE_THRESHOLD
+    || Math.abs(area.right - area.left - held.aw) > REPORT_REACH || Math.abs(area.bottom - area.top - held.ah) > REPORT_REACH;
+}
+
+// The flat tree, as lightsFor() walks it, plus slots: a slotted node's parent is its slot
+function flatParent (node: Node): Node | null {
+  const slot = (node as Partial<Element>).assignedSlot;
+
+  if (slot) {
+    return slot;
+  }
+
+  const parent = node.parentNode;
+
+  return parent && parent.nodeType === 11 && 'host' in parent ? (parent as ShadowRoot).host : parent;
+}
+
+function within (el: Element, scope: Element): boolean {
+  for (let node: Node | null = el; node; node = flatParent(node)) {
+    if (node === scope) return true;
+  }
+
+  return false;
+}
+
+// Glass ancestors in the flat tree, and the nearest group container into `container`; reads `owners`, filled by cover()
+function depthOf (el: Element): number {
+  let depth = 0;
+
+  container = null;
+
+  for (let node = flatParent(el); node; node = flatParent(node)) {
+    if (owners.has(node as Element)) depth += 1;
+    if (!container && node.nodeType === 1 && (node as Element).hasAttribute(GROUP_ATTRIBUTE)) container = node as Element;
+  }
+
+  return depth;
+}
+
+function containerId (el: Element): number {
+  let id = containers.get(el);
+
+  if (id === undefined) {
+    id = ++containerCount;
+    containers.set(el, id);
+  }
+
+  return id;
+}
+
+// One id per container, depth, and backdrop, so the pack merges no pair that differs in any of them
+function lensGroup (backdrop: Backdrop, container: number, depth: number): number {
+  let byDepth = backdrop.groups.get(container);
+
+  if (!byDepth) {
+    byDepth = [];
+    backdrop.groups.set(container, byDepth);
+  }
+
+  return byDepth[depth] ??= ++groupCount;
+}
+
+function reachOf (el: Element): number {
+  let depth = 0;
+
+  for (let node = flatParent(el); node; node = flatParent(node)) depth += 1;
+
+  return depth;
+}
+
+function report (backdrop: Backdrop, outline: Outline | null, darkest: RGB, brightest: RGB): void {
+  // A readback that lands while the canvas is away describes a scene the canvas does not show
+  if (!backdrop.live || backdrop.suspended) {
+    return;
+  }
+
+  if (outline === null) {
+    const first = backdrop.whole === null;
+
+    if (!settle(backdrop.whole ??= { dark: [0, 0, 0], bright: [1, 1, 1] }, darkest, brightest, first)) return;
+
+    let used = false;
+
+    for (const lens of backdrop.frame.lenses) {
+      const held = covering.get(lens.outline)!;
+
+      if (held.own) continue;
+
+      used = true;
+      reflatten(held);
+      repaint(lens.outline.owner);
+    }
+
+    if (used) wake(backdrop);
+
+    return;
+  }
+
+  const held = covering.get(outline);
+
+  if (held?.backdrop !== backdrop) {
+    return;
+  }
+
+  const first = held.own === null;
+
+  anchor(held, outline);
+
+  // Flattening reads the report, so a still backdrop renders once more
+  if (settle(held.own ??= { dark: [0, 0, 0], bright: [1, 1, 1] }, darkest, brightest, first)) {
+    reflatten(held);
+    wake(backdrop);
+    repaint(outline.owner);
+  }
+}
+
+// Sanitized and ordered per channel; stored only past BEHIND_STEP, so a slow drift still lands once it adds up
+function settle (behind: Behind, darkest: RGB, brightest: RGB, force: boolean): boolean {
+  let moved = force;
+
+  for (let i = 0; i < 3 && !moved; i++) {
+    const a = unit(darkest[i], 0);
+    const b = unit(brightest[i], 1);
+
+    moved = Math.abs(Math.min(a, b) - behind.dark[i]!) > BEHIND_STEP || Math.abs(Math.max(a, b) - behind.bright[i]!) > BEHIND_STEP;
+  }
+
+  if (!moved) {
+    return false;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    const a = unit(darkest[i], 0);
+    const b = unit(brightest[i], 1);
+
+    behind.dark[i] = Math.min(a, b);
+    behind.bright[i] = Math.max(a, b);
+  }
+
+  return true;
+}
+
+const unit = (value: number | undefined, fallback: number): number => (Number.isFinite(value) ? Math.min(1, Math.max(0, value!)) : fallback);
+
+// WCAG relative luminance without the arrays luminance() builds
+const lum = (c: readonly number[]): number => 0.2126 * linear(c[0]!) + 0.7152 * linear(c[1]!) + 0.0722 * linear(c[2]!);
+
+// Smoothstep over the log of the backdrop's contrast ratio; unreported counts as the widest spread
+function reflatten (held: Cover): void {
+  const behind = held.own ?? held.backdrop.whole;
+
+  if (!held.protect) {
+    held.lens.flatten = 0;
+    return;
+  }
+
+  if (!behind) {
+    held.lens.flatten = 1;
+    return;
+  }
+
+  const t = Math.min(1, Math.log((lum(behind.bright) + 0.05) / (lum(behind.dark) + 0.05)) / FLATTEN_FULL);
+
+  held.lens.flatten = t * t * (3 - 2 * t);
+}
+
+function wake (backdrop: Backdrop): void {
+  if (!backdrop.live) {
+    return;
+  }
+
+  backdrop.dirty = true;
+  backdrop.engine.request();
+}
+
+// The owner's ink steps only in paint()
+function repaint (owner: Element): void {
+  (owner as Partial<{ requestFrame (): void }>).requestFrame?.();
+}
+
+function keep (list: number[], ms: number): void {
+  list.push(ms);
+
+  if (list.length > TIMINGS) list.shift();
+}
+
+function lower (a: Quality, b: Quality): Quality {
+  return QUALITY_RANK[a] <= QUALITY_RANK[b] ? a : b;
+}
+
+/* Raises the style counter and queues a measure, for a style change no document observer sees, such as one inside a shadow root */
+export function glassStyleChanged (doc: Document): void {
+  const set = backdrops.get(doc);
+
+  if (set) {
+    set.styleGen += 1;
+    queueMeasures(set);
+  }
+}
+
+// Lenses go back to the CSS path; the handle lives on, so a re-parented canvas resumes
+function suspend (backdrop: Backdrop): void {
+  if (backdrop.suspended) {
+    return;
+  }
+
+  backdrop.suspended = true;
+  backdrop.frame.rect = null;
+  backdrop.dirty = true;
+  // The scene it described is gone by the time the canvas returns
+  backdrop.whole = null;
+
+  for (const lens of backdrop.frame.lenses) {
+    covering.delete(lens.outline);
+    repaint(lens.outline.owner);
+  }
+
+  backdrop.frame.lenses.length = 0;
+  // Another backdrop can take the lenses, and nothing else may ask
+  oweCover(backdrop.set.doc);
+}
+
+// A transition on an outline's owner, a registered canvas, or an ancestor of either can move glass or its lens
+function moves (set: Backdrops, target: Element): boolean {
+  for (const outline of stores.get(set.doc)?.outlines ?? NONE) {
+    if (within(outline.owner, target)) return true;
+  }
+
+  for (const backdrop of set.list) {
+    if (within(backdrop.canvas, target)) return true;
+  }
+
+  return false;
+}
+
+function settleMotion (set: Backdrops, target: EventTarget | null): void {
+  const count = set.moving.get(target as Element);
+
+  if (count === undefined) return;
+  if (count > 1) set.moving.set(target as Element, count - 1);
+  else set.moving.delete(target as Element);
+}
+
+// A removed element may never fire its end event, and an infinite one never does
+function stillMoving (set: Backdrops): boolean {
+  for (const target of set.moving.keys()) {
+    if (!target.isConnected || !moves(set, target)) set.moving.delete(target);
+  }
+
+  return set.moving.size > 0;
+}

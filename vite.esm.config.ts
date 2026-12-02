@@ -20,7 +20,8 @@ export default defineConfig({
       entry: {
         droplet: resolve('src/droplet.ts'),
         register: resolve('src/register.ts'),
-        experimental: resolve('src/experimental.ts'),
+        backdrop: resolve('src/backdrop.ts'),
+        'droplet-backdrop': resolve('src/droplet-backdrop.ts'),
         'core/index': resolve('src/core/index.ts'),
         'compat/index': resolve('src/compat/index.ts'),
         ...components,

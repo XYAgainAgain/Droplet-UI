@@ -1,10 +1,10 @@
 // /migration renderer: tables come from the shipped registry and docs data, so they can't drift
 
-import '../../package.js';
+import 'droplet-ui';
 
 import { escapeHTML, wireMotionToggle, wireThemeToggle } from '../shared/common.js';
 
-import * as registry        from '../../dist/droplet.js';
+import * as registry        from 'droplet-ui';
 import { COMPONENTS }       from '../content/data.js';
 
 wireMotionToggle(document.getElementById('motionToggle'));

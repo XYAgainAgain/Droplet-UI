@@ -349,15 +349,17 @@ export class DropletSwitch extends Checkable(DropletElement) {
     track.update(dt);
     thumb.update(dt);
 
+    const slideSettled = Math.abs(this.thumbTarget - this.thumbX) < 0.2 && Math.abs(this.thumbXVelocity) < 0.5;
+
+    this.glassHost?.stir(thumb, !slideSettled || this.pointerId != null);
+
     this.clearCanvas();
-    this.paintBody(track, { fill: this.trackFill(), ring: this.focusRing(), easeKey: 'track' });
+    this.paintBody(track, { fill: this.trackFill(), ring: this.focusRing(), easeKey: 'track', opaque: this.glassHost !== null && this.checked });
     this.paintBody(thumb, {
       fill:    this.thumbFill(),
       cx:      this.thumbX,
       easeKey: 'thumb',
     });
-
-    const slideSettled = Math.abs(this.thumbTarget - this.thumbX) < 0.2 && Math.abs(this.thumbXVelocity) < 0.5;
 
     return !(track.isResting() && thumb.isResting() && slideSettled) || this.pointerId != null;
   }

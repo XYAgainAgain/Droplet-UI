@@ -1,3 +1,4 @@
+import type { GlassRecord } from './glass/record.js';
 import type { RGB } from '../utilities/color.js';
 
 export interface MaterialRecord {
@@ -9,6 +10,7 @@ export interface MaterialRecord {
   transmission: number;
   meniscus: number;
   defaultLight: boolean;
+  glass?: GlassRecord;
 }
 
 export const MATTE: Readonly<MaterialRecord> = Object.freeze({ diffuse: 1, specular: 0, sharpness: 0.5, rim: 0, glint: 0, transmission: 0, meniscus: 0, defaultLight: false });

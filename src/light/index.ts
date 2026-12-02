@@ -22,10 +22,18 @@ const afterimages = new WeakMap<Element | Document, { history: number[]; at: num
 // Scopes with anchored() lights, the only ones where position and scroll matter
 const positionalScopes = new Set<Element | Document>();
 
+// Arrays a scope applied, as against a static or default rig, which says nothing about the scene behind a control
+const declared = new WeakSet<readonly Light[]>();
+
+export function isDeclared (lights: readonly Light[] | null): boolean {
+  return lights !== null && declared.has(lights);
+}
+
 function commit (state: ScopeState, next: readonly Light[], target: Element | Document): void {
   const { lights, owed, wait } = admit(state, next, isDocument(target) ? target : target.ownerDocument);
 
   state.applied = Object.freeze([...lights]);
+  declared.add(state.applied);
 
   if (owed) {
     state.pending = next;
@@ -106,17 +114,38 @@ export function forEachLightSubscriber (callback: (subscriber: LightSubscriber) 
 
 interface Service {
   subscribers: Set<LightSubscriber>;
+  // Rect reads outside the light model, such as glass outlines; each counts as positional
+  measurers: Set<() => void>;
   scrolling: boolean;
   queued: boolean;
+  // A light change is queued, not only a measure, so subscribers repaint
+  lightOwed: boolean;
 }
 
 const services = new WeakMap<Document, Service>();
 
+function serviceOf (doc: Document): Service {
+  let service = services.get(doc);
+
+  if (!service) {
+    service = { subscribers: new Set(), measurers: new Set(), scrolling: false, queued: false, lightOwed: false };
+    services.set(doc, service);
+  }
+
+  return service;
+}
+
 // Every rect read before any repaint, so layout reads never interleave with paints
-function queueRefresh (doc: Document): void {
+function queueRefresh (doc: Document, light = true): void {
   const service = services.get(doc);
 
-  if (!service || service.queued) {
+  if (!service) {
+    return;
+  }
+
+  service.lightOwed ||= light;
+
+  if (service.queued) {
     return;
   }
 
@@ -138,11 +167,21 @@ function refreshService (doc: Document): void {
     return;
   }
 
-  if (positional(doc)) {
+  const light = service.lightOwed;
+
+  service.lightOwed = false;
+
+  if (light && positional(doc)) {
     for (const subscriber of service.subscribers) subscriber.measureLight();
   }
 
-  for (const subscriber of service.subscribers) subscriber.lightsChanged();
+  if (service.measurers.size > 0) {
+    for (const measure of service.measurers) measure();
+  }
+
+  if (light) {
+    for (const subscriber of service.subscribers) subscriber.lightsChanged();
+  }
 
   syncScrollWatch(doc, service);
 }
@@ -171,7 +210,7 @@ function syncScrollWatch (doc: Document, service: Service): void {
     return;
   }
 
-  const wanted = service.subscribers.size > 0 && positional(doc);
+  const wanted = service.measurers.size > 0 || (service.subscribers.size > 0 && positional(doc));
 
   if (wanted === service.scrolling) {
     return;
@@ -190,20 +229,38 @@ function onScroll (event: Event): void {
   const target = event.target as Node | null;
   const doc    = target && isDocument(target) ? target : target?.ownerDocument;
 
-  if (doc) {
-    queueRefresh(doc);
+  const service = doc ? services.get(doc) : undefined;
+
+  if (!doc || !service) {
+    return;
   }
+
+  // With measurers the watch runs on pages without anchored light, whose subscribers need no repaint
+  queueRefresh(doc, service.measurers.size === 0 || (service.subscribers.size > 0 && positional(doc)));
+}
+
+/* Runs `measure` in the measure phase, after the subscribers' reads and before any repaint, and on every scroll while registered */
+export function watchMeasure (doc: Document, measure: () => void): { queue(): void; remove(): void } {
+  const service = serviceOf(doc);
+
+  service.measurers.add(measure);
+  syncScrollWatch(doc, service);
+
+  return {
+    queue: () => {
+      if (service.measurers.has(measure)) queueRefresh(doc, false);
+    },
+    remove: () => {
+      service.measurers.delete(measure);
+      syncScrollWatch(doc, service);
+    },
+  };
 }
 
 export function subscribeLights (subscriber: LightSubscriber): () => void {
   const doc = subscriber.ownerDocument;
 
-  let service = services.get(doc);
-
-  if (!service) {
-    service = { subscribers: new Set(), scrolling: false, queued: false };
-    services.set(doc, service);
-  }
+  const service = serviceOf(doc);
 
   service.subscribers.add(subscriber);
   everySubscriber.add(subscriber);
@@ -289,6 +346,7 @@ export function setLights (lights: readonly DropletLight[] | null, options: Ligh
     }
 
     state.applied = Object.freeze(normalized);
+    declared.add(state.applied);
     announce(target);
     return;
   }

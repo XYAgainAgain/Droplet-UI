@@ -16,6 +16,21 @@ export interface DropletComponent {
   deferrable?: boolean;
 }
 
+// Returns true to ask for another frame; dt is the tick's clamped step in s
+export type AfterFrameCallback = (dt: number, now: number) => boolean;
+
+export interface AfterFrameHandle {
+  // Asks for one more frame, waking the loop if it sleeps
+  request(): void;
+  remove(): void;
+}
+
+interface AfterEntry {
+  callback: AfterFrameCallback;
+  // Set only when added during the after-phase, so it first runs on the next tick
+  since: number;
+}
+
 // Share of the frame interval spent before resting motion yields
 const BUDGET_SHARE = 0.5;
 
@@ -29,25 +44,58 @@ class DropletEngine {
   // Yielded last tick, so they run this tick whatever the budget
   private deferred = new Map<DropletComponent, number>();
   private running = false;
+  private scheduled = false;
+  // The last tick ended with no component, so the next wake() is a cold wake even while after-callbacks tick
+  private bodiless = true;
   private lastTime = 0;
   // s; the shortest recent frame interval, rising 5% a frame toward slower samples; 240 Hz until one is seen,
   // so a first wake never steps longer than one display frame
   private interval = 1 / 240;
   private fresh = false;
+  // Runs after every component each tick; only the asking ones keep the loop awake
+  private after = new Set<AfterEntry>();
+  private asking = new Set<AfterEntry>();
+  private tick = 0;
+  private inAfter = false;
 
   constructor () {
-    this.loop = this.loop.bind(this);
+    this.loop    = this.loop.bind(this);
+    this.onFrame = this.onFrame.bind(this);
   }
 
   wake (component: DropletComponent): void {
-    this.active.add(component);
-
-    if (!this.running) {
-      this.running  = true;
+    if (this.bodiless) {
+      this.bodiless = false;
       this.fresh    = true;
       this.lastTime = performance.now();
-      requestAnimationFrame(this.loop);
     }
+
+    this.active.add(component);
+    this.start();
+  }
+
+  // Registering asks for one frame
+  afterFrame (callback: AfterFrameCallback): AfterFrameHandle {
+    const entry: AfterEntry = { callback, since: this.inAfter ? this.tick : -1 };
+
+    this.after.add(entry);
+
+    const request = (): void => {
+      if (!this.after.has(entry)) return;
+
+      this.asking.add(entry);
+      this.start();
+    };
+
+    request();
+
+    return {
+      request,
+      remove: () => {
+        this.after.delete(entry);
+        this.asking.delete(entry);
+      },
+    };
   }
 
   // Moves an awake component to the front of the next tick, for input that must paint first
@@ -120,12 +168,57 @@ class DropletEngine {
     }
 
     this.visited.clear();
+    this.runAfter(dt, now);
+    this.tick++;
+    this.bodiless = this.active.size === 0;
 
-    if (this.active.size > 0) {
-      requestAnimationFrame(this.loop);
+    if (this.active.size > 0 || this.asking.size > 0) {
+      this.schedule();
     } else {
       this.running = false;
     }
+  }
+
+  private start (): void {
+    if (this.running) return;
+
+    this.running  = true;
+    this.fresh    = true;
+    this.lastTime = performance.now();
+    this.schedule();
+  }
+
+  // One pending frame at most, even when loop() is called from outside
+  private schedule (): void {
+    if (this.scheduled) return;
+
+    this.scheduled = true;
+    requestAnimationFrame(this.onFrame);
+  }
+
+  private onFrame (now: number): void {
+    this.scheduled = false;
+    this.loop(now);
+  }
+
+  private runAfter (dt: number, now: number): void {
+    this.inAfter = true;
+
+    for (const entry of this.after) {
+      if (entry.since === this.tick) continue;
+
+      // A request() made inside the callback survives a false return
+      this.asking.delete(entry);
+
+      try {
+        if (entry.callback(dt, now) && this.after.has(entry)) this.asking.add(entry);
+      } catch (error) {
+        this.asking.delete(entry);
+        console.error(`${LOG_PREFIX} after-frame error`, error);
+      }
+    }
+
+    this.inAfter = false;
   }
 
 }

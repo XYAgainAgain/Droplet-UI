@@ -1,0 +1,712 @@
+import type { DropletBody } from '../core/index.js';
+import { anchored, flashGuarded, PLAIN_LIGHTS, surfaceGate } from '../light/index.js';
+import type { Light } from '../light/index.js';
+import { relightAfter } from '../light/relight.js';
+import type { Relightable } from '../light/relight.js';
+import { foldLayerTier, GlassLayer } from '../material/glass/css.js';
+import type { LayerTier } from '../material/glass/css.js';
+import { boundTone } from '../material/glass/fill.js';
+import type { GlassInkState } from '../material/glass/fill.js';
+import { INK_ATTRIBUTE, INK_COLOR } from '../material/glass/ink.js';
+import { Outline } from '../material/glass/outline.js';
+import { GLASS_GRID, glassLevels, glassShade, glowBound, paintGlass, rimAlpha, ringBounds, shadeKey } from '../material/glass/paint.js';
+import type { GlowBound } from '../material/glass/paint.js';
+import { dropLook, GlassReader, lookBase, lookLight, noticeLook } from '../material/glass/reader.js';
+import type { GlassInk, GlassRecord } from '../material/glass/record.js';
+import { glassStyleChanged, lensDrawn, lensMerged, outlineChanged, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from '../material/glass/registry.js';
+import { flagTier, glassTier, holdTier, joinGlass, leaveGlass, noticeTier, opaqueReason, surfaceTier } from '../material/glass/tier.js';
+import type { GlassMember } from '../material/glass/tier.js';
+import { glassShades } from '../material/lit/cache.js';
+import type { LitPlace } from '../material/lit/index.js';
+import { isLegacy } from '../registry/index.js';
+import type { Quality } from '../resolve/index.js';
+import type { RGB, RGBA } from '../utilities/color.js';
+
+import { readQuality } from './configure.js';
+import type { PointRing } from './painter.js';
+
+export type RenderingTier = 'lens' | 'refract' | 'mirror' | 'blur' | 'tint' | 'opaque';
+
+export interface GlassPaint {
+  // null for a track painted outside a body
+  body: DropletBody | null;
+  ctx: CanvasRenderingContext2D;
+  path: Path2D;
+  // A scratch ring the next projection overwrites
+  points: PointRing;
+  place: LitPlace;
+  surface: string;
+  opaque: boolean;
+  lights: readonly Light[] | null;
+  // A track's filled part, canvas x in CSS px; it paints opaque in its color, clipped to path
+  span?: { from: number; to: number; color: string };
+}
+
+// The element members glass paint reads; DropletElement has them all
+export interface GlassOwner extends HTMLElement {
+  readonly body: DropletBody | null;
+  readonly canvas: HTMLCanvasElement | null;
+  readonly lightRects: WeakMap<HTMLCanvasElement, DOMRect>;
+  readonly frameDt: number;
+  readonly idleWatched?: boolean;
+  readonly renderingTier: RenderingTier | null;
+  textColorCache: RGB | null | undefined;
+  lightMoving: boolean;
+  rgbaTuple (expr: string): RGBA;
+  requestFrame (): void;
+  measureLight (): void;
+}
+
+// One surface: its tone, bounded for the preferred ink, and its ink and fill state
+interface Part {
+  surface: string;
+  ink: GlassInk;
+  rgb: number;
+  tone: RGB;
+  css: string;
+  state: GlassInkState;
+  epoch: number;
+}
+
+const BLACK: RGB = [0, 0, 0];
+
+// The resting ripple bends only the membrane, so an idling body is still once its press, tilt, and wave settle
+function moving (owner: GlassOwner, body: DropletBody): boolean {
+  if (body.isResting()) return false;
+  if (!owner.idleWatched) return true;
+
+  const s = body.state;
+
+  return s.pointerActive || body.waveActive || Math.abs(s.clickDepth) > 1e-3 || Math.abs(s.insidePress) > 1e-3 || Math.abs(s.insideCurveHold) > 1e-3
+    || Math.abs(s.rotateZ) > 1e-4 || Math.abs(s.tiltX) > 1e-3 || Math.abs(s.tiltY) > 1e-3;
+}
+
+/** A canvas element's glass state, created only while its material resolves to glass. */
+export class GlassHost implements GlassMember {
+
+  record: Readonly<GlassRecord>;
+
+  // contrast="none" turns the fill's protection off; the ink still adapts
+  protect = true;
+  quality: Quality = 'medium';
+
+  constructor (readonly host: GlassOwner, record: Readonly<GlassRecord>) {
+    this.record = record;
+    this.reader = new GlassReader(host, () => host.requestFrame(), this.onMeasure);
+    // The first event waits for the first paint, which resolves the layer and the lens
+    flagTier(host, 'attribute');
+    joinGlass(this, host.ownerDocument);
+  }
+
+  /* A preference flip: the next paint strips or restores the layer, outline, fill, and ink */
+  prefer (): void {
+    this.host.requestFrame();
+  }
+
+  /* The record with the element's knobs applied */
+  update (record: Readonly<GlassRecord>): void {
+    const protect = this.host.getAttribute('contrast') !== 'none';
+    const quality = readQuality(this.host);
+    const key     = JSON.stringify(record);
+
+    if (quality !== this.quality || key !== this.recordKey || protect !== this.protect) {
+      if (this.painted) noticeTier(this.host, 'attribute');
+      else flagTier(this.host, 'attribute');
+    }
+
+    this.recordKey = key;
+
+    if (record.ink !== this.record.ink || record.fill !== this.record.fill || protect !== this.protect) this.reader.epoch++;
+    if (protect !== this.protect) this.host.requestFrame();
+
+    this.record = record;
+    this.protect = protect;
+    this.quality = quality;
+
+    for (const outline of this.outlines.values()) {
+      if (outline.look) noticeLook(outline, lookBase(outline, record, outline.look.tint, protect));
+    }
+
+    this.reader.owePage();
+    // A document observer sees no attribute change on a host inside a shadow root
+    glassStyleChanged(this.host.ownerDocument);
+  }
+
+  private recordKey = '';
+  private painted = false;
+
+  /* True when glass painted the surface, so the lit and matte paths sit out */
+  paint (input: GlassPaint): boolean {
+    const owner  = this.host;
+    const doc    = owner.ownerDocument;
+    const reason = opaqueReason(doc);
+
+    this.captureOutline(input, reason === null);
+    const label  = input.body !== null && input.body === owner.body;
+    const now    = performance.now();
+
+    const outline = this.outlines.get(input.body);
+
+    if (reason === 'forced-colors') {
+      if (outline) dropLook(outline);
+      this.layers.get(input.body)?.hold(false, this.record, false);
+      this.showInk(null);
+      return false;
+    }
+
+    this.reader.pageDue(now);
+
+    const ownInk = (owner.constructor as { textOnFill?: boolean }).textOnFill === false;
+
+    // An accent part paints at full alpha through the lit and matte paths, which a glass host's record still drives
+    if (input.opaque && !(label && ownInk)) {
+      if (outline) dropLook(outline);
+      this.layers.get(input.body)?.hold(false, this.record, false);
+      if (label) this.showInk(null);
+      return false;
+    }
+
+    const key  = input.body ?? input.points;
+    const part = this.partFor(key, input.surface);
+    const thin = reason === 'reduced-transparency';
+
+    // An opaque part or page shows no glass, so it has no lens under it
+    if (outline && (thin || input.opaque)) dropLook(outline);
+    else if (outline) lookBase(outline, this.record, part.tone, this.protect);
+
+    if (!thin) this.step(part, input.lights, outline);
+
+    this.holdLayer(input, outline, thin);
+
+    const ink = thin ? this.record.ink : part.state.ink;
+
+    if (label) this.showInk(ink);
+    else if (input.body && input.ctx.canvas !== owner.canvas) this.showPanelInk(input.body, input.ctx.canvas, ink);
+
+    if (input.opaque) return false;
+
+    const { ctx, place, points } = input;
+    const canvas = ctx.canvas;
+    const size   = this.sizes.get(canvas);
+
+    if (!size) this.sizes.set(canvas, [place.cssW, place.cssH]);
+    else if (place.cssW !== size[0] || place.cssH !== size[1]) {
+      size[0] = place.cssW;
+      size[1] = place.cssH;
+      this.reader.owePage();
+    }
+
+    const bounds = ringBounds(points);
+    const shade  = this.shadeInput;
+    const rect   = 'getBoundingClientRect' in canvas ? owner.lightRects.get(canvas as HTMLCanvasElement) : undefined;
+    const unitX  = rect && place.cssW > 0 ? rect.width / place.cssW : 1;
+    const unitY  = rect && place.cssH > 0 ? rect.height / place.cssH : 1;
+    const cos    = Math.cos(place.rotation);
+    const sin    = Math.sin(place.rotation);
+    const midX   = (bounds.x + bounds.w / 2) * place.scaleX;
+    const midY   = (bounds.y + bounds.h / 2) * place.scaleY;
+    const halfW  = (bounds.w / 2) * place.scaleX;
+    const halfH  = (bounds.h / 2) * place.scaleY;
+
+    // sizeCanvas() drops the rects, and a point light or region aims wrong until one is measured again
+    if (!rect && input.lights?.some(anchored) && 'getBoundingClientRect' in canvas) this.oweRect(canvas as HTMLCanvasElement);
+
+    shade.key = key;
+    shade.points = points;
+    shade.bounds = bounds;
+    shade.layoutW = input.body?.width ?? bounds.w;
+    shade.layoutH = input.body?.height ?? bounds.h;
+    shade.glass = this.record;
+    shade.lights = input.lights;
+    // Mirrors the viewport box in paintLit (src/material/lit/paint.ts)
+    shade.viewX = (rect?.left ?? 0) + (place.centerX + cos * midX - sin * midY) * unitX;
+    shade.viewY = (rect?.top ?? 0) + (place.centerY + sin * midX + cos * midY) * unitY;
+    shade.extentX = (Math.abs(cos) * halfW + Math.abs(sin) * halfH) * unitX;
+    shade.extentY = (Math.abs(sin) * halfW + Math.abs(cos) * halfH) * unitY;
+    shade.measured = !!rect;
+    shade.rotation = place.rotation;
+
+    if (glassShade(ctx, shade, now) === 'pending') owner.lightMoving = true;
+
+    const entry = glassShades.get(key);
+    const alpha = thin ? 1 : part.state.fill;
+    const glow  = outline?.look && lensDrawn(outline) ? this.glowOf(part.tone, entry) : null;
+    const gain  = entry && (entry.rim || entry.spec || glow) && input.lights && flashGuarded(input.lights) ? this.gate(key, entry, bounds, part.tone, alpha, input.lights, now, glow) : 1;
+
+    if (outline?.look) lookLight(outline, shadeKey(entry), gain);
+
+    // The last pass drew this lens merged, so this frame's pass draws the fill and rim on the merged outline instead
+    const merged = !!outline?.look && lensMerged(outline);
+
+    if (outline) this.handOver(outline, merged, part.tone, ctx.globalAlpha * alpha, rimAlpha(entry, gain));
+
+    paintGlass(ctx, input.path, points, part.css, alpha, entry, input.span, bounds, gain, merged);
+    shade.key = this;
+    shade.points = null as unknown as PointRing;
+    shade.lights = null;
+
+    return true;
+  }
+
+  private glow: GlowBound = { rgb: [0, 0, 0], sunX: 0, sunY: 0, cap: null };
+
+  // The fill as part.css rounds it, at the alpha the canvas would paint it; zeros while the canvas paints both
+  private handOver (outline: Outline, merged: boolean, tone: RGB, alpha: number, rim: number): void {
+    const fill = outline.fill;
+    let changed = false;
+
+    for (let c = 0; c < 4; c++) {
+      const v = !merged ? 0 : c < 3 ? Math.round(tone[c]! * 255) / 255 : alpha;
+
+      if (fill[c] !== v) {
+        fill[c] = v;
+        changed = true;
+      }
+    }
+
+    if (outline.rim !== (merged ? rim : 0)) {
+      outline.rim = merged ? rim : 0;
+      changed = true;
+    }
+
+    if (changed) outlineChanged(outline);
+  }
+
+  // The drawn lens's glow under the fill; null when it adds nothing
+  private glowOf (tone: RGB, entry: ReturnType<typeof glassShades.get>): GlowBound | null {
+    const reader = this.reader;
+    const glow   = glowBound(this.record, tone, shadeKey(entry), this.protect && reader.reported ? reader.brightest : null, this.glow);
+
+    return glow.rgb[0] > 0 || glow.rgb[1] > 0 || glow.rgb[2] > 0 ? glow : null;
+  }
+
+  // The light gain that keeps every sampled point clear of a general flash, as the lit path holds its lights
+  private gate (key: object, entry: NonNullable<ReturnType<typeof glassShades.get>>, bounds: { x: number; y: number; w: number; h: number }, tone: RGB, alpha: number, lights: readonly Light[], now: number, glow: GlowBound | null): number {
+    const back   = this.back;
+    const levels = this.levels;
+    const gate   = surfaceGate(this.host, key, GLASS_GRID, this.host.ownerDocument, now, () => glassLevels(undefined, bounds, tone, alpha, back, 0, []));
+    // The plain stand-in lands on the fill alone, which is what an unlit paint draws next
+    const plain  = lights === PLAIN_LIGHTS;
+    const want   = plain ? 0 : 1;
+    const asked  = gate.check(glassLevels(entry, bounds, tone, alpha, back, want, levels, glow));
+    let   gain   = want;
+
+    if (!asked.ok) {
+      relightAfter(this.host as unknown as Relightable, asked.wait);
+
+      const fits = (g: number): boolean => gate.check(glassLevels(entry, bounds, tone, alpha, back, g, levels, glow)).ok;
+
+      if (gate.gain < 1 && fits(gate.gain)) gain = gate.gain;
+      else {
+        let lo = 0;
+        let hi = 1;
+
+        for (let i = 0; i < 10; i++) {
+          const mid = (lo + hi) / 2;
+
+          if (fits(mid)) lo = mid;
+          else hi = mid;
+        }
+
+        gain = [lo, gate.gain, 0].find(fits) ?? 0;
+      }
+
+      glassLevels(entry, bounds, tone, alpha, back, gain, levels, glow);
+    }
+
+    gate.record(levels, plain && gain === 0 ? 1 : gain, plain, gain !== want);
+
+    return gain;
+  }
+
+  private parts = new WeakMap<object, Part>();
+
+  private partFor (key: object, surface: string): Part {
+    const part = this.parts.get(key);
+    const ink  = this.record.ink;
+
+    if (part && part.surface === surface && part.ink === ink) return part;
+
+    // Easing an alpha moves the string, not the tone, and a tone change keeps the ink state's hysteresis
+    const [r, g, b] = this.host.rgbaTuple(surface);
+    const rgb = (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
+
+    if (part && part.ink === ink && part.rgb === rgb) {
+      part.surface = surface;
+      return part;
+    }
+
+    const tone = boundTone(ink, [r / 255, g / 255, b / 255]);
+    const css  = `rgb(${Math.round(tone[0] * 255)}, ${Math.round(tone[1] * 255)}, ${Math.round(tone[2] * 255)})`;
+
+    if (part) {
+      Object.assign(part, { surface, ink, rgb, tone, css });
+      return part;
+    }
+
+    const fresh: Part = { surface, ink, rgb, tone, css, state: { ink, fill: 0 }, epoch: -1 };
+
+    this.parts.set(key, fresh);
+
+    return fresh;
+  }
+
+  private step (part: Part, lights: readonly Light[] | null, outline: Outline | undefined): void {
+    const reader = this.reader;
+
+    reader.behind(lights, outline);
+    this.back = reader.darkest;
+
+    // A repaint steps by zero and the engine drops a wake asked for inside a frame, so both keep an owed fill moving
+    if (reader.step(this.record, part, this.host.frameDt, this.protect)) {
+      this.host.lightMoving = true;
+      this.host.requestFrame();
+    }
+  }
+
+  private shownInk: GlassInk | null = null;
+
+  private showInk (ink: GlassInk | null): void {
+    if (ink === null) this.clearPanels();
+    if (ink === this.shownInk) return;
+
+    this.shownInk = ink;
+    this.host.textColorCache = undefined;
+
+    if (ink) this.host.setAttribute(INK_ATTRIBUTE, ink);
+    else this.host.removeAttribute(INK_ATTRIBUTE);
+  }
+
+  // A body on its own canvas, such as a select's panel, gives its ink to the element around that canvas
+  private panels = new Map<HTMLElement, GlassInk>();
+
+  // By body, since an opaque page publishes no outline to find the panel through
+  private panelOf = new WeakMap<DropletBody, HTMLElement>();
+
+  private showPanelInk (body: DropletBody, canvas: CanvasRenderingContext2D['canvas'], ink: GlassInk): void {
+    const panel = 'parentElement' in canvas ? canvas.parentElement : null;
+
+    if (!panel || this.panels.get(panel) === ink) return;
+
+    this.panels.set(panel, ink);
+    this.panelOf.set(body, panel);
+
+    for (const name of ['color', '--droplet-label', '--jelly-label']) panel.style.setProperty(name, INK_COLOR[ink]);
+  }
+
+  private clearPanel (panel: HTMLElement): void {
+    for (const name of ['color', '--droplet-label', '--jelly-label']) panel.style.removeProperty(name);
+
+    this.panels.delete(panel);
+  }
+
+  private clearPanels (): void {
+    for (const panel of [...this.panels.keys()]) this.clearPanel(panel);
+  }
+
+  private shadeInput = {
+    key: this as object, points: null as unknown as PointRing, bounds: { x: 0, y: 0, w: 0, h: 0 }, layoutW: 0, layoutH: 0,
+    glass: null as unknown as Readonly<GlassRecord>, lights: null as readonly Light[] | null, viewX: 0, viewY: 0, extentX: 0, extentY: 0, measured: false, rotation: 0,
+  };
+
+  // The darkest bound of the last step, which the flash gate composites over
+  private back: RGB = BLACK;
+  private levels: number[] = [];
+
+  private reader: GlassReader;
+  private rectOwed: HTMLCanvasElement | null = null;
+  private sizes = new WeakMap<object, [number, number]>();
+
+  private oweRect (canvas: HTMLCanvasElement): void {
+    if (this.rectOwed) return;
+
+    this.rectOwed = canvas;
+    this.reader.queueMeasure();
+  }
+
+  private onMeasure = (): void => {
+    const canvas = this.rectOwed;
+
+    if (!canvas) return;
+
+    this.rectOwed = null;
+    this.host.measureLight();
+
+    // A canvas that measures empty stays unaimed, so a hidden one can't loop paint and measure
+    if (this.host.lightRects.has(canvas)) this.host.requestFrame();
+  };
+
+  private unwatch (): void {
+    this.reader.remove();
+    this.showInk(null);
+  }
+
+  // One input reused every frame, so paint() must not keep it past the call
+  private input: GlassPaint = {
+    body: null, ctx: null as unknown as CanvasRenderingContext2D, path: null as unknown as Path2D, points: { x: new Float64Array(2), y: new Float64Array(2), length: 2 },
+    place: { centerX: 0, centerY: 0, cssW: 0, cssH: 0, rotation: 0, scaleX: 1, scaleY: 1 }, surface: '', opaque: false, lights: null,
+  };
+  private trackPoints: PointRing = { x: new Float64Array(2), y: new Float64Array(2), length: 2 };
+  private trackSpan = { from: 0, to: 0, color: '' };
+  private trackPath: Path2D | null = null;
+
+  paintBody (body: DropletBody, ctx: CanvasRenderingContext2D, path: Path2D, points: PointRing, surface: string, opaque: boolean, lights: readonly Light[] | null, centerX: number, centerY: number, cssW: number, cssH: number, scaleX: number, scaleY: number): boolean {
+    const input = this.input;
+
+    input.body = body;
+    input.ctx = ctx;
+    input.path = path;
+    input.points = points;
+    input.surface = surface;
+    input.opaque = opaque;
+    input.lights = lights;
+    input.span = undefined;
+    this.placeAt(centerX, centerY, cssW, cssH, body.state.rotateZ, scaleX, scaleY);
+
+    return this.painting(input);
+  }
+
+  /* A capsule track and its filled span (canvas x, CSS px) */
+  paintTrack (ctx: CanvasRenderingContext2D, x: number, y: number, width: number, height: number, cssW: number, cssH: number, surface: string, lights: readonly Light[] | null, from: number, to: number, color: string): boolean {
+    const input = this.input;
+    const ring = this.trackPoints;
+
+    // A Path2D can't be cleared, so it's rebuilt only when the capsule moves
+    if (!this.trackPath || ring.x[0] !== x || ring.y[0] !== y || ring.x[1] !== x + width || ring.y[1] !== y + height) {
+      ring.x[0] = x;
+      ring.y[0] = y;
+      ring.x[1] = x + width;
+      ring.y[1] = y + height;
+      this.trackPath = new Path2D();
+      this.trackPath.roundRect(x, y, width, height, height / 2);
+    }
+
+    this.trackSpan.from = from;
+    this.trackSpan.to = to;
+    this.trackSpan.color = color;
+    input.body = null;
+    input.ctx = ctx;
+    input.path = this.trackPath;
+    input.points = ring;
+    input.surface = surface;
+    input.opaque = false;
+    input.lights = lights;
+    input.span = this.trackSpan;
+    this.placeAt(0, 0, cssW, cssH, 0, 1, 1);
+
+    return this.painting(input);
+  }
+
+  private painting (input: GlassPaint): boolean {
+    const drew = this.paint(input);
+
+    this.painted = true;
+    noticeTier(this.host);
+
+    return drew;
+  }
+
+  private placeAt (centerX: number, centerY: number, cssW: number, cssH: number, rotation: number, scaleX: number, scaleY: number): void {
+    const place = this.input.place;
+
+    place.centerX = centerX;
+    place.centerY = centerY;
+    place.cssW = cssW;
+    place.cssH = cssH;
+    place.rotation = rotation;
+    place.scaleX = scaleX;
+    place.scaleY = scaleY;
+  }
+
+  // Keyed like the outlines; created at the first blur
+  private layers = new Map<DropletBody | null, GlassLayer>();
+
+  // Bodies an owner moves while the membrane rests: a thumb's slide and scale springs
+  private stirred = new WeakSet<DropletBody>();
+
+  stir (body: DropletBody, moving: boolean): void {
+    if (moving) this.stirred.add(body);
+    else this.stirred.delete(body);
+  }
+
+  // The layer sits before the overhang, with the canvas's box, so the outline's frame px are its px
+  private holdLayer ({ body, ctx, opaque }: GlassPaint, outline: Outline | undefined, thin: boolean): void {
+    const owner = this.host;
+    const mover = body ?? owner.body;
+    // A host below opacity 1 is a backdrop root, so its layer would blur nothing
+    const dimmed = owner.hasAttribute('disabled') || owner.classList.contains('removing');
+    const tier  = outline && !thin && !opaque && !dimmed && this.record.blur > 0 && !isLegacy(owner)
+      ? surfaceTier(null, lensDrawn(outline), this.quality, !!mover && (this.stirred.has(mover) || moving(owner, mover)))
+      : 'tint';
+    let   layer = this.layers.get(body);
+
+    // A lens or an opaque fill replaces the blur at once; only a settle fades it
+    if (tier !== 'blur' || !outline) {
+      layer?.hold(false, this.record, tier === 'tint' && !thin && !opaque && !dimmed);
+      holdTier(owner, layer);
+      // A fading layer still follows the body
+      if (layer?.filtered && outline && this.placeLayer(layer, ctx)) layer.clip(outline);
+      return;
+    }
+
+    if (!layer) {
+      const svg = this.overhang(ctx);
+
+      // A canvas outside the overhang, such as a select's panel, sits inside an opacity transition that would blur nothing
+      if (!svg) return;
+
+      layer = GlassLayer.before(svg);
+      layer.onTier = () => noticeTier(owner, 'ready');
+      this.layers.set(body, layer);
+    }
+
+    if (!this.placeLayer(layer, ctx)) return;
+
+    layer.hold(true, this.record);
+    layer.clip(outline);
+  }
+
+  private overhang (ctx: CanvasRenderingContext2D): Element | null {
+    const frame = 'parentElement' in ctx.canvas ? ctx.canvas.parentElement : null;
+
+    return frame?.localName === 'foreignObject' ? frame.parentElement : null;
+  }
+
+  // False when the canvas has no foreignObject box to copy
+  private placeLayer (layer: GlassLayer, ctx: CanvasRenderingContext2D): boolean {
+    const frame = 'parentElement' in ctx.canvas ? ctx.canvas.parentElement : null;
+
+    if (frame?.localName !== 'foreignObject') return false;
+
+    const x = Number.parseFloat(frame.getAttribute('x') ?? '');
+    const y = Number.parseFloat(frame.getAttribute('y') ?? '');
+    const w = Number.parseFloat(frame.getAttribute('width') ?? '');
+    const h = Number.parseFloat(frame.getAttribute('height') ?? '');
+
+    if (!(Number.isFinite(x) && Number.isFinite(y) && w > 0 && h > 0)) return false;
+
+    layer.place(x, y, w, h);
+
+    return true;
+  }
+
+  private dropLayer (body: DropletBody | null): void {
+    this.layers.get(body)?.remove();
+    this.layers.delete(body);
+  }
+
+  // Outlines, keyed by body; null is the track
+  private outlines = new Map<DropletBody | null, Outline>();
+
+  // Place is in the painted canvas's CSS px, so a body on a second canvas (the select panel) frames by that one
+  // An opaque page publishes nothing, so a preference flip drops the outline and its layer
+  private captureOutline ({ body, ctx, points, place }: GlassPaint, eligible: boolean): void {
+    const canvas = ctx.canvas;
+
+    if (!canvas.isConnected) {
+      return;
+    }
+
+    let outline = this.outlines.get(body);
+
+    if (outline?.frame !== canvas || !eligible) {
+      if (outline) {
+        dropLook(outline);
+        unpublishOutline(outline);
+        this.outlines.delete(body);
+      }
+
+      this.dropLayer(body);
+
+      if (!eligible || !publishesOutline(this.host)) return;
+
+      outline = new Outline(this.host, canvas);
+      this.outlines.set(body, outline);
+      publishOutline(outline);
+    }
+
+    const wrote = body
+      ? outline.captureRing(points, body, place)
+      : outline.captureRect(
+        place.centerX + (points.x[0]! + points.x[1]!) / 2,
+        place.centerY + (points.y[0]! + points.y[1]!) / 2,
+        (points.x[1]! - points.x[0]!) / 2,
+        (points.y[1]! - points.y[0]!) / 2,
+        (points.y[1]! - points.y[0]!) / 2,
+        place.rotation, place.scaleX, place.scaleY,
+      );
+
+    if (wrote) outlineChanged(outline);
+
+    // A resize without a scroll moves no listener, so the paint that sees the new size asks for a read
+    if (place.cssW !== outline.paintW || place.cssH !== outline.paintH) {
+      if (outline.paintW > 0) remeasureOutline(outline);
+
+      outline.paintW = place.cssW;
+      outline.paintH = place.cssH;
+    }
+  }
+
+  /* For a body that stops painting while the host stays glass, such as a closed panel or a finished blob */
+  forget (body: DropletBody | null): void {
+    const outline = this.outlines.get(body);
+    const panel   = body ? this.panelOf.get(body) : undefined;
+
+    if (panel && this.panels.has(panel)) this.clearPanel(panel);
+
+    this.dropLayer(body);
+
+    if (outline) {
+      dropLook(outline);
+      unpublishOutline(outline);
+      this.outlines.delete(body);
+    }
+
+    if (this.input.body === body) this.release();
+
+    noticeTier(this.host);
+  }
+
+  private dropOutlines (): void {
+    for (const outline of this.outlines.values()) {
+      dropLook(outline);
+      unpublishOutline(outline);
+    }
+
+    this.outlines.clear();
+
+    for (const layer of this.layers.values()) layer.remove();
+
+    this.layers.clear();
+    this.release();
+  }
+
+  // The reused input holds a removed canvas's context until the next paint
+  private release (): void {
+    this.input.body = null;
+    this.input.ctx = null as unknown as CanvasRenderingContext2D;
+    this.input.path = null as unknown as Path2D;
+    this.trackPath = null;
+  }
+
+  // `lens` while a backdrop draws the lens under any of the host's outlines, `blur` while a layer's filter is on
+  get tier (): RenderingTier {
+    let drawn = false;
+    let shown: LayerTier | null = null;
+
+    for (const outline of this.outlines.values()) drawn ||= lensDrawn(outline);
+    for (const layer of this.layers.values()) shown = foldLayerTier(shown, layer.tier);
+
+    return glassTier(this.host.ownerDocument, drawn ? 'lens' : shown ?? 'tint');
+  }
+
+  /* On disconnect and when the material stops being glass */
+  detach (): void {
+    this.dropOutlines();
+    this.unwatch();
+    leaveGlass(this);
+    // A disconnect fires nothing; a material that leaves glass fires null
+    noticeTier(this.host, 'attribute');
+  }
+
+}

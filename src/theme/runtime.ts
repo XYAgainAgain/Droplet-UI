@@ -113,9 +113,10 @@ function syncRootAttributes (root: Element, changed: ReadonlyArray<string | null
 const notifiedModes = new WeakMap<Document, string | null>();
 
 function modeOf (doc: Document): string | null {
-  const root = doc.documentElement;
+  // new Document() has no root element
+  const root = doc.documentElement as Element | null;
 
-  return root.getAttribute('data-droplet-mode') ?? root.getAttribute('data-jelly-mode');
+  return root ? root.getAttribute('data-droplet-mode') ?? root.getAttribute('data-jelly-mode') : null;
 }
 
 // The observer's mirrored write and setThemeMode() find the mode unchanged, so one change notifies once
@@ -211,6 +212,10 @@ function scheduleTokenCheck (doc: Document, notify: boolean): void {
   });
 }
 
+const TRANSPARENCY_ATTRIBUTE = 'data-droplet-transparency';
+// Mirrors TRANSPARENCY_CHANGE in material/glass/tier.ts
+const TRANSPARENCY_CHANGE = 'droplet-transparency-change';
+
 const EVENT_PAIRS: ReadonlyArray<readonly [string, string]> = [
   ['droplet-theme-change', 'jelly-theme-change'],
   ['droplet-motion-change', 'jelly-motion-change'],
@@ -291,7 +296,7 @@ function installThemeWatchers (doc: Document): void {
     notifiedMotions.set(doc, motionOf(doc));
 
     const paired  = ATTRIBUTE_PAIRS.flat();
-    const watched = [...paired, 'dir'];
+    const watched = [...paired, 'dir', TRANSPARENCY_ATTRIBUTE];
 
     // The baseline waits for a frame, so install never forces a style flush
     if (typeof view.requestAnimationFrame === 'function') {
@@ -324,6 +329,7 @@ function installThemeWatchers (doc: Document): void {
         scheduleTokenCheck(doc, false);
       }
 
+      if (names.includes(TRANSPARENCY_ATTRIBUTE)) view.dispatchEvent(new CustomEvent(TRANSPARENCY_CHANGE));
       if (names.includes('style') || names.includes('class')) scheduleTokenCheck(doc, true);
       if (names.includes('dir')) notifyThemeChange();
     });
@@ -382,8 +388,9 @@ export function getThemeMode (): ThemeMode {
   return mode === 'light' || mode === 'dark' ? mode : 'auto';
 }
 
-export function isDarkMode (): boolean {
-  const forced = forcedMode();
+/* With no document, the OS preference, or light where there is none */
+export function isDarkMode (doc: Document | undefined = globalThis.document): boolean {
+  const forced = doc ? modeOf(doc) : null;
 
   if (forced === 'dark') {
     return true;
@@ -393,7 +400,9 @@ export function isDarkMode (): boolean {
     return false;
   }
 
-  return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches;
+  const view = doc?.defaultView ?? globalThis;
+
+  return typeof view.matchMedia === 'function' && view.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
 export function notifyThemeChange (): void {

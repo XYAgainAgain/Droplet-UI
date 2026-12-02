@@ -20,10 +20,13 @@
     </script>
 
     <!-- Paths assume the deployed URL, /migration/ -->
+    <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Regular.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Bold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../docs/shared/site.css" />
     <link rel="stylesheet" href="../docs/migration/migration.css" />
 
-    <link rel="modulepreload" href="../package.js" />
+    <!-- Before any module loads: maps droplet-ui to this page's bundle -->
+    <script type="importmap">{ "imports": { "droplet-ui": "../dist/droplet.js" } }</script>
     <link rel="modulepreload" href="../dist/droplet.js" />
   </head>
 
@@ -169,7 +172,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
 
         <h3 id="diff-dist">dist/jelly.js Re-Exports dist/droplet.js</h3>
         <p>
-          <code>dist/jelly.js</code> is now a one-line re-export of <code>dist/droplet.js</code>. If you consume the package through a bundler or import map, nothing changes. If you vendor that single file by copying it into your project, copy <code>droplet.js</code> beside it, or switch your copy to <code>droplet.js</code> directly.
+          <code>dist/jelly.js</code> is now a one-line re-export of <code>dist/droplet.js</code>. If you consume the package through a bundler or import map, nothing changes. If you vendor that single file by copying it into your project, copy <code>droplet.js</code> beside it, or switch your copy to <code>droplet.js</code> directly. For a page that registers a backdrop, load <code>droplet-backdrop.js</code> instead: it holds the library and <code>droplet-ui/backdrop</code> as one copy.
         </p>
 
         <h3 id="diff-precedence">Token Precedence Favors the Jelly Name</h3>
@@ -362,7 +365,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt>Feel, material, and color attributes</dt>
             <dd>
-              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code> or <code>gloss</code>), <code>color</code>, and the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>). <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
+              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code>, <code>gloss</code>, or <code>glass</code>), <code>color</code>, and the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>), and the material knobs (<code>gloss</code>, <code>clarity</code>, <code>refraction</code>, <code>frost</code>, <code>tint-strength</code>, <code>bezel</code>, <code>contrast</code>). <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
             </dd>
           </div>
           <div>
@@ -380,13 +383,25 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt><code>droplet-ui/core</code></dt>
             <dd>
-              The spring physics engine (<code>JellyBody</code> and friends) without the DOM.
+              The spring physics engine (<code>DropletBody</code> and friends) without the DOM.
             </dd>
           </div>
           <div>
-            <dt><code>droplet-ui/experimental</code></dt>
+            <dt>Scene light</dt>
             <dd>
-              Scene light for lit materials: <code>setLights()</code> with point, directional, and ambient lights per document or scope, and backdrop sampling that lights controls from a canvas. Experimental, so the API can still change.
+              The root import exports <code>setLights()</code> for lit materials. It sets point, directional, and ambient lights per document or per scope.
+            </dd>
+          </div>
+          <div>
+            <dt><code>droplet-ui/backdrop</code></dt>
+            <dd>
+              Backdrop sampling lights controls from the pixels of a canvas behind them. It is a separate import, so a page without a backdrop does not load it. The entry also exports <code>registerBackdrop()</code>, which gives the library a WebGL2 or WebGPU canvas for glass to bend, the two lens passes with their shader sources, and <code>setGlassRefraction()</code>.
+            </dd>
+          </div>
+          <div>
+            <dt>Glass</dt>
+            <dd>
+              <code>material="glass"</code> is <code>smoked</code> in dark mode and <code>lagoon</code> in light mode. Glass over a registered backdrop bends that backdrop in every browser, and glass in one <code>data-droplet-glass-group</code> container merges with near glass there. Forced colors and reduced transparency paint glass opaque. Glass with no registered backdrop blurs the page behind it and does not bend it. To bend the page in Firefox, add <code>data-droplet-glass-source</code> to each element that the glass must bend. Firefox blurs an element without the mark and does not bend it. To bend the page in Chromium, call <code>setGlassRefraction(true)</code> from <code>droplet-ui/backdrop</code>. Safari does not bend the page. The <code>renderingTier</code> property reports what a surface paints, and a <code>droplet-renderingchange</code> event reports each change.
             </dd>
           </div>
         </dl>

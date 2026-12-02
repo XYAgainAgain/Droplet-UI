@@ -81,3 +81,30 @@ test('every dist file the docs pages load exists in the build', () => {
   }
   assert.ok(checked > 0);
 });
+
+// A relative path to the library beside the import map would load a second copy of it
+test('each docs page maps droplet-ui to a bundle that exists, and docs modules import only that name', () => {
+  const pages = { showcase: ['dist/droplet-backdrop.js', ROOT], api: ['dist/droplet.js', join(ROOT, 'api')], migration: ['dist/droplet.js', join(ROOT, 'migration')] };
+  for (const [dir, [bundle, served]] of Object.entries(pages)) {
+    const html = readFileSync(join(ROOT, 'docs', dir, 'index.html'), 'utf8');
+    const maps = [...html.matchAll(/<script type="importmap">([\s\S]*?)<\/script>/g)];
+    assert.equal(maps.length, 1, `${dir} has one import map`);
+    assert.ok(maps[0].index < html.search(/<script type="module"|<link rel="modulepreload"/), `${dir} maps before any module loads`);
+    const address = JSON.parse(maps[0][1]).imports['droplet-ui'];
+    assert.match(address, /^\.{0,2}\//, `${dir} maps droplet-ui to a URL, not a bare name`);
+    const target = resolve(served, address);
+    assert.equal(target, join(ROOT, bundle), `${dir} picks ${bundle}`);
+    assert.ok(existsSync(target), `${dir} maps droplet-ui to ${bundle}, which the build does not produce`);
+    for (const [, ref] of html.matchAll(/<(?:link|script)\b[^>]*(?:href|src)="([^"]*(?:dist\/[^"]*\.js|package\.js))"/g)) {
+      const loaded = ref.startsWith('/') ? join(ROOT, ref) : resolve(served, ref);
+      assert.equal(loaded, target, `${dir} loads ${ref} beside the mapped ${bundle}, a second copy of the library`);
+    }
+  }
+  const modules = readdirSync(join(ROOT, 'docs'), { recursive: true })
+    .map((file) => file.replaceAll('\\', '/'))
+    .filter((file) => file.endsWith('.js') && !file.startsWith('content/'));
+  for (const file of modules) {
+    const source = readFileSync(join(ROOT, 'docs', file), 'utf8');
+    assert.doesNotMatch(source, /(?:from\s+|import\s*\(?\s*)['"][./]*(?:package\.js|dist\/)/, `${file} imports the library by path, not as droplet-ui`);
+  }
+});

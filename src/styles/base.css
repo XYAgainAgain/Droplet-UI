@@ -10,6 +10,12 @@
   user-select:                 none;
 }
 
+/* A host ends the ink of the glass panel under it; a component with no fill restores it with inherit. Mirrored in plain.ts */
+:host {
+  --droplet-glass-ink:       initial;
+  --droplet-glass-highlight: initial;
+}
+
 :host([hidden]) {
   display: none;
 }
@@ -45,6 +51,17 @@
   :host :focus-visible {
     outline:        2px solid Highlight;
     outline-offset: 2px;
+  }
+
+  [part~="glass"] {
+    display: none;
+  }
+
+  /* The doubled attribute outranks the ink rule, which comes later in the sheet */
+  :host([data-droplet-glass][data-droplet-glass]) {
+    color:           CanvasText;
+    --droplet-label: CanvasText;
+    --jelly-label:   CanvasText;
   }
 }
 

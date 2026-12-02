@@ -18,6 +18,21 @@ export type { Quality, Resolved, Source, ResolveInputs } from './resolve/index.j
 export { installScopeBridge, readScopedAxis, onScopeChange, AXES } from './cascade/index.js';
 export type { Axis } from './cascade/index.js';
 
+export {
+  canvasPointToViewport,
+  getLights,
+  LIGHT_CHANGE_EVENT,
+  MAX_LIGHTS_PER_CONTROL,
+  MAX_LIGHTS_PER_SCOPE,
+  setLights,
+} from './light/index.js';
+export type { DropletLight, Light, LightColor, LightKind, LightOptions, LightRegion } from './light/index.js';
+export { RENDERING_CHANGE_EVENT } from './material/glass/tier.js';
+export type { RenderingChangeDetail, RenderingReason } from './material/glass/tier.js';
+export type { RenderingTier } from './element/glass.js';
+export { materialRecord } from './material/index.js';
+export type { MaterialRecord } from './material/index.js';
+
 export { ICONS }        from './icons/index.js';
 export { dropletIcon }  from './icons/index.js';
 export type { IconName, IconOptions } from './icons/index.js';

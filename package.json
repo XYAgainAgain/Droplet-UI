@@ -23,7 +23,8 @@
   ],
   "files": [
     "dist",
-    "custom-elements.json"
+    "custom-elements.json",
+    "THIRD-PARTY-NOTICES.md"
   ],
   "main": "./dist/droplet.js",
   "module": "./dist/droplet.js",
@@ -44,10 +45,10 @@
       "import": "./dist/esm/register.js",
       "default": "./dist/esm/register.js"
     },
-    "./experimental": {
-      "types": "./dist/esm/experimental.d.ts",
-      "import": "./dist/esm/experimental.js",
-      "default": "./dist/esm/experimental.js"
+    "./backdrop": {
+      "types": "./dist/esm/backdrop.d.ts",
+      "import": "./dist/esm/backdrop.js",
+      "default": "./dist/esm/backdrop.js"
     },
     "./compat": {
       "types": "./dist/esm/compat/index.d.ts",
@@ -63,6 +64,11 @@
       "types": "./dist/esm/droplet.d.ts",
       "import": "./dist/esm/droplet.js",
       "default": "./dist/esm/droplet.js"
+    },
+    "./dist/droplet-backdrop.js": {
+      "types": "./dist/esm/droplet-backdrop.d.ts",
+      "import": "./dist/esm/droplet-backdrop.js",
+      "default": "./dist/esm/droplet-backdrop.js"
     },
     "./dist/*": "./dist/*",
     "./package.json": "./package.json",
@@ -85,6 +91,7 @@
     "test:firefox": "vitest run --browser.name=firefox",
     "test:webkit": "vitest run --browser.name=webkit",
     "test:watch": "vitest",
+    "test:deep": "vitest run -c vitest.deep.config.ts --maxWorkers=8 --browser.name=chromium && vitest run -c vitest.deep.config.ts --maxWorkers=8 --browser.name=firefox && vitest run -c vitest.deep.config.ts --maxWorkers=8 --browser.name=webkit",
     "docs:manifest": "cem analyze && node scripts/check-manifest.mjs",
     "docs:data": "node scripts/build-docs-data.mjs",
     "docs": "npm run docs:manifest && npm run docs:data",

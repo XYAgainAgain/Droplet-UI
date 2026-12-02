@@ -2,12 +2,104 @@ import { ensureThemeTokens } from '../theme/index.js';
 import { hostRelink }        from '../theme/relink.js';
 import { motionGain, readKnob } from '../resolve/index.js';
 import { isLegacy }          from '../registry/index.js';
+import { materialRecord }    from '../material/index.js';
+import { applyGlassKnobs, readGlassKnobs } from '../material/glass/knobs.js';
+import { enrollGlass, GlassSurface, unenrollGlass } from '../material/glass/surface.js';
 
 import { HTMLElementBase }   from './base.js';
-import { replayProperties }  from './configure.js';
+import { readNamedAxis, replayProperties } from './configure.js';
+import type { RenderingTier } from './glass.js';
+
+// Mirrors the ink reset in base.css
+const INK_SCOPE = ':host{--droplet-glass-ink:initial;--droplet-glass-highlight:initial}';
 
 /** The base for elements without a soft body: theme tokens in every document it lives in, and one shadow build. */
 export abstract class DropletPlainElement extends HTMLElementBase {
+
+  // The controller that renders glassTargets(); null while the material is not glass
+  glassSurface: GlassSurface | null = null;
+
+  get renderingTier (): RenderingTier | null {
+    return this.glassSurface?.tier ?? null;
+  }
+
+  /* The panels that take glass; a jelly-* tag offers none */
+  glassTargets (): readonly HTMLElement[] {
+    return isLegacy(this) ? [] : this.glassPanels();
+  }
+
+  protected glassPanels (): readonly HTMLElement[] {
+    return [];
+  }
+
+  // Whether a panel is open, so its outline is published
+  protected glassShown (_panel: HTMLElement): boolean {
+    return true;
+  }
+
+  // A panel over the page can't learn what is under it from the page's background colors
+  protected glassFloats (): boolean {
+    return false;
+  }
+
+  protected glassScrim (): HTMLElement | null {
+    return null;
+  }
+
+  protected glassMaterial (): string | null {
+    return readNamedAxis(this, 'material');
+  }
+
+  /* Attaches glass while the material resolves to a glass preset and shows the open panels */
+  syncGlass (): void {
+    if (!this.isConnected) {
+      // Portaling disconnects and reconnects synchronously, and the surface rides through it
+      queueMicrotask(() => {
+        if (!this.isConnected) this.dropGlass();
+      });
+      return;
+    }
+
+    const panels = this.glassTargets();
+    const record = panels.length > 0 ? materialRecord(this.glassMaterial() ?? 'matte', this.ownerDocument) : null;
+
+    if (panels.length > 0) enrollGlass(this);
+    else unenrollGlass(this);
+
+    if (this.glassSurface && (!record?.glass || this.glassSurface.doc !== this.ownerDocument)) {
+      this.glassSurface.detach();
+      this.glassSurface = null;
+    }
+
+    if (!record?.glass) return;
+
+    const glass = applyGlassKnobs(record.glass, readGlassKnobs((name) => this.getAttribute(name)));
+
+    if (this.glassSurface) this.glassSurface.update(glass, record.defaultLight);
+    else this.glassSurface = new GlassSurface(this, glass, record.defaultLight, this.glassFloats(), this.glassScrim());
+
+    this.showGlass();
+  }
+
+  /* Publishes the open panels and withdraws the closed; a component calls it at each open and close */
+  showGlass (): void {
+    if (!this.glassSurface || !this.isConnected) return;
+
+    // A portal move changes the host's root, and with it how the observer reaches the host
+    enrollGlass(this);
+    this.glassSurface.show(this.glassTargets().filter((panel) => this.glassShown(panel)));
+  }
+
+  /* The registry wakes an owner through this when coverage or a backdrop's report changes */
+  requestFrame (): void {
+    this.glassSurface?.wake();
+  }
+
+  private dropGlass (): void {
+    this.glassSurface?.detach();
+    this.glassSurface = null;
+    unenrollGlass(this);
+  }
 
   connectedCallback (): void {
     ensureThemeTokens(this.ownerDocument);
@@ -19,7 +111,7 @@ export abstract class DropletPlainElement extends HTMLElementBase {
 
   // Read per call: the relink depends on the document, which adoption changes
   protected shadowStyle (css: string): string {
-    return `<style>${hostRelink(this.ownerDocument)}${css}</style>`;
+    return `<style>${hostRelink(this.ownerDocument)}${INK_SCOPE}${css}</style>`;
   }
 
   protected buildShadow (css: string, markup = '', delegatesFocus = false): ShadowRoot {

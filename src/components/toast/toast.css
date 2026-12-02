@@ -7,6 +7,10 @@
 
   --droplet-toast-radius: 999px; --jelly-toast-radius: var(--droplet-toast-radius);
   --droplet-toast-font-size: 14px; --jelly-toast-font-size: var(--droplet-toast-font-size);
+
+  /* Toasts float over the page, so nothing from a glass container reaches them */
+  --droplet-glass-fill: initial;
+  --droplet-glass-rim:  initial;
 }
 
 .rail {
@@ -37,10 +41,10 @@
   cursor:         pointer;
   touch-action:   manipulation;
 
-  background:     var(--jelly-color-background-surface, var(--droplet-color-background-surface));
+  background:     var(--droplet-glass-fill, var(--jelly-color-background-surface, var(--droplet-color-background-surface)));
   border:         1px solid var(--jelly-color-border-default, var(--droplet-color-border-default));
   border-radius:  var(--jelly-toast-radius, var(--droplet-toast-radius));
-  box-shadow:     var(--jelly-shadow-overlay, var(--droplet-shadow-overlay));
+  box-shadow:     var(--droplet-glass-rim, 0 0 #0000), var(--jelly-shadow-overlay, var(--droplet-shadow-overlay));
 
   padding-block:        11px;
   padding-inline-start: 14px;
@@ -73,7 +77,7 @@
   height:          22px;
   border-radius:   50%;
   background:      transparent;
-  color:           var(--jelly-color-foreground-muted, var(--droplet-color-foreground-muted));
+  color:           var(--droplet-glass-ink, var(--jelly-color-foreground-muted, var(--droplet-color-foreground-muted)));
   cursor:          pointer;
   display:         inline-flex;
   align-items:     center;
@@ -81,7 +85,7 @@
 }
 
 .close:hover {
-  background: var(--jelly-color-border-default, var(--droplet-color-border-default));
+  background: var(--droplet-glass-highlight, var(--jelly-color-border-default, var(--droplet-color-border-default)));
 }
 
 .close:focus-visible {

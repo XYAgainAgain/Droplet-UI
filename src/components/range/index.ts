@@ -572,7 +572,10 @@ export class DropletRange extends FormControl(DropletElement) implements DragHos
     let settled = true;
 
     for (const i of [0, 1] as const) {
-      if (!motion[i].step(thumbs[i], dt, this.drag === i, this.motionGain, this.reducedMotion)) settled = false;
+      const resting = motion[i].step(thumbs[i], dt, this.drag === i, this.motionGain, this.reducedMotion);
+
+      this.glassHost?.stir(thumbs[i], !resting || this.drag === i);
+      if (!resting) settled = false;
     }
 
     if (motion[0].x !== previousLow || motion[1].x !== previousHigh) this.reflectKnobs();
@@ -584,8 +587,10 @@ export class DropletRange extends FormControl(DropletElement) implements DragHos
       target.restore();
     };
 
-    paintTrack(this.ctx);
-    this.shadeTrack(this.ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, paintTrack, () => [accent]);
+    if (!this.glassTrack(this.ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, cx + motion[0].x, cx + motion[1].x, accent)) {
+      paintTrack(this.ctx);
+      this.shadeTrack(this.ctx, cx - tW / 2, cy - trackH / 2, tW, trackH, track, paintTrack, () => [accent]);
+    }
 
     for (const i of [0, 1] as const) {
       this.paintBody(thumbs[i], {

@@ -9,6 +9,7 @@ import { registerPreset } from '../../presets/index.js';
 import { defineAll, RegistrationError } from '../../register.js';
 import { defineButton, DropletButton } from './index.js';
 import { defineCompat } from '../../compat/index.js';
+import { GlassHost } from '../../element/glass.js';
 
 defineAll({ strict: false });
 
@@ -79,6 +80,28 @@ test('variant="mint" paints the mint fill on the canvas', async () => {
   expect(Math.abs(pixel[2]! - 70)).toBeLessThan(8);
   expect(pixel[3]).toBe(255);
 
+  host.remove();
+});
+
+test('on glass, an accent or intent fill paints opaque and a neutral fill takes glass', async () => {
+  const opaque = new Map<HTMLElement, boolean>();
+  const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation(function (this: GlassHost, input) {
+    opaque.set(this.host, input.opaque);
+    return false;
+  });
+  const host = mount(`
+    <droplet-button material="glass">Default</droplet-button>
+    <droplet-button material="glass" variant="platinum">Neutral</droplet-button>
+    <droplet-button material="glass" variant="platinum" intent="danger">Intent</droplet-button>
+    <droplet-button material="glass" intent="neutral">Neutral intent</droplet-button>
+    <droplet-button material="glass" variant="graphite" color="#d0f">Pick</droplet-button>
+  `);
+
+  await settle(20);
+
+  expect([...host.children].map((el) => opaque.get(el as HTMLElement))).toEqual([true, false, true, false, true]);
+
+  paint.mockRestore();
   host.remove();
 });
 

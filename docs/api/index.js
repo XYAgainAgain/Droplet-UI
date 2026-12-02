@@ -1,6 +1,6 @@
 // /api renderer: each component in data.js becomes a section of tables; live previews stay in the showcase
 
-import '../../package.js';
+import 'droplet-ui';
 
 import { escapeHTML }       from '../shared/common.js';
 import { formatInlineCode } from '../shared/common.js';

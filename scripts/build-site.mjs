@@ -23,9 +23,9 @@ run('npm run docs');
 rmSync(site, { recursive: true, force: true });
 mkdirSync(site, { recursive: true });
 
-// The single-file bundle and the hosted entry only; the module tree is for packages
+// The single-file bundles and the hosted entry only; the module tree is for packages
 mkdirSync(join(site, 'dist'), { recursive: true });
-for (const file of ['droplet.js', 'droplet.js.map', 'jelly.js']) {
+for (const file of ['droplet.js', 'droplet.js.map', 'droplet-backdrop.js', 'droplet-backdrop.js.map', 'jelly.js']) {
   copyFileSync(join(root, 'dist', file), join(site, 'dist', file));
 }
 copyFileSync(join(root, 'package.js'), join(site, 'package.js'));

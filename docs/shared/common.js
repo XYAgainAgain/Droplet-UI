@@ -1,8 +1,8 @@
-import { dropletIcon }    from '../../package.js';
-import { dropletToast }   from '../../package.js';
-import { setThemeMode } from '../../package.js';
-import { getThemeMode } from '../../package.js';
-import { escapeHTML }   from '../../package.js';
+import { dropletIcon }    from 'droplet-ui';
+import { dropletToast }   from 'droplet-ui';
+import { setThemeMode } from 'droplet-ui';
+import { getThemeMode } from 'droplet-ui';
+import { escapeHTML }   from 'droplet-ui';
 
 export { escapeHTML };
 
