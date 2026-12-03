@@ -3,7 +3,7 @@ import { readQuality } from '../../element/configure.js';
 import type { RenderingTier } from '../../element/glass.js';
 import { isLegacy } from '../../registry/index.js';
 import type { Quality } from '../../resolve/index.js';
-import { defaultRig, flashGuarded, lightGeneration, lightsFor, subscribeLights, surfaceGate } from '../../light/index.js';
+import { defaultRig, flashGuarded, isDeclared, lightGeneration, lightsFor, subscribeLights, surfaceGate } from '../../light/index.js';
 import type { Light } from '../../light/index.js';
 import { resolve } from '../../theme/pick.js';
 import { linear, luma } from '../../utilities/color.js';
@@ -11,18 +11,18 @@ import type { RGB } from '../../utilities/color.js';
 import type { Incidence } from '../common.js';
 import { incidences } from '../incidence.js';
 import { scrimOver } from './behind.js';
-import { foldLayerTier, GlassLayer } from './css.js';
+import { foldLayerTier, GlassLayer, layerWanted } from './css.js';
 import type { LayerTier } from './css.js';
-import { boundTone } from './fill.js';
-import { INK_ATTRIBUTE, INK_COLOR } from './ink.js';
+import { boundTone, LIGHT_CEILING } from './fill.js';
+import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, protects } from './ink.js';
 import { GLASS_KNOBS } from './knobs.js';
 import { Outline } from './outline.js';
-import { glowBound, glowed, keyLight, NO_KEY } from './paint.js';
-import type { GlowBound, KeyLight } from './paint.js';
+import { aimAt, bandsOf, capGain, glareAlpha, keyLight, NO_KEY, NO_SHEEN, reachAt, sheenLit, sheenMix, sheenOf } from './paint.js';
+import type { KeyLight, Sheen } from './paint.js';
 import { dropLook, GlassReader, lookBase, lookLight } from './reader.js';
 import type { InkPart, Veil } from './reader.js';
 import type { GlassInk, GlassRecord } from './record.js';
-import { glassStyleChanged, lensDrawn, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from './registry.js';
+import { glassStyleChanged, lensDrawn, outlineChanged, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from './registry.js';
 import { flagTier, glassTier, holdTier, joinGlass, leaveGlass, noticeTier, opaqueReason, surfaceTier } from './tier.js';
 import type { GlassMember } from './tier.js';
 
@@ -35,15 +35,6 @@ export const SURFACE_HIGHLIGHT = '--droplet-glass-highlight';
 
 // Mirrors the highlight pair in menu.css
 const HIGHLIGHT: Readonly<Record<GlassInk, string>> = Object.freeze({ light: 'rgb(0 0 0 / 0.2)', dark: 'rgb(255 255 255 / 0.32)' });
-
-// Mirrors the rim constants in paint.ts
-const RIM_SHARE = 0.06;
-const RIM_MIN = 1;
-const RIM_MAX = 4;
-const PEAK = 0.9;
-const FAR = 0.15;
-const FLAT = 0.39;
-const RIM_ALPHA = 0.75;
 
 // s; a frame after a stall eases no further than this
 const MAX_DT = 1 / 30;
@@ -85,21 +76,13 @@ interface Panel extends InkPart {
   layer: GlassLayer | null;
   // The rim band's width last written, px; the layer stays inside it
   inset: number;
+  // CSS px of border and padding on the thinnest side, which a free rim shadow stays inside
+  room: number;
   // An in-flow panel's size is changing; a floating one counts as moving while shown
   moving: boolean;
   // NaN until the observer's first delivery, which is no change
   sizedAt: number;
   settle: number;
-}
-
-// One inset band of `ring` alpha all round, and one of `band` alpha offset from the key light (0 under a flat light)
-interface Rim {
-  sheen: RGB;
-  ring: number;
-  band: number;
-  width: number;
-  dirX: number;
-  dirY: number;
 }
 
 const sameVeil = (a: Veil | null, b: Veil | null): boolean => a === b || (!!a && !!b && a.every((v, i) => Math.abs(v - b[i]!) < 0.5 / 255));
@@ -125,7 +108,7 @@ export class GlassSurface implements GlassMember {
     this.update(record, defaultLight);
   }
 
-  /* A preference flip steps every shown panel at once, so the strip or restore lands before the flush */
+  /* Steps every shown panel at once, so a preference flip or a lens let go lands before the flush */
   prefer (): void {
     this.stepAll(0);
     this.wake();
@@ -133,7 +116,7 @@ export class GlassSurface implements GlassMember {
 
   /* The record with the host's knobs applied; also rereads the tone, which a theme or color change moves */
   update (record: Readonly<GlassRecord>, defaultLight: boolean): void {
-    const protect = this.host.getAttribute('contrast') !== 'none';
+    const protect = protects(this.host);
     const key     = JSON.stringify(record);
     const color   = this.host.getAttribute('color')?.trim() ?? '';
     const quality = readQuality(this.host);
@@ -191,7 +174,7 @@ export class GlassSurface implements GlassMember {
       let panel = this.panels.get(el);
 
       if (!panel) {
-        panel = { el, outline: new Outline(this.host, el, true), shown: false, fill: '', rim: '', ink: null, placed: -1, veil: null, gain: 1, gated: false, layer: null, inset: 0, moving: false, sizedAt: Number.NaN, settle: 0, tone: this.tone ?? [0, 0, 0], state: { ink: this.record.ink, fill: 0 }, epoch: -1 };
+        panel = { el, outline: new Outline(this.host, el, true), shown: false, fill: '', rim: '', ink: null, placed: -1, veil: null, gain: 1, gated: false, layer: null, inset: 0, room: 0, moving: false, sizedAt: Number.NaN, settle: 0, tone: this.tone ?? [0, 0, 0], state: { ink: this.record.ink, fill: 0 }, epoch: -1 };
         this.panels.set(el, panel);
         this.sizes ??= this.view && 'ResizeObserver' in this.view ? new (this.view as Window & typeof globalThis).ResizeObserver(this.onSize) : null;
         this.sizes?.observe(el);
@@ -200,6 +183,7 @@ export class GlassSurface implements GlassMember {
       if (!panel.shown) {
         panel.shown = true;
         panel.epoch = -1;
+        panel.room = roomOf(el);
         opened = true;
       }
 
@@ -332,9 +316,9 @@ export class GlassSurface implements GlassMember {
     this.holdLayer(panel);
   }
 
-  // A panel that can blur keeps its layer from its first show, so its stacking holds still while the blur comes and goes
+  // A panel that can take a layer keeps it from its first show, so its stacking holds still while the filter comes and goes
   private holdLayer (panel: Panel, opaque = opaqueReason(this.doc) !== null, eligible = publishesOutline(this.host)): void {
-    const can = eligible && this.record.blur > 0 && this.quality !== 'low' && !isLegacy(this.host);
+    const can = eligible && layerWanted(this.record, this.doc) && this.quality !== 'low' && !isLegacy(this.host);
     const tier = panel.shown && can && !opaque
       ? surfaceTier(null, lensDrawn(panel.outline), this.quality, this.floats || panel.moving)
       : 'tint';
@@ -420,31 +404,41 @@ export class GlassSurface implements GlassMember {
         owed = this.reader.step(record, panel, dt, this.protect) || owed;
       }
 
-      const shown = thin ? record.ink : panel.state.ink;
-      const alpha = thin ? 1 : panel.state.fill;
-      const rim   = this.rimOf(panel.outline, lights);
-      const back  = thin ? this.tone : this.reader.darkest;
-      const glow  = look && lensDrawn(panel.outline) ? this.glowOf() : null;
+      const shown  = thin ? record.ink : panel.state.ink;
+      const alpha  = thin ? 1 : panel.state.fill;
+      // The last pass drew this lens, so the lens draws the fill, rim, and glare in place of the CSS
+      const handed = !!look && lensDrawn(panel.outline);
+      const sheen  = this.sheenOf(panel.outline, lights);
+      const back   = thin ? this.tone : this.reader.darkest;
+
+      sheen.ground = this.over(alpha, this.reader.darkest, this.dark);
 
       panel.gated = lights ? flashGuarded(lights) : panel.gated;
-      panel.gain = panel.gated ? this.gate(panel, rim, alpha, back, now, glow) : 1;
-      owed ||= panel.gain < 1 && (rim !== null || glow !== null);
+      panel.gain = panel.gated ? this.gate(panel, sheen, alpha, back, now) : 1;
+      owed ||= panel.gain < 1 && sheen.weight > 0;
 
-      if (look) lookLight(panel.outline, this.key, panel.gain);
+      if (look) lookLight(panel.outline, this.key, panel.gain, isDeclared(lights), this.protect && !thin && panel.needs === true, panel.state.ink);
 
-      panel.inset = rim && panel.gain > 0 && !thin ? rim.width : 0;
+      handOver(panel.outline, handed, this.tone, alpha);
+
+      // As the canvas host holds it: light ink's limit over the brightest bound, for a shadow that reaches the label region
+      const capped = !handed && this.protect && !thin && panel.state.ink === 'light' ? Math.min(panel.gain, capGain(sheen, this.over(alpha), LIGHT_CEILING)) : panel.gain;
+      const rim  = handed || thin ? '' : rimCss(sheen, panel.gain, capped, panel.room);
+
+      panel.inset = rim ? Math.ceil(Math.max(sheen.fresnel > 0 ? bandsOf(sheen.fresnelSlope, sheen.fresnelHardness, this.bands)[1] : 0, sheen.glare > 0 ? bandsOf(sheen.glareSlope, sheen.glareHardness, this.bands)[1] : 0)) : 0;
       this.holdLayer(panel, thin, eligible);
 
       ink ??= shown;
       panel.placed = panel.outline.placed;
-      this.write(panel, SURFACE_FILL, 'fill', rgba(this.tone, alpha));
-      this.write(panel, SURFACE_RIM, 'rim', rimCss(rim, panel.gain));
+      this.write(panel, SURFACE_FILL, 'fill', handed ? '' : rgba(this.tone, alpha));
+      this.write(panel, SURFACE_RIM, 'rim', rim);
 
       if (panel.ink !== shown) {
         panel.ink = shown;
         panel.el.style.setProperty('color', INK_COLOR[shown]);
         panel.el.style.setProperty(SURFACE_INK, INK_COLOR[shown]);
         panel.el.style.setProperty(SURFACE_HIGHLIGHT, HIGHLIGHT[shown]);
+        panel.el.style.setProperty(HALO_INK_PROPERTY, HALO_COLOR[shown]);
       }
     }
 
@@ -462,27 +456,30 @@ export class GlassSurface implements GlassMember {
     else panel.el.style.removeProperty(property);
   }
 
-  private glow: GlowBound = { rgb: [0, 0, 0], sunX: 0, sunY: 0, cap: null };
+  private bands: [number, number] = [0, 0];
+  private bright: [number, number, number] = [1, 1, 1];
+  private dark: [number, number, number] = [0, 0, 0];
 
-  // The drawn lens's glow under the fill, from the key rimOf() last read; null when it adds nothing
-  private glowOf (): GlowBound | null {
-    const reader = this.reader;
-    const glow   = glowBound(this.record, this.tone!, this.key, this.protect && reader.reported ? reader.brightest : null, this.glow);
+  // The fill at `alpha` over a bound
+  private over (alpha: number, bound: RGB = this.reader.brightest, out = this.bright): RGB {
+    const tone = this.tone!;
 
-    return glow.rgb[0] > 0 || glow.rgb[1] > 0 || glow.rgb[2] > 0 ? glow : null;
+    for (let c = 0; c < 3; c++) out[c] = bound[c]! * (1 - alpha) + tone[c]! * alpha;
+
+    return out;
   }
 
-  // The light gain that keeps every edge sample clear of a general flash, as GlassHost.gate() holds the canvas rim
-  private gate (panel: Panel, rim: Rim | null, alpha: number, back: RGB, now: number, glow: GlowBound | null): number {
+  // The light gain that keeps every edge sample clear of a general flash, as GlassHost.gate() holds the canvas's
+  private gate (panel: Panel, sheen: Readonly<Sheen>, alpha: number, back: RGB, now: number): number {
     const tone   = this.tone!;
     const levels = this.levels;
     const gate   = surfaceGate(this.host, panel, RIM_AT, this.doc, now, () => rimLevels(null, 0, tone, alpha, back, []));
     const want   = 1;
-    const asked  = gate.check(rimLevels(rim, want, tone, alpha, back, levels, glow));
+    const asked  = gate.check(rimLevels(sheen, want, tone, alpha, back, levels));
     let   gain   = want;
 
     if (!asked.ok) {
-      const fits = (g: number): boolean => gate.check(rimLevels(rim, g, tone, alpha, back, levels, glow)).ok;
+      const fits = (g: number): boolean => gate.check(rimLevels(sheen, g, tone, alpha, back, levels)).ok;
 
       if (gate.gain < 1 && fits(gate.gain)) gain = gate.gain;
       else {
@@ -499,46 +496,29 @@ export class GlassSurface implements GlassMember {
         gain = [lo, gate.gain, 0].find(fits) ?? 0;
       }
 
-      rimLevels(rim, gain, tone, alpha, back, levels, glow);
+      rimLevels(sheen, gain, tone, alpha, back, levels);
     }
 
-    gate.record(levels, gain, rim === null && glow === null, gain !== want);
+    gate.record(levels, gain, sheen.weight <= 0, gain !== want);
 
     return gain;
   }
 
   private levels: number[] = [];
 
-  // The key light of the last rimOf() call, which the look takes
+  // The key light of the last sheenOf() call, which the look takes
   private key: KeyLight = { ...NO_KEY, color: [1, 1, 1] };
+  private sheen: Sheen = { ...NO_SHEEN, lift: [1, 1, 1], ground: [0, 0, 0] };
 
-  // The canvas rim's lighting as two inset shadows: an even ring, and a band offset away from the light
-  private rimOf (outline: Outline, lights: readonly Light[] | null): Rim | null {
-    const glass = this.record;
+  private sheenOf (outline: Outline, lights: readonly Light[] | null): Sheen {
+    if (!lights || lights.length === 0) keyLight(UNLIT, this.key);
+    else {
+      const rect = outline.rect;
 
-    if (!lights || lights.length === 0) {
-      keyLight(UNLIT, this.key);
-      return null;
+      keyLight(incidences(lights, rect ? rect.left + rect.width / 2 : 0, rect ? rect.top + rect.height / 2 : 0), this.key);
     }
 
-    const rect    = outline.rect;
-    const seen    = incidences(lights, rect ? rect.left + rect.width / 2 : 0, rect ? rect.top + rect.height / 2 : 0);
-    const key     = keyLight(seen, this.key);
-
-    if (glass.bezel <= 0 || glass.rim <= 0) return null;
-
-    const ambient = this.key.ambient;
-    const power   = this.key.power;
-    const sheen   = this.key.color.map((c) => 1 + (c - 1) * 0.6) as unknown as RGB;
-    const peak    = RIM_ALPHA * clamp(0.5 * glass.rim * (ambient * 0.5 + power * 1.2), 0, PEAK);
-
-    if (peak <= 0) return null;
-
-    const width = clamp(glass.bezel * RIM_SHARE, RIM_MIN, RIM_MAX);
-
-    if (!key || Math.hypot(key.dirX, key.dirY) <= 1e-6) return { sheen, ring: peak * FLAT, band: 0, width, dirX: 0, dirY: 0 };
-
-    return { sheen, ring: peak * FAR, band: peak * (1 - FAR), width, dirX: key.dirX, dirY: key.dirY };
+    return sheenOf(this.record, this.key, isDeclared(lights), 0, this.tone ?? [1, 1, 1], this.sheen);
   }
 
   // A canvas host's lights, the default rig included, as DropletElement.litLights picks them
@@ -674,6 +654,7 @@ export class GlassSurface implements GlassMember {
       panel.el.style.removeProperty('color');
       panel.el.style.removeProperty(SURFACE_INK);
       panel.el.style.removeProperty(SURFACE_HIGHLIGHT);
+      panel.el.style.removeProperty(HALO_INK_PROPERTY);
     }
 
     panel.ink = null;
@@ -692,35 +673,83 @@ export class GlassSurface implements GlassMember {
 
 }
 
-function rimCss (rim: Rim | null, gain: number): string {
-  if (!rim || gain <= 0) return '';
+const cssBands: [number, number] = [0, 0];
 
-  const width = rim.width.toFixed(2);
-  const ring  = `inset 0 0 0 ${width}px ${rgba(rim.sheen, rim.ring * gain)}`;
+// Padding only: an inset box-shadow starts at the padding edge, inside the border
+function roomOf (el: HTMLElement): number {
+  const style = getComputedStyle(el);
 
-  if (rim.band <= 0) return ring;
+  return Math.min(parseFloat(style.paddingLeft) || 0, parseFloat(style.paddingTop) || 0, parseFloat(style.paddingRight) || 0, parseFloat(style.paddingBottom) || 0);
+}
 
-  return `inset ${(-rim.dirX * rim.width).toFixed(2)}px ${(-rim.dirY * rim.width).toFixed(2)}px ${width}px 0 ${rgba(rim.sheen, rim.band * gain)}, ${ring}`;
+// Three inset shadows: the Fresnel all round, then the glare on the edge facing the light and on the edge facing away
+/* A shadow that reaches no deeper than `room` takes `free`; one that reaches the label region takes `capped` */
+function rimCss (sheen: Readonly<Sheen>, free: number, capped: number, room: number): string {
+  if (!(sheen.weight * Math.max(free, capped) > 0)) return '';
+
+  const shadows: string[] = [];
+
+  if (sheen.fresnel > 0) {
+    const [inner, outer] = bandsOf(sheen.fresnelSlope, sheen.fresnelHardness, cssBands);
+    // A spread of `inner` and a blur of `outer − inner` reach about `outer` px inward
+    const w = sheen.weight * (outer <= room ? free : capped);
+    const alpha = Math.min(reachAt(inner / 2, sheen.fresnelSlope, sheen.fresnelHardness) * sheen.fresnel * 0.7 * w, 1);
+
+    if (alpha > 0) shadows.push(`inset 0 0 ${(outer - inner).toFixed(2)}px ${inner.toFixed(2)}px ${rgba(sheen.lift, alpha)}`);
+  }
+
+  if (sheen.glare > 0) {
+    const [inner, outer] = bandsOf(sheen.glareSlope, sheen.glareHardness, cssBands);
+    const reach = reachAt(inner / 2, sheen.glareSlope, sheen.glareHardness);
+    // An offset of `outer` and a blur of `inner` reach about `outer + inner` px inward
+    const w = sheen.weight * (outer + inner <= room ? free : capped);
+
+    for (const side of [1, -1]) {
+      const alpha = glareAlpha(sheen, aimAt(sheen, side) * reach, w);
+
+      if (alpha > 0) shadows.push(`inset ${(-side * sheen.dirX * outer).toFixed(2)}px ${(-side * sheen.dirY * outer).toFixed(2)}px ${inner.toFixed(2)}px 0 rgba(255, 255, 255, ${alpha.toFixed(3)})`);
+    }
+  }
+
+  return shadows.join(', ');
 }
 
 const mixed: [number, number, number] = [0, 0, 0];
 
-// WCAG luminance at each RIM_AT sample of the fill and rimCss(rim, gain) over `back` and any lens glow; writes `out`
-function rimLevels (rim: Rim | null, gain: number, tone: RGB, alpha: number, back: RGB, out: number[], glow: GlowBound | null = null): number[] {
+// Mirrors GlassHost.handOver() in src/element/glass.ts
+function handOver (outline: Outline, handed: boolean, tone: RGB, alpha: number): void {
+  const fill = outline.fill;
+  let changed = outline.handed !== handed;
+
+  outline.handed = handed;
+
+  for (let c = 0; c < 4; c++) {
+    const v = !handed ? 0 : c < 3 ? Math.round(tone[c]! * 255) / 255 : alpha;
+
+    if (fill[c] !== v) {
+      fill[c] = v;
+      changed = true;
+    }
+  }
+
+  if (changed) outlineChanged(outline);
+}
+
+const sheenMixes = { fresnel: 0, glare: 0 };
+
+// Mirrors glassLevels() in paint.ts at the RIM_AT samples; writes `out`
+function rimLevels (sheen: Readonly<Sheen> | null, gain: number, tone: RGB, alpha: number, back: RGB, out: number[]): number[] {
   out.length = RIM_AT.length;
 
   for (let i = 0; i < RIM_AT.length; i++) {
     const [nx, ny] = RIM_AT[i]!;
-    const ring = rim ? rim.ring * gain : 0;
-    // The offset band's cover at the edge, a blur of the inset depth (width × n·dir) over σ = width / 2
-    const band = rim && rim.band > 0 ? rim.band * gain / (1 + Math.exp(-3.4 * (nx * rim.dirX + ny * rim.dirY) / Math.hypot(nx, ny))) : 0;
+
+    if (sheen) sheenMix(sheen, nx, ny, 0.5, gain, sheenMixes);
 
     for (let c = 0; c < 3; c++) {
-      let v = glowed(glow, back[c]!, c, nx, ny, gain) * (1 - alpha) + tone[c]! * alpha;
+      const v = back[c]! * (1 - alpha) + tone[c]! * alpha;
 
-      if (rim) v = v * (1 - ring) + rim.sheen[c]! * ring;
-      if (rim) v = v * (1 - band) + rim.sheen[c]! * band;
-      mixed[c] = linear(clamp(v, 0, 1));
+      mixed[c] = linear(clamp(sheen ? sheenLit(sheen, v, c, sheenMixes.fresnel, sheenMixes.glare) : v, 0, 1));
     }
 
     out[i] = luma(mixed);

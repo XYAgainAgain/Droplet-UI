@@ -1,12 +1,12 @@
 import { describe, it, expect } from 'vitest';
 
-import { GLASS_FIELDS, LAGOON, SMOKED } from './record.js';
+import { CLEAR, GLASS_FIELDS, LAGOON, SMOKED } from './record.js';
 import type { GlassField } from './record.js';
 import { GLASS_KNOBS, applyGlassKnobs, glossSharpness, readGlassKnobs } from './knobs.js';
 import type { GlassKnob } from './knobs.js';
 
 const MOVES: Record<GlassKnob, GlassField[]> = {
-  'gloss':         ['rim', 'spec', 'glow'],
+  'gloss':         ['fresnel', 'glare'],
   'clarity':       ['fill', 'body'],
   'refraction':    ['strength'],
   'frost':         ['blur'],
@@ -16,23 +16,27 @@ const MOVES: Record<GlassKnob, GlassField[]> = {
 
 describe('glass knobs', () => {
   it('leaves the preset exactly as it is at 0.5 or unset', () => {
-    for (const look of [SMOKED, LAGOON]) {
+    for (const look of [CLEAR, SMOKED, LAGOON]) {
       expect(applyGlassKnobs(look, {})).toEqual(look);
       expect(applyGlassKnobs(look, { gloss: 0.5, clarity: null, frost: 0.5 })).toEqual(look);
     }
   });
 
   it('moves each knob\'s fields on both sides of 0.5 and nothing else, for both presets', () => {
-    for (const look of [SMOKED, LAGOON]) {
+    for (const look of [CLEAR, SMOKED, LAGOON]) {
       for (const [knob, fields] of Object.entries(MOVES) as Array<[GlassKnob, GlassField[]]>) {
         const low  = applyGlassKnobs(look, { [knob]: 0.25 });
         const high = applyGlassKnobs(look, { [knob]: 1 });
         const sign = knob === 'clarity' ? -1 : 1;
 
         for (const field of GLASS_FIELDS) {
+          // A field at 0 stays 0 on the side that lowers it
+          const [down, up] = sign > 0 ? [low, high] : [high, low];
+
           if (fields.includes(field)) {
-            expect(sign * (high[field] - look[field]), `${knob} 1 on ${field}`).toBeGreaterThan(0);
-            expect(sign * (look[field] - low[field]), `${knob} 0.25 on ${field}`).toBeGreaterThan(0);
+            expect(up[field] - look[field], `${knob} raising ${field}`).toBeGreaterThan(0);
+            if (look[field] > 0) expect(look[field] - down[field], `${knob} lowering ${field}`).toBeGreaterThan(0);
+            else expect(down[field], `${knob} lowering ${field}`).toBe(0);
           } else {
             expect(high[field]).toBe(look[field]);
           }

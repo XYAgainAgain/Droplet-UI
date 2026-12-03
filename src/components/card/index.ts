@@ -68,6 +68,10 @@ export class DropletCard extends DropletElement {
     return { width, height, radius: Math.min(radius, Math.min(width, height) / 2) };
   }
 
+  override get borderIsOutline (): boolean {
+    return true;
+  }
+
   override surfaceBorder (): Border {
     // The theme border reads as a stray outline around a color= fill
     const picked = this.hasAttribute('data-droplet-pick') && RELATIVE_COLOR();

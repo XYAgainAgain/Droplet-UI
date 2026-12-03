@@ -1,5 +1,6 @@
 import type { PointRing } from '../../element/painter.js';
 import type { Light } from '../../light/index.js';
+import { defaultRig } from '../../light/rig.js';
 import { linear, luma } from '../../utilities/color.js';
 import type { Bounds, Incidence, RGB } from '../common.js';
 import { incidences } from '../incidence.js';
@@ -7,27 +8,20 @@ import { glassShades, reuseShade } from '../lit/cache.js';
 import type { GlassShade, Reuse } from '../lit/cache.js';
 import { overlaps } from '../lit/region.js';
 import type { GlassRecord } from './record.js';
+import { NORMAL_GAIN } from './shader/reference.js';
 
-// Rim band, CSS px, as a share of the bezel: the Fresnel term lives at the steep outer edge
-const RIM_SHARE = 0.06;
-const RIM_MIN = 1;
-const RIM_MAX = 4;
+let defaultLevel = 0;
 
-// Peak alpha of either highlight, so neither ever reads as an opaque stroke
-const PEAK = 0.9;
+/** 0–1: a key light's ambient and power against the default rig's, which scales the lens's glare and Fresnel. */
+export function lightLevel (ambient: number, power: number): number {
+  if (defaultLevel <= 0) {
+    const key: KeyLight = { ...NO_KEY, color: [1, 1, 1] };
 
-// From the lens shader: a rim keeps 15% on the far side and rises as (dot with the sun)^1.5 toward it
-const FAR = 0.15;
+    keyLight(incidences(defaultRig(false), 0, 0), key);
+    defaultLevel = Math.max(1e-3, key.ambient + key.power);
+  }
 
-// The lens shader's mean of the rim term over every azimuth, for a light with no direction
-const FLAT = 0.39;
-
-// One clipped stroke carries the rim
-const RIM_ALPHA = 0.75;
-
-/** The canvas rim's peak alpha at `gain`, which a merged lens draws in its place; 0 with no rim. */
-export function rimAlpha (shade: GlassShade | undefined, gain: number): number {
-  return shade?.rim && gain > 0 ? RIM_ALPHA * gain * shade.rimPeak : 0;
+  return clamp((ambient + power) / defaultLevel, 0, 1) || 0;
 }
 
 // CSS px around the outline in the rest layer, for antialiasing
@@ -83,9 +77,6 @@ export function ringBounds ({ x, y, length }: PointRing, out: Bounds = scratchBo
   return out;
 }
 
-const rgba = (rgb: readonly number[], alpha: number): string =>
-  `rgba(${Math.round(rgb[0]! * 255)}, ${Math.round(rgb[1]! * 255)}, ${Math.round(rgb[2]! * 255)}, ${alpha.toFixed(4)})`;
-
 export interface ShadeInput {
   key: object;
   points: PointRing;
@@ -118,7 +109,7 @@ function reachOf ({ lights, viewX, viewY, extentX, extentY, measured }: ShadeInp
 }
 
 /* The entry is glassShades.get(input.key) afterward; 'pending' asks the caller to keep painting until the size settles */
-export function glassShade (ctx: CanvasRenderingContext2D, input: ShadeInput, now: number): Reuse {
+export function glassShade (input: ShadeInput, now: number): Reuse {
   const { key, bounds, lights, glass, rotation } = input;
   const turn  = Math.round(rotation * 100);
   const reach = reachOf(input);
@@ -138,11 +129,11 @@ export function glassShade (ctx: CanvasRenderingContext2D, input: ShadeInput, no
     bounds: { ...bounds }, lights, glass, turn, spot, reach, rim: null, rimWidth: 0, spec: null, specX: 0, specY: 0, specR: 0,
     rimPeak: 0, rimRgb: [1, 1, 1], dirX: 0, dirY: 0, reachLen: 0, cx: 0, cy: 0, specPeak: 0, specRgb: [1, 1, 1],
     shadedW: input.layoutW, shadedH: input.layoutH, seenW: input.layoutW, seenH: input.layoutH, changedAt: entry?.changedAt ?? -Infinity, pendingAt: Infinity,
-    layer: entry?.layer ?? null, layerKey: new Float64Array(11).fill(NaN), layerFill: '', layerSpan: '', layerX: 0, layerY: 0,
+    layer: entry?.layer ?? null, layerKey: new Float64Array(17).fill(NaN), layerFill: '', layerSpan: '', layerX: 0, layerY: 0,
     lastX: entry?.lastX ?? new Float64Array(0), lastY: entry?.lastY ?? new Float64Array(0), lastLength: 0,
   };
 
-  buildHighlights(ctx, fresh, input);
+  readKey(fresh, input);
   glassShades.set(key, fresh);
 
   return 'miss';
@@ -186,106 +177,18 @@ export function shadeKey (entry: GlassShade | undefined): Readonly<KeyLight> {
   return (entry && shadeKeys.get(entry)) ?? NO_KEY;
 }
 
-function buildHighlights (ctx: CanvasRenderingContext2D, entry: GlassShade, input: ShadeInput): void {
-  const { points, bounds, glass, viewX, viewY, rotation } = input;
+function readKey (entry: GlassShade, input: ShadeInput): void {
   const lights = input.lights?.filter((_, i) => entry.reach & (1 << i)) ?? [];
 
   if (!lights.length) return;
 
-  const seen  = incidences(lights, viewX, viewY, rotation);
   const light: KeyLight = { ...NO_KEY, color: [1, 1, 1] };
-  const key   = keyLight(seen, light);
 
+  keyLight(incidences(lights, input.viewX, input.viewY, input.rotation), light);
   shadeKeys.set(entry, light);
-
-  if (bounds.w <= 0 || bounds.h <= 0 || glass.bezel <= 0) return;
-
-  const hw      = bounds.w / 2;
-  const hh      = bounds.h / 2;
-  const cx      = bounds.x + hw;
-  const cy      = bounds.y + hh;
-  const half    = Math.min(hw, hh);
-  const bezel   = clamp(glass.bezel, 1, Math.max(1, half));
-  const ambient = light.ambient;
-  const power   = light.power;
-  const color   = [...light.color] as unknown as RGB;
-  const sheen   = color.map((c) => 1 + (c - 1) * 0.6) as unknown as RGB;
-  const rimPeak = clamp(0.5 * glass.rim * (ambient * 0.5 + power * 1.2), 0, PEAK);
-  const aimed   = !!key && Math.hypot(key.dirX, key.dirY) > 1e-6;
-
-  entry.rimWidth = clamp(bezel * RIM_SHARE, RIM_MIN, RIM_MAX);
-  entry.cx = cx;
-  entry.cy = cy;
-  entry.rimRgb = sheen;
-  entry.specRgb = color;
-
-  if (rimPeak > 0 && aimed) {
-    // Spans the outline's extent along the light, so the sun-facing edge takes the full peak
-    const reach = Math.max(1, hw * Math.abs(key.dirX) + hh * Math.abs(key.dirY));
-    const rim   = ctx.createLinearGradient(cx - key.dirX * reach, cy - key.dirY * reach, cx + key.dirX * reach, cy + key.dirY * reach);
-
-    for (const t of [0, 0.5, 0.625, 0.75, 0.875, 1]) rim.addColorStop(t, rgba(sheen, rimPeak * rimAt(2 * t - 1)));
-
-    entry.rim = rim;
-    entry.rimPeak = rimPeak;
-    entry.dirX = key.dirX;
-    entry.dirY = key.dirY;
-    entry.reachLen = reach;
-  } else if (rimPeak > 0) {
-    entry.rim = rgba(sheen, rimPeak * FLAT);
-    entry.rimPeak = rimPeak;
-  }
-
-  const specPeak = aimed ? clamp(0.9 * glass.spec * power * (0.3 + 0.7 * key.raking), 0, PEAK) : 0;
-
-  if (specPeak <= 0 || !aimed) return;
-
-  let px = cx;
-  let py = cy;
-
-  if (points.length < 3) {
-    // A two-point ring is a capsule's box, so its support toward the light is on the capsule, not a corner
-    const len = Math.hypot(key.dirX, key.dirY);
-    const ux  = key.dirX / len;
-    const uy  = key.dirY / len;
-
-    px = cx + Math.sign(ux) * (hw - half) + half * ux;
-    py = cy + Math.sign(uy) * (hh - half) + half * uy;
-  } else {
-    let best = -Infinity;
-
-    for (let i = 0; i < points.length; i++) {
-      const along = points.x[i]! * key.dirX + points.y[i]! * key.dirY;
-
-      if (along > best) {
-        best = along;
-        px = points.x[i]!;
-        py = points.y[i]!;
-      }
-    }
-  }
-
-  // Inward from the light-facing edge onto the bezel's curve
-  const inset = Math.min(bezel * 0.3, half * 0.5);
-  const r     = clamp(bezel * 0.45, 3, Math.max(3, half * 0.9));
-  const x     = px - key.dirX * inset;
-  const y     = py - key.dirY * inset;
-  const spec  = ctx.createRadialGradient(x, y, 0, x, y, r);
-
-  spec.addColorStop(0, rgba(color, specPeak));
-  spec.addColorStop(1, rgba(color, 0));
-
-  entry.spec = spec;
-  entry.specX = x;
-  entry.specY = y;
-  entry.specR = r;
-  entry.specPeak = specPeak;
 }
 
-// The rim gradient's value at `along`, -1 on the far side to 1 facing the light
-const rimAt = (along: number): number => FAR + (1 - FAR) * Math.max(0, along) ** 1.5;
-
-// Directions around the outline, at the rim band and on the bezel inside it, then the center; fixed, so the flash gate keeps its history
+// Entries are [cos, sin, band], the center last; fixed so the flash gate keeps its history
 export const GLASS_GRID: ReadonlyArray<readonly [number, number, number]> = Object.freeze([
   ...[0, 1].flatMap((band) => Array.from({ length: 16 }, (_, i) => Object.freeze([Math.cos((i * Math.PI) / 8), Math.sin((i * Math.PI) / 8), band] as const))),
   Object.freeze([0, 0, 2] as const),
@@ -293,77 +196,222 @@ export const GLASS_GRID: ReadonlyArray<readonly [number, number, number]> = Obje
 
 const point: [number, number, number] = [0, 0, 0];
 
-/** The most a drawn lens's glow adds behind the fill: `rgb` at gain 1, on the edge away from (`sunX`, `sunY`), capped per channel at `cap`. */
-export interface GlowBound {
-  rgb: [number, number, number];
-  sunX: number;
-  sunY: number;
-  cap: RGB | null;
+/** The lens's glare and Fresnel at rest, as shade() in shader/glsl.ts lights them. */
+export interface Sheen {
+  // NORMAL_GAIN × the light level; the flash gate's gain scales it
+  weight: number;
+  // Body px, toward the light; the glare peaks where the outline faces it or faces away
+  dirX: number;
+  dirY: number;
+  fresnel: number;
+  fresnelSlope: number;
+  fresnelHardness: number;
+  glare: number;
+  glareSlope: number;
+  glareHardness: number;
+  glarePower: number;
+  opposite: number;
+  // The Fresnel lift's color, white toward the tint; the glare's is white
+  lift: RGB;
+  // What the canvas's glare brightens, for its alphas: the fill over the darkest bound
+  ground: RGB;
 }
 
-// cos(a) − cos(a − δ) ≤ δ, so a sample's direction within 45° of the shader's normal keeps the bound
-const GLOW_PAD = 0.8;
+const DEGREE = Math.PI / 180;
 
-/* Writes `glow` from the look's fields; the lens's glow line, with om² and |N.xy| at their maximum of 1 */
-export function glowBound (glass: Readonly<GlassRecord>, tint: RGB, key: Readonly<KeyLight>, cap: RGB | null, glow: GlowBound): GlowBound {
+/* Writes `out` from the record and the key light; a declared key aims the glare, otherwise the record's angle on screen does */
+export function sheenOf (glass: Readonly<GlassRecord>, key: Readonly<KeyLight>, declared: boolean, rotation: number, tone: RGB, out: Sheen): Sheen {
   const raking = Math.hypot(key.dirX, key.dirY);
-  // The shader drops the glow when the key light has no direction across the screen
-  const lit    = raking > 1e-3 ? key.power * glass.glow * 2.6 : 0;
 
-  for (let c = 0; c < 3; c++) glow.rgb[c] = Math.max(0, key.color[c]! * tint[c]! * lit);
+  if (declared && raking > 1e-6) {
+    out.dirX = key.dirX / raking;
+    out.dirY = key.dirY / raking;
+  } else {
+    const sx = Math.sin(glass.glareAngle * DEGREE);
+    const sy = -Math.cos(glass.glareAngle * DEGREE);
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
 
-  glow.sunX = lit > 0 ? key.dirX / raking : 0;
-  glow.sunY = lit > 0 ? key.dirY / raking : 0;
-  glow.cap = cap;
+    out.dirX = cos * sx + sin * sy;
+    out.dirY = cos * sy - sin * sx;
+  }
 
-  return glow;
+  const mix = clamp(glass.tint * 0.5, 0, 1);
+
+  out.weight = NORMAL_GAIN * lightLevel(key.ambient, key.power);
+  out.fresnel = Math.max(0, glass.fresnel) || 0;
+  out.fresnelSlope = slopeOf(glass.fresnelRange);
+  out.fresnelHardness = glass.fresnelHardness;
+  out.glare = Math.max(0, glass.glare) || 0;
+  out.glareSlope = slopeOf(glass.glareRange);
+  out.glareHardness = glass.glareHardness;
+  out.glarePower = 0.1 + glass.glareConvergence * 2;
+  out.opposite = glass.glareOpposite;
+  out.lift = [1 + (tone[0] - 1) * mix, 1 + (tone[1] - 1) * mix, 1 + (tone[2] - 1) * mix];
+  out.ground = tone;
+
+  return out;
 }
 
-/** Channel `c` of `back` with the glow added at outward direction (`ux`, `uy`) and `gain`. */
-export function glowed (glow: GlowBound | null, back: number, c: number, ux: number, uy: number, gain: number): number {
-  if (!glow || gain <= 0 || glow.rgb[c]! <= 0) return back;
+export const NO_SHEEN: Readonly<Sheen> = Object.freeze({ weight: 0, dirX: 0, dirY: -1, fresnel: 0, fresnelSlope: 1, fresnelHardness: 0, glare: 0, glareSlope: 1, glareHardness: 0, glarePower: 1, opposite: 0, lift: Object.freeze([1, 1, 1]) as unknown as RGB, ground: Object.freeze([0, 0, 0]) as unknown as RGB });
 
-  const length = Math.hypot(ux, uy);
-  const facing = length > 1e-9 ? -(ux * glow.sunX + uy * glow.sunY) / length : 0;
-  const add    = gain * glow.rgb[c]! * clamp(facing + GLOW_PAD, 0, 1);
+// Mirrors edgeReach() in shader/glsl.ts: its factor per CSS px of depth
+const slopeOf = (range: number): number => (500 / Math.max(1, range || 1)) ** 2 / 1500;
 
-  return Math.min(back + add, glow.cap ? Math.max(back, glow.cap[c]!) : 1, 1);
+/** Mirrors edgeReach() in shader/glsl.ts; `depth` is CSS px inside the outline. */
+export function reachAt (depth: number, slope: number, hardness: number): number {
+  return clamp(Math.max(1 - depth * slope + hardness, 0) ** 5, 0, 1);
 }
 
-/** WCAG luminance at each GLASS_GRID point of fill, rim, and specular over `back` and any lens glow, with the light at `gain`; writes `out`. */
-export function glassLevels (shade: GlassShade | undefined, bounds: Bounds, tone: RGB, alpha: number, back: RGB, gain: number, out: number[], glow: GlowBound | null = null): number[] {
-  const hw   = bounds.w / 2;
-  const hh   = bounds.h / 2;
-  const cx   = bounds.x + hw;
-  const cy   = bounds.y + hh;
-  const r    = Math.min(hw, hh) / 2;
-  const rimW = shade?.rimWidth ?? 0;
+/** How far the glare reaches before the band's light: 0–1, by the cosine `c` between the outline's normal and the light. */
+export function aimAt (sheen: Readonly<Sheen>, c: number): number {
+  const aim = c * c * 1.2 * (c < 0 ? sheen.opposite : 1) * sheen.glare;
+
+  return aim > 0 ? clamp(aim ** sheen.glarePower, 0, 1) : 0;
+}
+
+/** Fresnel and glare weights at `depth` for the outline normal (nx, ny); writes `out`. */
+export function sheenMix (sheen: Readonly<Sheen>, nx: number, ny: number, depth: number, gain: number, out: { fresnel: number; glare: number }): { fresnel: number; glare: number } {
+  const w = sheen.weight * gain;
+  const length = Math.hypot(nx, ny);
+  const c = length > 1e-9 ? (nx * sheen.dirX + ny * sheen.dirY) / length : 0;
+
+  out.fresnel = w > 0 ? Math.min(reachAt(depth, sheen.fresnelSlope, sheen.fresnelHardness) * sheen.fresnel * 0.7 * w, 1) : 0;
+  out.glare = w > 0 ? Math.min(aimAt(sheen, c) * reachAt(depth, sheen.glareSlope, sheen.glareHardness) * w, 1) : 0;
+
+  return out;
+}
+
+const mixes = { fresnel: 0, glare: 0 };
+
+/** Channel `c` of `v` with the Fresnel lift and the glare mixed in, in the shader's order. */
+export function sheenLit (sheen: Readonly<Sheen>, v: number, c: number, fresnel: number, glare: number): number {
+  return (v * (1 - fresnel) + sheen.lift[c]! * fresnel) * (1 - glare) + glare;
+}
+
+// Mirrors srgbToLch() and lchToSrgb() in shader/glsl.ts; D65 white
+const D65 = [0.95045592705, 1, 1.08905775076] as const;
+const labF = (x: number): number => (x > 0.00885645167 ? Math.cbrt(x) : 7.78703703704 * x + 0.13793103448);
+const labInverse = (x: number): number => (x > 0.206897 ? x * x * x : 0.12841854934 * (x - 0.137931034));
+const compand = (a: number): number => (a <= 0.0031308 ? 12.92 * a : 1.055 * Math.max(a, 0) ** (1 / 2.4) - 0.055);
+const shine: [number, number, number] = [0, 0, 0];
+
+// The glare's target color over `ground` at strength `glare`
+function shineOver (ground: RGB, glare: number): [number, number, number] {
+  const r = linear(clamp(ground[0], 0, 1));
+  const g = linear(clamp(ground[1], 0, 1));
+  const b = linear(clamp(ground[2], 0, 1));
+  const fx = labF((0.4124 * r + 0.3576 * g + 0.1805 * b) / D65[0]);
+  const fy = labF(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const fz = labF((0.0193 * r + 0.1192 * g + 0.9505 * b) / D65[2]);
+  const a = 500 * (fx - fy);
+  const bb = 200 * (fy - fz);
+  const chroma = Math.hypot(a, bb);
+  const hue = chroma > 1e-6 ? Math.atan2(bb, a) : 0;
+  const l = clamp(116 * fy - 16 + 150 * glare, 0, 120);
+  const c = chroma + 30 * glare;
+  const w = (l + 16) / 116;
+  const x = D65[0] * labInverse(w + (c * Math.cos(hue)) / 500);
+  const y = labInverse(w);
+  const z = D65[2] * labInverse(w - (c * Math.sin(hue)) / 200);
+
+  shine[0] = clamp(compand(3.2406255 * x - 1.537208 * y - 0.4986286 * z), 0, 1);
+  shine[1] = clamp(compand(-0.9689307 * x + 1.8757561 * y + 0.0415175 * z), 0, 1);
+  shine[2] = clamp(compand(0.0557101 * x - 0.2040211 * y + 1.0569959 * z), 0, 1);
+
+  return shine;
+}
+
+/** The alpha of white that brings `sheen.ground` where the lens's glare of strength `glare` brings it, at weight `w`. */
+export function glareAlpha (sheen: Readonly<Sheen>, glare: number, w: number): number {
+  const m = Math.min(glare * w, 1);
+
+  if (!(m > 0)) return 0;
+
+  const target = shineOver(sheen.ground, glare);
+  let sum = 0;
+  let room = 0;
+
+  for (let c = 0; c < 3; c++) {
+    const v = clamp(sheen.ground[c]!, 0, 1);
+
+    sum += m * (target[c]! - v);
+    room += 1 - v;
+  }
+
+  return room > 1e-6 ? clamp(sum / room, 0, 1) : m;
+}
+
+/** Depths, CSS px, where a term's reach falls to 0.75 and to 0.25. */
+export function bandsOf (slope: number, hardness: number, out: [number, number]): [number, number] {
+  out[0] = Math.max(0.5, (1 + hardness - 0.75 ** 0.2) / slope);
+  out[1] = Math.max(out[0] + 0.5, (1 + hardness - 0.25 ** 0.2) / slope);
+
+  return out;
+}
+
+/* The alphas of two stacked clipped strokes, the inner over the outer, whose composite meets `inner` and `outer` */
+function stack (inner: number, outer: number, out: [number, number]): [number, number] {
+  out[1] = clamp(outer, 0, 1);
+  out[0] = out[1] >= 1 ? 0 : clamp(1 - (1 - inner) / (1 - out[1]), 0, 1);
+
+  return out;
+}
+
+// Peak alpha past which a drawn rim stands in for an outline-only border
+const RIM_SHOWN = 0.08;
+
+export function rimShows (sheen: Readonly<Sheen>, gain: number): boolean {
+  const w = sheen.weight * gain;
+
+  if (!(w > 0)) return false;
+
+  return Math.max(sheen.fresnel * 0.7 * w, sheen.glare > 0 ? glareAlpha(sheen, aimAt(sheen, 1), w) : 0) >= RIM_SHOWN;
+}
+
+/** The largest light gain that keeps the brightest drawable composite over `base` under luminance `cap`; 0 when `base` is past it. */
+export function capGain (sheen: Readonly<Sheen>, base: RGB, cap: number): number {
+  const over = (gain: number): boolean => {
+    sheenMix(sheen, sheen.dirX, sheen.dirY, 0, gain, mixes);
+
+    for (let c = 0; c < 3; c++) point[c] = linear(clamp(sheenLit(sheen, base[c]!, c, mixes.fresnel, mixes.glare), 0, 1));
+
+    return luma(point) > cap;
+  };
+
+  if (!over(1)) return 1;
+
+  let lo = 0;
+  let hi = 1;
+
+  for (let i = 0; i < 12; i++) {
+    const mid = (lo + hi) / 2;
+
+    if (over(mid)) hi = mid;
+    else lo = mid;
+  }
+
+  return lo;
+}
+
+/** WCAG luminance at each GLASS_GRID point of the fill over `back`, then the Fresnel and glare at `gain`; writes `out`. */
+export function glassLevels (sheen: Readonly<Sheen> | null, bounds: Bounds, tone: RGB, alpha: number, back: RGB, gain: number, out: number[]): number[] {
+  const hw = bounds.w / 2;
+  const hh = bounds.h / 2;
 
   out.length = GLASS_GRID.length;
 
   for (let i = 0; i < GLASS_GRID.length; i++) {
     const [ux, uy, band] = GLASS_GRID[i]!;
-    const depth = band === 0 ? rimW / 2 : Math.max(rimW * 2, Math.min(hw, hh) * 0.2);
-    const x = band === 2 ? cx : cx + Math.sign(ux) * (hw - r) + r * ux - ux * depth;
-    const y = band === 2 ? cy : cy + Math.sign(uy) * (hh - r) + r * uy - uy * depth;
+    const depth = band === 0 ? 0.5 : Math.max(2, Math.min(hw, hh) * 0.2);
 
-    let rimA  = 0;
-    let specA = 0;
-
-    if (shade && band === 0 && shade.rim) {
-      const along = shade.reachLen > 0 ? ((x - shade.cx) * shade.dirX + (y - shade.cy) * shade.dirY) / shade.reachLen : NaN;
-
-      rimA = RIM_ALPHA * gain * shade.rimPeak * (Number.isNaN(along) ? FLAT : rimAt(clamp(along, -1, 1)));
-    }
-
-    if (shade?.spec) specA = gain * shade.specPeak * Math.max(0, 1 - Math.hypot(x - shade.specX, y - shade.specY) / shade.specR);
+    if (sheen && band !== 2) sheenMix(sheen, ux, uy, depth, gain, mixes);
+    else mixes.fresnel = mixes.glare = 0;
 
     for (let c = 0; c < 3; c++) {
-      let v = glowed(glow, back[c]!, c, ux, uy, gain) * (1 - alpha) + tone[c]! * alpha;
+      const v = back[c]! * (1 - alpha) + tone[c]! * alpha;
 
-      if (shade) v = v * (1 - rimA) + shade.rimRgb[c]! * rimA;
-      if (shade) v = v * (1 - specA) + shade.specRgb[c]! * specA;
-      point[c] = linear(clamp(v, 0, 1));
+      point[c] = linear(clamp(sheen ? sheenLit(sheen, v, c, mixes.fresnel, mixes.glare) : v, 0, 1));
     }
 
     out[i] = luma(point);
@@ -378,17 +426,174 @@ export interface GlassSpan {
   color: string;
 }
 
-function drawSurface (target: CanvasRenderingContext2D, path: Path2D, fill: string, alpha: number, shade: GlassShade | undefined, span: GlassSpan | undefined, bounds: Bounds, gain: number, base: number, merged: boolean): void {
+// Body px along the outline: each ring segment's curve at STEPS points, or a track's capsule
+let edgeX = new Float64Array(0);
+let edgeY = new Float64Array(0);
+const STEPS = 4;
+const CAPSULE_ARC = 12;
+
+function edgeOf ({ x, y, length }: PointRing, tension: number): number {
+  const n = length < 3 ? 2 * CAPSULE_ARC + 2 : length * STEPS;
+
+  if (edgeX.length < n + 1) {
+    edgeX = new Float64Array(2 * n + 2);
+    edgeY = new Float64Array(2 * n + 2);
+  }
+
+  if (length < 3) {
+    // A track's ring is its capsule's box, top left then bottom right, as GlassHost.paintTrack() rounds it
+    const r = Math.abs(y[1]! - y[0]!) / 2;
+    const top = Math.min(y[0]!, y[1]!);
+    const left = Math.min(x[0]!, x[1]!) + r;
+    const right = Math.max(x[0]!, x[1]!) - r;
+    let k = 0;
+
+    for (let i = 0; i <= CAPSULE_ARC; i++) {
+      const a = -Math.PI / 2 + (Math.PI * i) / CAPSULE_ARC;
+
+      edgeX[k] = right + r * Math.cos(a);
+      edgeY[k++] = top + r + r * Math.sin(a);
+    }
+
+    for (let i = 0; i <= CAPSULE_ARC; i++) {
+      const a = Math.PI / 2 + (Math.PI * i) / CAPSULE_ARC;
+
+      edgeX[k] = left + r * Math.cos(a);
+      edgeY[k++] = top + r + r * Math.sin(a);
+    }
+
+    return k;
+  }
+
+  // Mirrors traceRing() in element/painter.ts
+  const t = tension / 6;
+
+  for (let i = 0, k = 0; i < length; i++) {
+    const i0 = (i - 1 + length) % length;
+    const i2 = (i + 1) % length;
+    const i3 = (i + 2) % length;
+    const ax = x[i]!;
+    const ay = y[i]!;
+    const bx = ax + (x[i2]! - x[i0]!) * t;
+    const by = ay + (y[i2]! - y[i0]!) * t;
+    const cx = x[i2]! - (x[i3]! - ax) * t;
+    const cy = y[i2]! - (y[i3]! - ay) * t;
+    const dx = x[i2]!;
+    const dy = y[i2]!;
+
+    for (let j = 0; j < STEPS; j++, k++) {
+      const u = j / STEPS;
+      const v = 1 - u;
+
+      edgeX[k] = v * v * v * ax + 3 * v * v * u * bx + 3 * v * u * u * cx + u * u * u * dx;
+      edgeY[k] = v * v * v * ay + 3 * v * v * u * by + 3 * v * u * u * cy + u * u * u * dy;
+    }
+  }
+
+  return n;
+}
+
+// Glare levels a stroke can take, 1 / GLARE_LEVELS apart; a segment draws in the nearest
+const GLARE_LEVELS = 8;
+const glarePaths: Array<Path2D | null> = [];
+const fresnelBands: [number, number] = [0, 0];
+const glareBands: [number, number] = [0, 0];
+const alphas: [number, number] = [0, 0];
+
+const rgba = (rgb: readonly number[], alpha: number): string =>
+  `rgba(${Math.round(rgb[0]! * 255)}, ${Math.round(rgb[1]! * 255)}, ${Math.round(rgb[2]! * 255)}, ${alpha.toFixed(4)})`;
+
+// The outer band, then the inner over it; clipped, a stroke keeps its inner half, so its width is twice the band's depth
+function band (target: CanvasRenderingContext2D, path: Path2D, color: readonly number[], inner: number, outer: number, bands: readonly [number, number], base: number): void {
+  stack(inner, outer, alphas);
+
+  for (let i = 1; i >= 0; i--) {
+    if (alphas[i]! <= 0) continue;
+
+    target.globalAlpha = base;
+    target.strokeStyle = rgba(color, alphas[i]!);
+    target.lineWidth = 2 * bands[i]!;
+    target.stroke(path);
+  }
+}
+
+/* The Fresnel all round, then the glare along the arcs that face the light or face away, as the lens draws them at rest */
+function drawSheen (target: CanvasRenderingContext2D, path: Path2D, points: PointRing, sheen: Readonly<Sheen>, gain: number, tension: number, base: number): void {
+  const w = sheen.weight * gain;
+
+  target.lineJoin = 'round';
+  target.lineCap = 'butt';
+
+  if (sheen.fresnel > 0) {
+    bandsOf(sheen.fresnelSlope, sheen.fresnelHardness, fresnelBands);
+
+    const k = sheen.fresnel * 0.7 * w;
+
+    band(target, path, sheen.lift, Math.min(reachAt(fresnelBands[0] / 2, sheen.fresnelSlope, sheen.fresnelHardness) * k, 1), Math.min(reachAt((fresnelBands[0] + fresnelBands[1]) / 2, sheen.fresnelSlope, sheen.fresnelHardness) * k, 1), fresnelBands, base);
+  }
+
+  if (sheen.glare <= 0) return;
+
+  const n = edgeOf(points, tension);
+  let area = 0;
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+
+    area += edgeX[i]! * edgeY[j]! - edgeX[j]! * edgeY[i]!;
+  }
+
+  const turn = area >= 0 ? 1 : -1;
+  let last = -1;
+
+  glarePaths.length = 0;
+
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    const dx = edgeX[j]! - edgeX[i]!;
+    const dy = edgeY[j]! - edgeY[i]!;
+    const level = Math.round(aimAt(sheen, (turn * (dy * sheen.dirX - dx * sheen.dirY)) / (Math.hypot(dx, dy) || 1)) * GLARE_LEVELS);
+
+    if (level <= 0) {
+      last = -1;
+      continue;
+    }
+
+    let line = glarePaths[level];
+
+    if (!line) line = glarePaths[level] = new Path2D();
+    if (level !== last) line.moveTo(edgeX[i]!, edgeY[i]!);
+
+    line.lineTo(edgeX[j]!, edgeY[j]!);
+    last = level;
+  }
+
+  bandsOf(sheen.glareSlope, sheen.glareHardness, glareBands);
+
+  const inner = reachAt(glareBands[0] / 2, sheen.glareSlope, sheen.glareHardness);
+  const outer = reachAt((glareBands[0] + glareBands[1]) / 2, sheen.glareSlope, sheen.glareHardness);
+
+  for (let level = 1; level <= GLARE_LEVELS; level++) {
+    const line = glarePaths[level];
+    const aim = level / GLARE_LEVELS;
+
+    if (line) band(target, line, WHITE, glareAlpha(sheen, aim * inner, w), glareAlpha(sheen, aim * outer, w), glareBands, base);
+  }
+}
+
+const WHITE = Object.freeze([1, 1, 1]);
+
+function drawSurface (target: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, sheen: Readonly<Sheen> | null, tension: number, span: GlassSpan | undefined, bounds: Bounds, gain: number, base: number, handed: boolean, capped: number, label: Readonly<Bounds> | null): void {
   target.save();
   target.globalCompositeOperation = 'source-over';
 
-  if (alpha > 0 && !merged) {
+  if (alpha > 0 && !handed) {
     target.globalAlpha = base * alpha;
     target.fillStyle = fill;
     target.fill(path);
   }
 
-  const lit = gain > 0 && !!shade && (!!shade.rim || !!shade.spec);
+  const lit = Math.max(gain, capped) > 0 && !handed && !!sheen && sheen.weight > 0 && (sheen.fresnel > 0 || sheen.glare > 0);
   const showSpan = !!span && span.to !== span.from;
 
   if (showSpan || lit) target.clip(path);
@@ -406,23 +611,32 @@ function drawSurface (target: CanvasRenderingContext2D, path: Path2D, fill: stri
     target.fill();
   }
 
-  if (lit && shade.rim && !merged) {
-    // Clipped, a stroke keeps only its inner half
-    target.strokeStyle = shade.rim;
-    target.lineJoin = 'round';
-    target.globalAlpha = base * RIM_ALPHA * gain;
-    target.lineWidth = shade.rimWidth * 2;
-    target.stroke(path);
-  }
+  if (lit && label && capped < gain) {
+    // Free outside the label region and held to the ink's limit inside it
+    const outside = new Path2D();
 
-  if (lit && shade.spec) {
-    target.globalAlpha = base * gain;
-    target.fillStyle = shade.spec;
-    target.fillRect(shade.specX - shade.specR, shade.specY - shade.specR, shade.specR * 2, shade.specR * 2);
+    outside.rect(bounds.x - LAYER_PAD, bounds.y - LAYER_PAD, bounds.w + 2 * LAYER_PAD, bounds.h + 2 * LAYER_PAD);
+    outside.rect(label.x, label.y, label.w, label.h);
+    target.save();
+    target.clip(outside, 'evenodd');
+    drawSheen(target, path, points, sheen, gain, tension, base);
+    target.restore();
+
+    if (capped > 0) {
+      target.beginPath();
+      target.rect(label.x, label.y, label.w, label.h);
+      target.clip();
+      drawSheen(target, path, points, sheen, capped, tension, base);
+    }
+  } else if (lit) {
+    drawSheen(target, path, points, sheen, label ? gain : capped, tension, base);
   }
 
   target.restore();
 }
+
+// The rest layer's key for no label region; NaN would never match
+const NO_LABEL = 1e30;
 
 // True when the outline matches the last one painted; otherwise records it and spends the rest layer
 function unmoved (shade: GlassShade, { x, y, length }: PointRing): boolean {
@@ -446,8 +660,12 @@ function unmoved (shade: GlassShade, { x, y, length }: PointRing): boolean {
   return false;
 }
 
-/* Fill at `alpha`, the span opaque, then the rim and specular at `gain`, source-over and clipped to path; ctx is in the body's local CSS px. `merged` leaves the fill and rim to the lens */
-export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, shade: GlassShade | undefined, span: GlassSpan | undefined, bounds: Bounds, gain: number, merged = false): void {
+/* Fill at `alpha`, the span opaque, then the Fresnel and glare at `gain`, clipped to path; ctx is in the body's local CSS px.
+   `handed` leaves the fill and light to the lens; `tension` is the curve traceRing() drew the path with; inside `label` the light takes `capped`, and with no label all of it does */
+export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, shade: GlassShade | undefined, span: GlassSpan | undefined, bounds: Bounds, gain: number, handed = false, sheen: Readonly<Sheen> | null = null, tension = 1, capped = gain, label: Readonly<Bounds> | null = null): void {
+  // A handed surface with no span draws nothing; Firefox stalls its WebGL work when a never-drawn layer canvas is drawn each frame
+  if (handed && !(span && span.to !== span.from)) return;
+
   const base = ctx.globalAlpha;
 
   // An unmoved outline draws its whole surface from one image, with no clip and no stroke
@@ -463,15 +681,18 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
       if (w > 0 && h > 0 && w * h <= LAYER_PIXELS) {
         const key  = shade.layerKey;
         const spanKey = span ? span.color : '';
+        // The glare's alpha reads the ground, in 8-bit steps
+        const ground = sheen ? Math.round(clamp(sheen.ground[0], 0, 1) * 255) * 65_536 + Math.round(clamp(sheen.ground[1], 0, 1) * 255) * 256 + Math.round(clamp(sheen.ground[2], 0, 1) * 255) : -1;
         const fresh = key[0] === m.a && key[1] === m.d && key[2] === m.e && key[3] === m.f && key[4] === alpha && key[5] === gain
-          && key[6] === (span?.from ?? 0) && key[7] === (span?.to ?? 0) && key[8] === w * 65_536 + h && key[9] === base && key[10] === +merged && shade.layerFill === fill && shade.layerSpan === spanKey;
+          && key[6] === (span?.from ?? 0) && key[7] === (span?.to ?? 0) && key[8] === w * 65_536 + h && key[9] === base && key[10] === +handed && key[11] === capped
+          && key[12] === (label?.x ?? NO_LABEL) && key[13] === (label?.y ?? NO_LABEL) && key[14] === (label?.w ?? NO_LABEL) && key[15] === (label?.h ?? NO_LABEL) && key[16] === ground && shade.layerFill === fill && shade.layerSpan === spanKey;
 
         if (!fresh || !shade.layer) {
           const layer = (shade.layer ??= (ctx.canvas as HTMLCanvasElement).ownerDocument.createElement('canvas'));
           const lc    = layer.getContext('2d');
 
           if (!lc) {
-            drawSurface(ctx, path, fill, alpha, shade, span, bounds, gain, base, merged);
+            drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label);
             return;
           }
 
@@ -482,7 +703,7 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
           lc.clearRect(0, 0, w, h);
           lc.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
           // Each step takes the caller's alpha, as the live path applies it, so a faded body looks the same from either
-          drawSurface(lc, path, fill, alpha, shade, span, bounds, gain, base, merged);
+          drawSurface(lc, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label);
           key[0] = m.a;
           key[1] = m.d;
           key[2] = m.e;
@@ -493,7 +714,13 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
           key[7] = span?.to ?? 0;
           key[8] = w * 65_536 + h;
           key[9] = base;
-          key[10] = +merged;
+          key[10] = +handed;
+          key[11] = capped;
+          key[12] = label?.x ?? NO_LABEL;
+          key[13] = label?.y ?? NO_LABEL;
+          key[14] = label?.w ?? NO_LABEL;
+          key[15] = label?.h ?? NO_LABEL;
+          key[16] = ground;
           shade.layerFill = fill;
           shade.layerSpan = spanKey;
           shade.layerX = x0;
@@ -512,5 +739,5 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
     }
   }
 
-  drawSurface(ctx, path, fill, alpha, shade, span, bounds, gain, base, merged);
+  drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label);
 }

@@ -137,8 +137,11 @@ function reasonFor (flags: number, before: Sent, tier: RenderingTier | null, len
 
   if (flags & FLAG.backdrop || (before.tier === 'lens') !== (tier === 'lens') || before.lensScale !== lensScale) return 'backdrop';
 
-  // A layer that keeps its filter and only gains its map term
-  return flags & FLAG.ready && LAYERED.has(before.tier) && LAYERED.has(tier) ? 'ready' : 'motion';
+  // A layer that only gains or loses its map term; a layer with no blur shows `tint` until the term lands, and a blur that
+  // settles to `tint` while a map bakes is motion
+  const mapped = (t: RenderingTier | null): boolean => t === 'refract' || t === 'mirror';
+
+  return flags & FLAG.ready && (LAYERED.has(before.tier) || before.tier === 'tint') && (LAYERED.has(tier) || tier === 'tint') && mapped(before.tier) !== mapped(tier) ? 'ready' : 'motion';
 }
 
 function flushTiers (): boolean {

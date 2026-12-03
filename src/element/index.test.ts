@@ -11,14 +11,14 @@ import '../testing/define-all.js';
 import { DropletButton } from '../components/button/index.js';
 import { defineCompat } from '../compat/index.js';
 import { MATTE } from '../material/index.js';
-import { LAGOON, SMOKED } from '../material/glass/record.js';
+import { CLEAR, SMOKED } from '../material/glass/record.js';
 import { setThemeMode } from '../theme/runtime.js';
 import type { PainterFrame } from './index.js';
 import { engine } from '../core/engine.js';
 import { raf } from '../testing/index.js';
 import { backdropProperty } from '../material/glass/capability.js';
 import { refractEngine, setGlassRefraction } from '../material/glass/css.js';
-import { lensesDrawn, outlinesIn, registerBackdrop } from '../material/glass/registry.js';
+import { lensDrawn, lensesDrawn, outlinesIn, registerBackdrop } from '../material/glass/registry.js';
 import { RENDERING_CHANGE_EVENT } from '../material/glass/tier.js';
 import { SURFACE_FILL } from '../material/glass/surface.js';
 import type { RenderingChangeDetail } from '../material/glass/tier.js';
@@ -415,7 +415,8 @@ test('the glass knobs reflect, replay on upgrade, and reach the glass record', a
   expect(early.getAttribute('frost')).toBe('1');
   expect(early.getAttribute('tint-strength')).toBe('0.25');
   expect(marked.getAttribute('tint-strength')).toBe('0.8');
-  expect(early.materialRecordCache.glass!.blur).toBeCloseTo(SMOKED.blur * 4);
+  // The frost floor adds 2 px per step of the dial above 1
+  expect(early.materialRecordCache.glass!.blur).toBeCloseTo(SMOKED.blur * 4 + 2 * 3);
 
   early.refraction = 0.5;
   early.bezel = 1;
@@ -436,7 +437,7 @@ test('the glass knobs reflect, replay on upgrade, and reach the glass record', a
   host.remove();
 });
 
-test('material="glass" follows the theme, and renderingTier is null unless the surface is glass', async () => {
+test('material="glass" is Clear in both modes, and renderingTier is null unless the surface is glass', async () => {
   const host = mount('<droplet-button material="glass">Glass</droplet-button><droplet-button>Matte</droplet-button>');
   await settle();
 
@@ -444,11 +445,11 @@ test('material="glass" follows the theme, and renderingTier is null unless the s
 
   try {
     setThemeMode('dark');
-    expect(glass.materialRecordCache.glass).toEqual(SMOKED);
+    expect(glass.materialRecordCache.glass).toEqual(CLEAR);
     expect(glass.renderingTier).not.toBeNull();
 
     setThemeMode('light');
-    expect(glass.materialRecordCache.glass).toEqual(LAGOON);
+    expect(glass.materialRecordCache.glass).toEqual(CLEAR);
     expect(matte.renderingTier).toBeNull();
 
     glass.material = 'matte';
@@ -598,18 +599,21 @@ describe('droplet-renderingchange', () => {
     expect(of(heard, card)).toEqual([['lens', 'backdrop'], ['tint', 'backdrop']]);
   });
 
-  test('a host leaves its fill and rim to a lens drawn with a mate, and paints both again once it is not', async () => {
-    const host = place('<canvas style="position:fixed;left:0;top:0;width:400px;height:300px"></canvas><div data-droplet-glass-group style="position:fixed;left:20px;top:20px">' + CARD('quality="low"') + '</div>');
+  test('a host leaves its fill and highlights to a drawn lens, and paints them again in the frame the lens lets go', async () => {
+    const host = place('<canvas style="position:fixed;left:0;top:0;width:400px;height:300px"></canvas><div style="position:fixed;left:20px;top:20px">' + CARD('quality="low"') + '</div>');
     const card = host.querySelector('droplet-card') as DropletElement;
-    const state = { mated: true, draw: true };
+    const state = { draw: true, caught: null as number[] | null };
+    let row: () => number[] = () => [];
 
     await until(() => !engineState.running && tierOf(card) === 'tint');
 
     const handle = registerBackdrop({
       canvas: host.firstElementChild as HTMLCanvasElement, api: 'webgl2',
       render: (frame) => {
-        for (const lens of frame.lenses) lens.outline.mates = state.mated ? 1 : 0;
+        const lost = !state.draw && frame.lenses.some((lens) => lensDrawn(lens.outline));
+
         lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), state.draw ? frame.lenses.length : 0);
+        if (lost) state.caught = row();
       },
     });
 
@@ -617,14 +621,16 @@ describe('droplet-renderingchange', () => {
 
     const outline = [...outlinesIn(document)].find((o) => o.owner === card)!;
     const canvas = card.shadowRoot!.querySelector('canvas')!;
-    const row = (): number[] => {
+
+    row = (): number[] => {
       const data = canvas.getContext('2d')!.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1).data;
 
       return Array.from({ length: canvas.width }, (_, x) => data[x * 4 + 3]!);
     };
-    const settled = async (merged: boolean): Promise<number[]> => {
+
+    const settled = async (handed: boolean): Promise<number[]> => {
       handle.request();
-      await until(() => (outline.fill[3] > 0) === merged);
+      await until(() => outline.handed === handed);
       await raf();
       await raf();
       return row();
@@ -632,25 +638,19 @@ describe('droplet-renderingchange', () => {
 
     const left = await settled(true);
 
+    expect(outline.fill[3]).toBeGreaterThan(0);
     expect(outline.fill.slice(0, 3).every((c) => Math.round(c * 255) === c * 255)).toBe(true);
-    expect(outline.rim).toBeGreaterThan(0);
 
-    state.mated = false;
+    state.draw = false;
     const painted = await settled(false);
     // Inside the card's theme border, which stays on the canvas and covers 2 device px
     const first = painted.findIndex((a) => a > 0) + 2;
     const last = painted.length - 1 - [...painted].reverse().findIndex((a) => a > 0) - 2;
 
-    expect(outline.rim).toBe(0);
+    expect(outline.fill[3]).toBe(0);
     expect(Math.max(...left.slice(first, last + 1))).toBe(0);
     expect(Math.min(...painted.slice(first, last + 1))).toBeGreaterThan(0);
-    // The rim's inner band, brighter than the fill beside it
-    expect(painted[first]).toBeGreaterThan(painted[first + 4]!);
-
-    state.mated = true;
-    await settled(true);
-    state.draw = false;
-    expect((await settled(false))).toEqual(painted);
+    expect(state.caught).toEqual(painted);
   });
 
   test('a material or quality change fires with reason attribute', async () => {

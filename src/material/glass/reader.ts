@@ -7,7 +7,7 @@ import type { GlassInkState } from './fill.js';
 import { lightBehind } from './paint.js';
 import type { KeyLight } from './paint.js';
 import { GLASS_FIELDS } from './record.js';
-import type { GlassRecord } from './record.js';
+import type { GlassInk, GlassRecord } from './record.js';
 import { backdropBehind, lensDrawn, outlineChanged } from './registry.js';
 import type { GlassLook, Outline } from './outline.js';
 
@@ -52,11 +52,11 @@ function leaveInFlow (reader: GlassReader, doc: Document): void {
   inFlow.delete(doc);
 }
 
-// Mirrors the tint line in shader/glsl.ts; sRGB-encoded, clamped as the lens's output is
+// Mirrors tinted() in shader/glsl.ts; sRGB-encoded, clamped as the lens's output is
 function tinted (look: GlassLook, c: number, ch: number): number {
   const { glass, tint } = look;
-  const top = Math.max(tint[0], tint[1], tint[2], 1e-3);
-  const v   = c * (1 + (tint[ch]! / top - 1) * glass.tint) * glass.through + tint[ch]! * glass.body;
+  const w = Math.min(1, Math.max(0, glass.tint * 0.8 + glass.body));
+  const v = c * (1 - w) + tint[ch]! * w;
 
   return Math.min(1, Math.max(0, v)) || 0;
 }
@@ -69,7 +69,7 @@ export function lookBase (outline: Outline, glass: Readonly<GlassRecord>, tone: 
   let look = outline.look;
 
   if (!look) {
-    look = outline.look = { glass, tint: [tone[0], tone[1], tone[2]], protect, dirX: 0, dirY: 0, dirZ: 1, color: [1, 1, 1], power: 0, ambient: 0, rimPeak: 0, specPeak: 0, gain: 1 };
+    look = outline.look = { glass, tint: [tone[0], tone[1], tone[2]], protect, dirX: 0, dirY: 0, dirZ: 1, color: [1, 1, 1], power: 0, ambient: 0, declared: false, guard: false, ink: null, gain: 1 };
     owed.add(look);
     return look;
   }
@@ -90,13 +90,14 @@ export function lookBase (outline: Outline, glass: Readonly<GlassRecord>, tone: 
   return look;
 }
 
-/* The key light and the flash gate's gain, then one outlineChanged() when any field moved since the last notice */
-export function lookLight (outline: Outline, key: Readonly<KeyLight>, gain: number): void {
+/* Writes the look's light, ink, guard, and gain; calls outlineChanged() once when any field moved */
+export function lookLight (outline: Outline, key: Readonly<KeyLight>, gain: number, declared: boolean, guard: boolean, ink: GlassInk): void {
   const look = outline.look;
 
   if (!look) return;
 
   if (look.dirX !== key.dirX || look.dirY !== key.dirY || look.dirZ !== key.dirZ || look.power !== key.power || look.ambient !== key.ambient || look.gain !== gain
+    || look.declared !== declared || look.guard !== guard || look.ink !== ink
     || look.color[0] !== key.color[0] || look.color[1] !== key.color[1] || look.color[2] !== key.color[2]) {
     look.dirX = key.dirX;
     look.dirY = key.dirY;
@@ -104,6 +105,9 @@ export function lookLight (outline: Outline, key: Readonly<KeyLight>, gain: numb
     look.power = key.power;
     look.ambient = key.ambient;
     look.gain = gain;
+    look.declared = declared;
+    look.guard = guard;
+    look.ink = ink;
     look.color[0] = key.color[0];
     look.color[1] = key.color[1];
     look.color[2] = key.color[2];
@@ -135,6 +139,8 @@ export interface InkPart {
   tone: RGB;
   state: GlassInkState;
   epoch: number;
+  // The last step's ink needs more than the fill's floor against the bounds
+  needs?: boolean;
 }
 
 /** What is behind a glass host and its inks: the page read, the bounds rule, and settle or step. Canvas and plain glass share it. */
@@ -250,6 +256,8 @@ export class GlassReader {
 
     const floor  = Math.min(1, Math.max(0, record.fill));
     const target = protect ? fillOver({ ink: part.state.ink, fill: floor }, part.tone, part.state.ink === 'light' ? brightest : darkest) : floor;
+
+    part.needs = target > floor;
 
     return Math.abs(part.state.fill - target) > 1e-4;
   }

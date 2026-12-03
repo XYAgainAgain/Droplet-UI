@@ -4,6 +4,7 @@ import { motionGain, readKnob } from '../resolve/index.js';
 import { isLegacy }          from '../registry/index.js';
 import { materialRecord }    from '../material/index.js';
 import { applyGlassKnobs, readGlassKnobs } from '../material/glass/knobs.js';
+import { HALO_CSS } from '../material/glass/ink.js';
 import { enrollGlass, GlassSurface, unenrollGlass } from '../material/glass/surface.js';
 
 import { HTMLElementBase }   from './base.js';
@@ -11,7 +12,8 @@ import { readNamedAxis, replayProperties } from './configure.js';
 import type { RenderingTier } from './glass.js';
 
 // Mirrors the ink reset in base.css
-const INK_SCOPE = ':host{--droplet-glass-ink:initial;--droplet-glass-highlight:initial}';
+// The halo ink too: a plain host's ink lives on its panel, so its trigger outside the panel takes no outer host's halo
+const INK_SCOPE = ':host{--droplet-glass-ink:initial;--droplet-glass-highlight:initial;--droplet-halo-ink:initial}';
 
 /** The base for elements without a soft body: theme tokens in every document it lives in, and one shadow build. */
 export abstract class DropletPlainElement extends HTMLElementBase {
@@ -95,6 +97,11 @@ export abstract class DropletPlainElement extends HTMLElementBase {
     this.glassSurface?.wake();
   }
 
+  /* The registry calls this when a lens lets go, so the fill returns in the same frame */
+  repaint (): void {
+    this.glassSurface?.prefer();
+  }
+
   private dropGlass (): void {
     this.glassSurface?.detach();
     this.glassSurface = null;
@@ -111,7 +118,7 @@ export abstract class DropletPlainElement extends HTMLElementBase {
 
   // Read per call: the relink depends on the document, which adoption changes
   protected shadowStyle (css: string): string {
-    return `<style>${hostRelink(this.ownerDocument)}${INK_SCOPE}${css}</style>`;
+    return `<style>${hostRelink(this.ownerDocument)}${INK_SCOPE}${css}${HALO_CSS}</style>`;
   }
 
   protected buildShadow (css: string, markup = '', delegatesFocus = false): ShadowRoot {

@@ -241,6 +241,80 @@ describe('the backdrop registry', () => {
     expect(last(backdrop)!.lenses).toEqual([outline]);
   });
 
+  test('a drawn lens whose canvas leaves the page hands the owner back its paint at once', async () => {
+    const host = track(CANVAS + box('left:20px;top:20px'));
+    const canvas = host.firstElementChild as HTMLCanvasElement;
+    const el = host.children[1] as HTMLElement & { repaint?: () => void };
+    const outline = plain(el);
+    const seen: boolean[] = [];
+
+    el.repaint = () => void seen.push(lensDrawn(outline));
+    record(canvas, undefined, (frame) => lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length));
+    await until(() => lensDrawn(outline));
+    seen.length = 0;
+
+    canvas.remove();
+    await until(() => !outlineCovered(outline));
+    expect(seen).toContain(false);
+  });
+
+  test('a drawn lens that moves off its canvas hands the owner back its paint at once', async () => {
+    const host = track(CANVAS + box('left:20px;top:20px'));
+    const canvas = host.firstElementChild as HTMLCanvasElement;
+    const el = host.children[1] as HTMLElement & { repaint?: () => void };
+    const outline = plain(el);
+    const seen: boolean[] = [];
+
+    el.repaint = () => void seen.push(lensDrawn(outline));
+    record(canvas, undefined, (frame) => lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length));
+    await until(() => lensDrawn(outline));
+    seen.length = 0;
+
+    el.style.left = '5000px';
+    await until(() => !outlineCovered(outline));
+    expect(seen).toContain(false);
+  });
+
+  test('a lens takes the opacity of a wrapper its owner reaches through a slot, and follows a Web Animations fade', async () => {
+    const host = track(CANVAS + '<div style="position:fixed;left:20px;top:20px"></div>');
+    const shell = host.children[1] as HTMLElement;
+    const root = shell.attachShadow({ mode: 'open' });
+
+    root.innerHTML = '<div style="opacity:0.5"><slot></slot></div>';
+    shell.innerHTML = '<div style="width:80px;height:40px"></div>';
+
+    const outline = plain(shell.firstElementChild!);
+    let opacity = -1;
+
+    record(host.firstElementChild as HTMLCanvasElement, undefined, (frame) => { opacity = frame.lenses[0]?.opacity ?? -1; });
+    await until(() => Math.abs(opacity - 0.5) < 1e-3);
+
+    const fade = shell.animate([{ opacity: 1 }, { opacity: 0.2 }], { duration: 400, fill: 'forwards' });
+
+    shell.dataset.fading = '';
+    await until(() => opacity > 0.1 && opacity < 0.45);
+    await fade.finished;
+    await until(() => Math.abs(opacity - 0.1) < 1e-3);
+    expect(outlineCovered(outline)).toBe(true);
+  });
+
+  test('a lens follows a glass dialog panel that fades in inside its shadow root', async () => {
+    const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-dialog material="smoked"><p>Body</p></droplet-dialog>');
+    const dialog = host.querySelector('droplet-dialog') as HTMLElement & { open: boolean };
+    const seen: number[] = [];
+
+    record(host.firstElementChild as HTMLCanvasElement, undefined, (frame) => { for (const lens of frame.lenses) seen.push(lens.opacity ?? 1); });
+    await settle(4);
+    dialog.open = true;
+
+    try {
+      await until(() => seen.some((o) => o > 0 && o < 0.9) && seen.at(-1) === 1, 3000);
+    } finally {
+      dialog.open = false;
+      await settle(30);
+    }
+  });
+
   test('two documents keep separate registries', async () => {
     const frame = document.createElement('iframe');
 
@@ -364,6 +438,17 @@ describe('the backdrop registry', () => {
     clipper.scrollTop = 40;
     await until(() => clip === null);
     expect(outlineCovered(half)).toBe(true);
+  });
+
+  test('a fixed box escapes an overflow: hidden ancestor of no height, unless a transformed ancestor holds it', async () => {
+    const wrap = (style: string): string => `<div style="height:0;overflow:hidden;${style}"><div style="position:fixed;left:20px;top:20px;width:80px;height:40px"></div></div>`;
+    const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas>' + wrap('') + wrap('transform:translateX(0)'));
+    const [free, held] = [plain(host.children[1]!.firstElementChild!), plain(host.children[2]!.firstElementChild!)];
+    const backdrop = record(host.firstElementChild as HTMLCanvasElement);
+
+    await until(() => last(backdrop)?.lenses.length === 1);
+    expect(last(backdrop)!.lenses).toEqual([free]);
+    expect(outlineCovered(held)).toBe(false);
   });
 
   test('a canvas resize drops a per-outline report', async () => {

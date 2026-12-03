@@ -11,7 +11,8 @@ import { mapCache } from './map.js';
 import { Outline } from './outline.js';
 import { SMOKED } from './record.js';
 import type { GlassRecord } from './record.js';
-import { cssTier, surfaceTier } from './tier.js';
+import { cssTier, RENDERING_CHANGE_EVENT, surfaceTier } from './tier.js';
+import type { RenderingChangeDetail } from './tier.js';
 
 const GLASS = { blur: 8 } as GlassRecord;
 
@@ -340,6 +341,47 @@ describe('the CSS layer', () => {
 
     setGlassRefraction(false);
     expect(card.renderingTier).toBe('blur');
+  });
+
+  test('a clear card with no blur keeps a layer that sets no filter, and the switch alone makes it refract', async () => {
+    const host = mount('<droplet-card material="clear" quality="high" idle="none" style="display:block;width:310px;height:200px"></droplet-card>');
+    const card = host.firstElementChild as DropletElement;
+    const layer = (): HTMLElement | null => card.shadowRoot!.querySelector<HTMLElement>('[part~="glass"]');
+    const blink = engineOf(document) === 'blink';
+    const reasons: string[] = [];
+
+    restore.push(() => {
+      host.remove();
+      setGlassRefraction(false);
+    });
+    card.addEventListener(RENDERING_CHANGE_EVENT, (event) => reasons.push((event as CustomEvent<RenderingChangeDetail>).detail.reason));
+
+    // An engine that bends nothing takes no layer when there is no blur
+    if (engineOf(document) === 'webkit') {
+      for (let i = 0; i < 6; i++) await raf();
+      expect([card.renderingTier, layer()]).toEqual(['tint', null]);
+      return;
+    }
+
+    await until(() => layer() !== null);
+    for (let i = 0; i < 6; i++) await raf();
+    expect([card.renderingTier, getComputedStyle(layer()!).getPropertyValue(backdropProperty(document))]).toEqual(['tint', 'none']);
+
+    setGlassRefraction(true);
+
+    if (blink) {
+      await until(() => card.renderingTier === 'refract');
+      expect(reasons.at(-1)).toBe('ready');
+      expect(getComputedStyle(layer()!).getPropertyValue(backdropProperty(document))).toMatch(/^url\(.*blur\(0px\)$/);
+    } else {
+      for (let i = 0; i < 6; i++) await raf();
+      expect(card.renderingTier).toBe('tint');
+    }
+
+    setGlassRefraction(false);
+    expect(card.renderingTier).toBe('tint');
+    await raf();
+    expect(getComputedStyle(layer()!).getPropertyValue(backdropProperty(document))).toBe('none');
   });
 
   test('engine detection and the backdrop property match the browser', () => {

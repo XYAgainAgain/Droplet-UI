@@ -4,10 +4,11 @@ import { readQuality } from '../../element/configure.js';
 import { lightGeneration, lightsFor, watchMeasure } from '../../light/index.js';
 import type { Light } from '../../light/index.js';
 import { sameLights } from '../../light/signature.js';
-import { isLegacy } from '../../registry/index.js';
+import { isLegacy, LOG_PREFIX } from '../../registry/index.js';
 import type { Quality } from '../../resolve/index.js';
 import { linear } from '../../utilities/color.js';
 import type { RGB } from '../../utilities/color.js';
+import { protects } from './ink.js';
 import { WRITE_THRESHOLD } from './outline.js';
 import type { Outline } from './outline.js';
 import { opaqueReason } from './tier.js';
@@ -164,7 +165,11 @@ function measure (doc: Document): void {
     set.radiusSeen = set.styleGen;
   }
 
-  if (changed) store.frame.request();
+  if (changed) {
+    store.frame.request();
+    // A box that moved owes the next frame a measure; without it a moving lens redraws only every other frame
+    if (set) store.measure.queue();
+  }
   // A page at rest under an animating renderer measures every frame and covers nothing
   if (changed || clipped || restyle) oweCover(doc);
 }
@@ -184,15 +189,22 @@ function clipOf (set: Backdrops, outline: Outline): boolean {
     clip.ancestors.length = 0;
     clip.axes.length = 0;
 
+    // An out-of-flow box escapes the clips between it and its containing block
+    let skip = roleOf(set, outline.owner) & (FIXED | ABSOLUTE);
+
     for (let node = flatParent(outline.owner); node; node = flatParent(node)) {
       if (node.nodeType !== 1 || node === set.doc.documentElement) continue;
 
-      const axes = axesOf(set, node as Element);
+      const role = roleOf(set, node as Element);
 
-      if (axes === 0) continue;
+      if (skip & FIXED ? !(role & HOLDS_FIXED) : skip & ABSOLUTE ? !(role & HOLDS_ABSOLUTE) : false) continue;
+
+      skip = role & (FIXED | ABSOLUTE);
+
+      if ((role & 3) === 0) continue;
 
       clip.ancestors.push(node as Element);
-      clip.axes.push(axes);
+      clip.axes.push(role & 3);
     }
   }
 
@@ -229,17 +241,30 @@ function clipOf (set: Backdrops, outline: Outline): boolean {
   return true;
 }
 
-function axesOf (set: Backdrops, el: Element): number {
-  let axes = set.axes.get(el);
+// Bits of roleOf(): 1 and 2 are the clipped axes (x, y)
+const FIXED = 4;
+const ABSOLUTE = 8;
+const HOLDS_FIXED = 16;
+const HOLDS_ABSOLUTE = 32;
 
-  if (axes !== undefined) {
-    return axes;
+function axesOf (set: Backdrops, el: Element): number {
+  return roleOf(set, el) & 3;
+}
+
+/* The axes the box clips, how it is positioned, and which out-of-flow descendants take it as their containing block */
+function roleOf (set: Backdrops, el: Element): number {
+  let role = set.axes.get(el);
+
+  if (role !== undefined) {
+    return role;
   }
 
   const style = getComputedStyle(el);
+  const none  = style.display === 'none' || style.display === 'contents';
+  let   axes  = 0;
 
   // Overflow does not apply to a box that is not there or is inline
-  if (style.display === 'contents' || style.display === 'inline' || style.display === 'none') {
+  if (none || style.display === 'inline') {
     axes = 0;
   } else if (/paint|strict|content/.test(style.contain) || style.contentVisibility === 'auto' || style.contentVisibility === 'hidden') {
     axes = 3;
@@ -250,9 +275,18 @@ function axesOf (set: Backdrops, el: Element): number {
   // The body's overflow belongs to the viewport while the root's is visible
   if (axes !== 0 && el === set.doc.body && axesOf(set, set.doc.documentElement) === 0) axes = 0;
 
-  set.axes.set(el, axes);
+  const holdsFixed = !none && (style.transform !== 'none' || style.translate !== 'none' || style.rotate !== 'none' || style.scale !== 'none'
+    || style.perspective !== 'none' || style.filter !== 'none' || (style.backdropFilter ?? 'none') !== 'none'
+    || /layout|paint|strict|content/.test(style.contain) || style.contentVisibility === 'auto' || style.contentVisibility === 'hidden'
+    || (style.containerType ?? 'normal') !== 'normal' || /transform|perspective|filter/.test(style.willChange));
 
-  return axes;
+  role = axes
+    | (style.position === 'fixed' ? FIXED : style.position === 'absolute' ? ABSOLUTE : 0)
+    | (holdsFixed ? HOLDS_FIXED | HOLDS_ABSOLUTE : !none && style.position !== 'static' ? HOLDS_ABSOLUTE : 0);
+
+  set.axes.set(el, role);
+
+  return role;
 }
 
 // Overflow clips at the padding box, inside the borders and scrollbars
@@ -304,7 +338,7 @@ export interface BackdropClip {
 
 export interface BackdropLens {
   readonly outline: Outline;
-  /* 0–1: how far the lens flattens the luminance behind the label. It is 0 under contrast="none" or over an even backdrop, and 1 before a report. */
+  /* 0–1: how far the lens flattens the luminance behind the label. It is 0 under contrast="none" or "halo", or over an even backdrop, and 1 before a report. */
   flatten: number;
   /* The owner's quality, capped by `frame.quality`. */
   quality: Quality;
@@ -312,6 +346,8 @@ export interface BackdropLens {
   clip?: BackdropClip | null;
   /* The merge group: lenses with the same nonzero group merge, and every member is at the same depth under this backdrop. 0 for none. The registry always sets it. */
   group?: number;
+  /* 0–1: the product of the computed opacity of the owner and its composed ancestors, read after a style change. The registry always sets it. */
+  opacity?: number;
 }
 
 /** The lens inputs of one frame. The registry reuses this object, the `lenses` array, and each lens. Keep no reference after render() returns. */
@@ -436,6 +472,8 @@ interface Backdrops {
   lightGen: number;
   // Elements with a transition or animation running over glass, with how many each runs
   moving: Map<Element, number>;
+  // Web Animations over glass, which fire no start or end event
+  scripted: Set<Animation>;
   // Viewport CSS px, read with the outlines
   viewW: number;
   viewH: number;
@@ -566,9 +604,14 @@ export function lensesDrawn (frame: BackdropFrame, drawn: ReadonlyArray<Outline 
     const mated = on && lens.outline.mates > 0;
 
     if (held && (held.drawn !== on || held.mated !== mated)) {
+      const lost = held.drawn && !on;
+
       held.drawn = on;
       held.mated = mated;
-      repaint(lens.outline.owner);
+
+      // A gained lens drew no fill, which the host hands over only at its next paint, so the canvas keeps this frame's fill
+      if (lost) repaintNow(lens.outline.owner);
+      else repaint(lens.outline.owner);
     }
   }
 }
@@ -655,6 +698,7 @@ function backdropsOf (doc: Document): Backdrops {
     lightsSeen:  -1,
     lightGen:    -1,
     moving:      new Map(),
+    scripted:    new Set(),
     viewW:       Infinity,
     viewH:       Infinity,
     axes:        new Map(),
@@ -712,10 +756,7 @@ function unregister (backdrop: Backdrop): void {
   if (!set.list.some((other) => other.canvas === backdrop.canvas)) set.sizes?.unobserve(backdrop.canvas);
 
   // At once, so tiers flip with no measure between
-  for (const lens of backdrop.frame.lenses) {
-    covering.delete(lens.outline);
-    repaint(lens.outline.owner);
-  }
+  for (const lens of backdrop.frame.lenses) release(lens.outline);
 
   backdrop.frame.lenses.length = 0;
 
@@ -806,6 +847,9 @@ function measureCanvases (doc: Document): void {
     dropAll(set);
     return;
   }
+
+  // Here, not at the mutation: an overlay's outline publishes after its open attribute, and its fade starts later still
+  findScripted(set);
 
   const lights = set.lightsSeen !== set.styleGen || set.lightGen !== lightGeneration();
 
@@ -906,7 +950,7 @@ function cover (set: Backdrops): void {
     }
 
     if (prior !== next) {
-      if (prior) uncover(outline);
+      if (prior) uncover(outline, true);
       if (next) enter(next, outline);
 
       repaint(outline.owner);
@@ -928,10 +972,16 @@ function cover (set: Backdrops): void {
     }
 
     if (restyle || !held.styled) {
-      const protect = outline.owner.getAttribute('contrast') !== 'none';
+      const protect = protects(outline.owner);
       const quality = lower(readQuality(outline.owner), set.cap);
+      const opacity = opacityOf(outline.frame);
 
       held.styled = true;
+
+      if (opacity !== held.lens.opacity) {
+        held.lens.opacity = opacity;
+        wake(held.backdrop);
+      }
 
       if (protect !== held.protect || quality !== held.quality) {
         held.protect = protect;
@@ -966,6 +1016,23 @@ function cover (set: Backdrops): void {
     backdrop.frame.lenses.sort((a, b) => a.outline.depth - b.outline.depth);
     backdrop.sortOwed = false;
   }
+}
+
+// The frame's composed opacity, which the lens takes, since the backdrop canvas lies outside the host's stacking context
+function opacityOf (frame: Element): number {
+  let opacity = 1;
+
+  for (let node: Node | null = frame; node && opacity > 0; node = flatParent(node)) {
+    if (node.nodeType !== 1) continue;
+
+    const style = getComputedStyle(node as Element);
+    const value = parseFloat(style.opacity);
+
+    // A display: contents box, such as a slot, paints no opacity of its own
+    if (Number.isFinite(value) && style.display !== 'contents') opacity *= Math.min(1, Math.max(0, value));
+  }
+
+  return opacity;
 }
 
 /* The backdrop that draws this outline's lens: the deepest scope over it, then the later registration */
@@ -1054,7 +1121,7 @@ function clipLens (held: Cover, outline: Outline): void {
 }
 
 function enter (backdrop: Backdrop, outline: Outline): void {
-  const lens: BackdropLens = { outline, flatten: 1, quality: 'medium', clip: null, group: 0 };
+  const lens: BackdropLens = { outline, flatten: 1, quality: 'medium', clip: null, group: 0, opacity: 1 };
   const held: Cover = {
     backdrop, lens,
     own: null, ax: NaN, ay: NaN, aw: 0, ah: 0, cw: 0, ch: 0,
@@ -1071,7 +1138,8 @@ function enter (backdrop: Backdrop, outline: Outline): void {
   wake(backdrop);
 }
 
-function uncover (outline: Outline): void {
+/* `live` hands a drawn lens back before the frame shows; teardown defers, since a host leaving glass uncovers before its glass state is gone */
+function uncover (outline: Outline, live = false): void {
   const cover = covering.get(outline);
 
   if (!cover) {
@@ -1083,8 +1151,19 @@ function uncover (outline: Outline): void {
   covering.delete(outline);
   lenses.splice(lenses.indexOf(cover.lens), 1);
   wake(cover.backdrop);
-  // A host that left its fill to the lens paints it again
-  if (cover.drawn && cover.mated && outline.owner.isConnected) repaint(outline.owner);
+
+  if (!cover.drawn || !outline.owner.isConnected) return;
+  if (live) repaintNow(outline.owner);
+  else repaint(outline.owner);
+}
+
+// A host that left its fill and rim to a drawn lens paints them before the frame shows, as lensesDrawn() does for a lost lens
+function release (outline: Outline): void {
+  const drawn = covering.get(outline)?.drawn === true;
+
+  covering.delete(outline);
+  if (drawn && outline.owner.isConnected) repaintNow(outline.owner);
+  else repaint(outline.owner);
 }
 
 /* The outline's bounding box in viewport CSS px; false while its rect is unread or the box has no area */
@@ -1340,6 +1419,19 @@ function repaint (owner: Element): void {
   (owner as Partial<{ requestFrame (): void }>).requestFrame?.();
 }
 
+type Repaintable = Partial<{ repaint (): void }>;
+
+// A lens let go in this frame's after-phase left the owner's fill and highlights unpainted, so the owner paints them before the frame shows
+function repaintNow (owner: Element): void {
+  repaint(owner);
+
+  try {
+    (owner as Repaintable).repaint?.();
+  } catch (error) {
+    console.error(`${LOG_PREFIX} paint error`, error);
+  }
+}
+
 function keep (list: number[], ms: number): void {
   list.push(ms);
 
@@ -1372,10 +1464,7 @@ function suspend (backdrop: Backdrop): void {
   // The scene it described is gone by the time the canvas returns
   backdrop.whole = null;
 
-  for (const lens of backdrop.frame.lenses) {
-    covering.delete(lens.outline);
-    repaint(lens.outline.owner);
-  }
+  for (const lens of backdrop.frame.lenses) release(lens.outline);
 
   backdrop.frame.lenses.length = 0;
   // Another backdrop can take the lenses, and nothing else may ask
@@ -1409,5 +1498,56 @@ function stillMoving (set: Backdrops): boolean {
     if (!target.isConnected || !moves(set, target)) set.moving.delete(target);
   }
 
-  return set.moving.size > 0;
+  for (const animation of set.scripted) {
+    if (playing(animation) && targetOf(animation)?.isConnected) continue;
+
+    set.scripted.delete(animation);
+    // Its last frame's opacity and box still need a read
+    set.styleGen += 1;
+    queueMeasures(set);
+  }
+
+  return set.moving.size > 0 || set.scripted.size > 0;
+}
+
+/* Adds running Web Animations on a glass frame or its flat-tree ancestors; CSS transitions and animations come through their events */
+function findScripted (set: Backdrops): void {
+  let found = false;
+
+  // Per element: Firefox's document.getAnimations() leaves out shadow trees, where overlays animate their panels
+  for (const outline of stores.get(set.doc)?.outlines ?? NONE) {
+    // Outlines share ancestors: stop at the first node already read
+    for (let node: Node | null = outline.frame; node && !read.has(node); node = flatParent(node)) {
+      read.add(node);
+
+      const animations = node.nodeType === 1 ? (node as Partial<Element>).getAnimations?.() : undefined;
+
+      for (const animation of animations ?? []) {
+        if (set.scripted.has(animation) || 'transitionProperty' in animation || 'animationName' in animation || !playing(animation)) continue;
+
+        set.scripted.add(animation);
+        found = true;
+      }
+    }
+  }
+
+  read.clear();
+
+  if (!found) return;
+
+  set.styleGen += 1;
+  queueMeasures(set);
+  for (const backdrop of set.list) backdrop.engine.request();
+}
+
+const read = new Set<Node>();
+
+function playing (animation: Animation): boolean {
+  return animation.playState === 'running' || animation.pending;
+}
+
+function targetOf (animation: Animation): Element | null {
+  const target = (animation.effect as KeyframeEffect | null)?.target;
+
+  return target && target.nodeType === 1 ? target : null;
 }

@@ -1,26 +1,24 @@
 import type { Quality } from '../../resolve/index.js';
 import type { Outline } from './outline.js';
+import { DARK_FLOOR, LIGHT_CEILING } from './fill.js';
+import { lightLevel } from './paint.js';
 import { backdropBehind } from './registry.js';
 import type { BackdropClip, BackdropFrame } from './registry.js';
-import { FILL_SLOT, JOIN, LENS_VEC4S, MATE_CAP, MATE_SLOT, RIM_SLOT } from './shader/glsl.js';
+import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NO_INK } from './shader/glsl.js';
 
 /** Floats per packed lens: the `uLens` block, then the draw box in CSS uv. */
 export const LENS_STRIDE = LENS_VEC4S * 4 + 4;
 
-/** Golden-angle blur taps per quality; `low` drops blur and dispersion. */
+/** Golden-angle blur taps per quality; `low` drops blur and dispersion, and a record with no blur takes none. */
 export const LENS_TAPS: Readonly<Record<Quality, number>> = Object.freeze({ low: 0, medium: 8, high: 12 });
 
-// From paint.ts: the rim band as a share of the bezel, and its clamp, body px
-const RIM_SHARE = 0.06;
-const RIM_MIN = 1;
-const RIM_MAX = 4;
+const DEGREE = Math.PI / 180;
 // CSS px the draw box reaches past the outline's bounds, for the antialiased edge
 const PAD = 2;
 // CSS px a clip side must sit inside the bounds to count as a cut
 const CUT = 0.5;
 
-// A mate counts while the gap between the two bounding boxes is under the join radius, where its pull on the field
-// is still 0; a neck forms only under half of it
+// A mate counts while the bounding boxes' gap is under the join radius; its pull is 0 there, and a neck forms only under half
 const REACH = JOIN;
 // CSS px the folded field can sink below the nearest member's, by mate count: the most each owner's draw box grows
 const NECK = [0];
@@ -61,7 +59,7 @@ export class LensPack {
 
       this.grow(this.count + 1);
 
-      if (this.write(this.count, outline, lens.flatten, lens.quality, lens.clip ?? null, view!)) {
+      if (this.write(this.count, outline, lens.flatten, lens.quality, lens.clip ?? null, lens.opacity ?? 1, view!)) {
         this.outlines[this.count] = outline;
         this.depths[this.count] = outline.depth;
         this.groups[this.count] = lens.group ?? 0;
@@ -113,7 +111,7 @@ export class LensPack {
     while (this.outlines.length < size) this.outlines.push(null);
   }
 
-  private write (index: number, o: Outline, flatten: number, quality: Quality, clip: BackdropClip | null, view: DOMRectReadOnly): boolean {
+  private write (index: number, o: Outline, flatten: number, quality: Quality, clip: BackdropClip | null, opacity: number, view: DOMRectReadOnly): boolean {
     const box = o.rect!;
     const look = o.look!;
     const glass = look.glass;
@@ -138,21 +136,19 @@ export class LensPack {
     const hw = o.halfW * Math.abs(o.scaleX) * Math.hypot(kx * cos, ky * sin);
     const hh = o.halfH * Math.abs(o.scaleY) * Math.hypot(kx * sin, ky * cos);
     const scale = Math.sqrt((hw * hh) / (o.halfW * o.halfH));
-    // Body px clamped to half the short side as paint.ts does, then CSS px clamped to the scaled half sizes
+    // The flat top's bezel is clamped to half the short side, as paint.ts clamps it; the band's thickness is not
     const bezel = clamp(glass.bezel, 0, Math.min(o.halfW, o.halfH)) || 0;
-    const bezelCss = Math.min(bezel * scale, hw, hh);
-    const taps = LENS_TAPS[quality] ?? LENS_TAPS.medium;
-    // Clamped as restPoint() clamps it, with the perimeter its samples are spread over
-    const radius = clamp(o.radius, 0, Math.min(o.halfW, o.halfH)) || 0;
-    const perimeter = 4 * (o.halfW + o.halfH - 2 * radius) + 2 * Math.PI * radius;
+    const thickness = Math.max(0, glass.bezel * scale) || 0;
+    const taps = glass.blur > 0 ? LENS_TAPS[quality] ?? LENS_TAPS.medium : 0;
+    const radius = o.rest.r;
+    const perimeter = o.rest.perimeter;
 
-    // The key light's direction mapped from body to screen, with the xy length of the body vector kept
+    // The glare faces a declared key light, mapped from body to screen; otherwise the record's angle, clockwise from up
     const raking = Math.hypot(look.dirX, look.dirY);
-    let dirX = 0;
-    let dirY = 0;
-    let reach = 0;
+    let dirX = Math.sin(glass.glareAngle * DEGREE);
+    let dirY = -Math.cos(glass.glareAngle * DEGREE);
 
-    if (raking > 1e-6) {
+    if (look.declared && raking > 1e-6) {
       const ux = look.dirX / raking;
       const uy = look.dirY / raking;
       const sx = kx * (cos * o.scaleX * ux - sin * o.scaleY * uy);
@@ -160,9 +156,8 @@ export class LensPack {
       const length = Math.hypot(sx, sy);
 
       if (length > 1e-9) {
-        dirX = (sx / length) * raking;
-        dirY = (sy / length) * raking;
-        reach = Math.max(1, hw * Math.abs(ux) + hh * Math.abs(uy));
+        dirX = sx / length;
+        dirY = sy / length;
       }
     }
 
@@ -212,6 +207,7 @@ export class LensPack {
       return false;
     }
 
+    // The clamp and the light cap hold the ink's premise whenever it is protected; the flatten runs only while the ink needs more than the floor
     const protect = look.protect && backdropBehind(o, darkest, brightest);
     const d = this.data;
     const at = index * LENS_STRIDE;
@@ -227,35 +223,35 @@ export class LensPack {
     d[at + 8] = o.halfW;
     d[at + 9] = o.halfH;
     d[at + 10] = radius;
-    d[at + 11] = bezelCss;
-    d[at + 12] = glass.strength;
+    d[at + 11] = thickness;
+    d[at + 12] = Math.max(0, glass.strength) || 0;
     d[at + 13] = Math.max(1, glass.ior) || 1;
-    d[at + 14] = taps > 0 ? glass.dispersion : 0;
+    d[at + 14] = quality === 'low' ? 0 : Math.max(0, glass.dispersion) || 0;
     d[at + 15] = taps > 0 ? glass.blur : 0;
     d[at + 16] = look.tint[0];
     d[at + 17] = look.tint[1];
     d[at + 18] = look.tint[2];
     d[at + 19] = glass.tint;
     d[at + 20] = glass.body;
-    d[at + 21] = glass.through;
-    d[at + 22] = glass.glow;
-    d[at + 23] = glass.rim;
-    d[at + 24] = look.power;
-    d[at + 25] = clamp(flatten, 0, 1) || 0;
+    d[at + 21] = glass.blurEdge;
+    d[at + 22] = glass.fresnel;
+    d[at + 23] = glass.glare;
+    d[at + 24] = 0;
+    d[at + 25] = look.guard ? clamp(flatten, 0, 1) || 0 : 0;
     d[at + 26] = o.count;
     d[at + 27] = index;
     d[at + 28] = dirX;
     d[at + 29] = dirY;
-    d[at + 30] = look.dirZ;
+    d[at + 30] = clamp(opacity, 0, 1) || 0;
     d[at + 31] = perimeter;
-    d[at + 32] = look.color[0];
-    d[at + 33] = look.color[1];
-    d[at + 34] = look.color[2];
-    d[at + 35] = Math.min(clamp(bezel * RIM_SHARE, RIM_MIN, RIM_MAX) * scale, bezelCss);
-    d[at + 36] = look.specPeak;
-    d[at + 37] = look.rimPeak;
-    d[at + 38] = reach;
-    d[at + 39] = look.ambient;
+    d[at + 32] = Math.max(1, glass.fresnelRange) || 1;
+    d[at + 33] = glass.fresnelHardness;
+    d[at + 34] = Math.max(1, glass.glareRange) || 1;
+    d[at + 35] = glass.glareHardness;
+    d[at + 36] = glass.glareConvergence;
+    d[at + 37] = glass.glareOpposite;
+    d[at + 38] = 0;
+    d[at + 39] = 0;
     d[at + 40] = taps;
     d[at + 41] = index;
     // The flat top, or the middle half where the bezel covers it
@@ -272,14 +268,27 @@ export class LensPack {
     d[at + 52] = brightest[0];
     d[at + 53] = brightest[1];
     d[at + 54] = brightest[2];
-    d[at + 55] = clamp(look.gain, 0, 1) || 0;
+    d[at + 55] = 0;
     d.fill(0, at + 4 * MATE_SLOT, at + 4 * LENS_VEC4S);
+    d[at + 4 * LIMIT_SLOT] = !protect ? 0 : !look.ink ? NO_INK : look.ink === 'light' ? LIGHT_CEILING : -DARK_FLOOR;
+    d[at + 4 * CORNER_SLOT] = o.rest.top;
+    d[at + 4 * CORNER_SLOT + 1] = o.rest.side;
+    d[at + 4 * CORNER_SLOT + 2] = o.rest.lTop;
+    d[at + 4 * CORNER_SLOT + 3] = o.rest.lSide;
 
-    // Only while the host leaves them to the lens, so a lone lens's block is unchanged
-    if (o.fill[3] > 0 || o.rim > 0) {
+    // With no region known, the whole body is label, and no more: a mate in the join's reach keeps its own guard
+    const label = o.label;
+
+    d[at + 4 * LABEL_SLOT] = label ? label[0] : -o.halfW;
+    d[at + 4 * LABEL_SLOT + 1] = label ? label[1] : -o.halfH;
+    d[at + 4 * LABEL_SLOT + 2] = label ? label[2] : o.halfW;
+    d[at + 4 * LABEL_SLOT + 3] = label ? label[3] : o.halfH;
+
+    // Only while the host leaves them to the lens; until then the canvas paints the fill and its own highlights
+    if (o.handed) {
       for (let c = 0; c < 4; c++) d[at + 4 * FILL_SLOT + c] = clamp(o.fill[c]!, 0, 1) || 0;
 
-      d[at + 4 * RIM_SLOT] = clamp(o.rim, 0, 1) || 0;
+      d[at + 4 * LIGHT_SLOT] = (clamp(look.gain, 0, 1) || 0) * lightLevel(look.ambient, look.power);
     }
 
     return true;
@@ -381,7 +390,11 @@ export class LensPack {
       d[to + 10] = d[from + 27]!;
       d[to + 11] = d[from + 31]!;
       d.copyWithin(to + 12, from + 4 * FILL_SLOT, from + 4 * FILL_SLOT + 4);
-      d[index * LENS_STRIDE + 4 * RIM_SLOT + 1 + m] = d[from + 4 * RIM_SLOT]!;
+      d[index * LENS_STRIDE + 4 * LIGHT_SLOT + 1 + m] = d[from + 4 * LIGHT_SLOT]!;
+      d[index * LENS_STRIDE + 4 * LIMIT_SLOT + 1 + m] = d[from + 4 * LIMIT_SLOT]!;
+      d.copyWithin(index * LENS_STRIDE + 4 * (CORNER_SLOT + 1 + m), from + 4 * CORNER_SLOT, from + 4 * CORNER_SLOT + 4);
+      d.copyWithin(index * LENS_STRIDE + 4 * (LABEL_SLOT + 1 + m), from + 4 * LABEL_SLOT, from + 4 * LABEL_SLOT + 4);
+      d[at + 1 + m] = d[from + 30]!;
     }
 
     this.place(index, PAD + NECK[found]!, view);

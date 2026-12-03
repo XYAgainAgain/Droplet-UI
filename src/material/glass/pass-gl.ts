@@ -23,7 +23,7 @@ export interface GlassPassInput {
 export type GlassPassResult = 'drawn' | 'still' | 'lost' | 'failed';
 
 export interface GlassPass {
-  /** Draws the scene with every lens over it into the target. Leaves the target bound at its full viewport, program and vertex array null, unit 0 active, units 0–3 empty, blend, depth, stencil, scissor, cull, alpha-to-coverage, and sample coverage off, all four color channels writable, and the blend function at ONE, ONE_MINUS_SRC_ALPHA; the blend equation, rasterizer discard, and the unpack state are restored. */
+  /** Draws the scene with every lens over it into the target. Leaves the target bound at its full viewport, program and vertex array null, unit 0 active, units 0–3 empty, blend, depth, stencil, scissor, cull, alpha-to-coverage, and sample coverage off, all four color channels writable, the blend equation at FUNC_ADD, and the blend function at ONE, ONE_MINUS_SRC_ALPHA; rasterizer discard and the unpack state are restored. */
   draw (input: GlassPassInput): GlassPassResult;
   /* After the context's webglcontextrestored event; the next draw rebuilds everything */
   restore (): void;
@@ -147,8 +147,7 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
 
       drew = false;
 
-      const equationRgb = gl.getParameter(gl.BLEND_EQUATION_RGB) as number;
-      const equationAlpha = gl.getParameter(gl.BLEND_EQUATION_ALPHA) as number;
+      // No getParameter() here: in Firefox it waits for the GPU process to drain the frame's queued commands
       const discard = gl.isEnabled(gl.RASTERIZER_DISCARD);
 
       gl.blendEquation(gl.FUNC_ADD);
@@ -175,7 +174,6 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
         throw error;
       } finally {
         leave(target, targetW, targetH);
-        gl.blendEquationSeparate(equationRgb, equationAlpha);
         if (discard) gl.enable(gl.RASTERIZER_DISCARD);
         restoreUnpack();
       }

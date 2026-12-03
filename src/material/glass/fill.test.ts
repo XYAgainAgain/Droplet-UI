@@ -5,8 +5,9 @@ import { FLOOR } from '../common.js';
 import { contrast } from '../shade.js';
 import { boundTone, easeFill, FILL_FALL, FILL_RISE, fillBlind, fillOver, fillOverLuminance, INK_HYSTERESIS, settleInk, stepFill, stepInk } from './fill.js';
 import type { GlassFillRecord, GlassInkState } from './fill.js';
-import { INK_ATTRIBUTE, INK_COLOR, INK_CSS, INK_LUMINANCE, INK_RGB } from './ink.js';
-import type { GlassInk } from './record.js';
+import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, INK_CSS, INK_LUMINANCE, INK_RGB } from './ink.js';
+import { GlassReader } from './reader.js';
+import type { GlassInk, GlassRecord } from './record.js';
 
 const PRESETS: Record<string, GlassFillRecord> = { smoked: { ink: 'light', fill: 0.1 }, lagoon: { ink: 'dark', fill: 0.1 } };
 const PICK: RGB = [0.22, 0.91, 1];
@@ -53,7 +54,7 @@ describe('glass ink', () => {
     for (const ink of ['light', 'dark'] as const) {
       const c = INK_COLOR[ink];
 
-      expect(INK_CSS).toContain(`:host([${INK_ATTRIBUTE}="${ink}"]) { color: ${c}; --droplet-label: ${c}; --jelly-label: ${c}; }`);
+      expect(INK_CSS).toContain(`:host([${INK_ATTRIBUTE}="${ink}"]) { color: ${c}; --droplet-label: ${c}; --jelly-label: ${c}; ${HALO_INK_PROPERTY}: ${HALO_COLOR[ink]}; }`);
       expect(luminance(rgbOf(INK_COLOR[ink]))).toBe(INK_LUMINANCE[ink]);
     }
 
@@ -337,4 +338,34 @@ describe('adaptive ink', () => {
       expect(flips).toBe(2);
     });
   }
+
+  it('a reader flags the guard when the ink needs any fill past the floor, however little', () => {
+    const record = { ink: 'light', fill: 0.1 } as GlassRecord;
+    const tone   = boundTone('light', PICK);
+    let lo = 0;
+    let hi = 1;
+
+    // The grey where light ink first needs more than the floor, then just past it
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+
+      if (fillOver(record, tone, [mid, mid, mid]) > record.fill) hi = mid;
+      else lo = mid;
+    }
+
+    const grey: RGB = [hi + 1e-4, hi + 1e-4, hi + 1e-4];
+    const reader = new GlassReader(document.createElement('div'), () => {}, undefined, true);
+    const part = { tone, state: { ink: 'light', fill: record.fill } as GlassInkState, epoch: reader.epoch, needs: false };
+
+    try {
+      expect(fillOver(record, tone, grey) - record.fill).toBeLessThan(0.01);
+      reader.darkest = reader.brightest = grey;
+      reader.step(record, part, 1 / 60, true);
+      expect(part.needs).toBe(true);
+      reader.step(record, part, 1 / 60, false);
+      expect(part.needs).toBe(false);
+    } finally {
+      reader.remove();
+    }
+  });
 });

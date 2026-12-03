@@ -59,21 +59,21 @@ function addFraction (n: number, value: number): number {
   return n + 1;
 }
 
-// Every displacement sample, each straight edge's ends, and corner arcs fine enough to sag ARC_SAG px at most
+// Every displacement sample, each straight edge's ends, and corners fine enough to sag ARC_SAG px at most; a corner
+// curves no tighter than its radius, so it takes the samples an arc of its length would
 function candidates (outline: Outline): number {
-  const halfW = outline.halfW;
-  const halfH = outline.halfH;
-  const r = Math.max(0, Math.min(outline.radius, halfW, halfH));
-  const a = 2 * (halfW - r);
-  const b = 2 * (halfH - r);
-  const q = (Math.PI / 2) * r;
-  const perimeter = 2 * (a + b) + 4 * q;
+  const rest = outline.rest;
+  const r = rest.r;
+  const a = 2 * rest.ax;
+  const b = 2 * rest.ay;
+  const q = rest.corner;
+  const perimeter = rest.perimeter;
   const frameR = r * Math.max(Math.abs(outline.scaleX), Math.abs(outline.scaleY));
   let n = 0;
 
   if (!(perimeter > 0) || !Number.isFinite(frameR)) return 0;
 
-  const arcs = frameR > ARC_SAG ? Math.ceil((Math.PI / 2) / (2 * Math.acos(1 - ARC_SAG / frameR))) : 1;
+  const arcs = frameR > ARC_SAG ? Math.ceil((q / r) / (2 * Math.acos(1 - ARC_SAG / frameR))) : 1;
 
   for (let i = 0; i < outline.count; i++) n = addFraction(n, i / outline.count);
 
@@ -193,11 +193,22 @@ export const filterCap = {
   release (_layer: GlassLayer): void {},
 };
 
-const scratch: MapShape = { width: 0, height: 0, cx: 0, cy: 0, halfW: 0, halfH: 0, radius: 0, strength: 0, bezel: 0, ior: 1 };
+const scratch: MapShape = { width: 0, height: 0, cx: 0, cy: 0, halfW: 0, halfH: 0, radius: 0, smoothing: 0, strength: 0, bezel: 0, ior: 1 };
 
 const half = (v: number): number => Math.round(2 * v) / 2;
 
-const sameShape = (a: Readonly<MapShape>, b: Readonly<MapShape>): boolean => a.width === b.width && a.height === b.height && a.cx === b.cx && a.cy === b.cy && a.halfW === b.halfW && a.halfH === b.halfH && a.radius === b.radius && a.strength === b.strength && a.bezel === b.bezel && a.ior === b.ior;
+const bendsAt = (glass: Readonly<GlassRecord>): boolean => half(glass.strength) > 0 && half(glass.bezel) > 0 && maxPush(half(glass.strength), Math.round(100 * glass.ior) / 100) > MIN_PUSH;
+
+/** True when a glass surface on the CSS path keeps a layer: it blurs, or its engine may bend the page through it. */
+export function layerWanted (glass: Readonly<GlassRecord>, doc: Document): boolean {
+  if (glass.blur > 0) return true;
+
+  const engine = engineOf(doc);
+
+  return (engine === 'gecko' || refractEngine.of(doc) === 'blink') && bendsAt(glass);
+}
+
+const sameShape = (a: Readonly<MapShape>, b: Readonly<MapShape>): boolean => a.width === b.width && a.height === b.height && a.cx === b.cx && a.cy === b.cy && a.halfW === b.halfW && a.halfH === b.halfH && a.radius === b.radius && a.smoothing === b.smoothing && a.strength === b.strength && a.bezel === b.bezel && a.ior === b.ior;
 
 /** The engine the refraction term reads; tests swap `of`. Blink alone takes the term. */
 export const refractEngine = { of: engineOf };
@@ -228,11 +239,11 @@ interface Pane {
   end: number;
 }
 
-/** One `<div part="glass">` that blurs what is behind a glass surface, never an ancestor of the surface's content. */
+/** One `<div part="glass">` that blurs or bends what is behind a glass surface, never an ancestor of the surface's content. */
 export class GlassLayer {
 
   readonly el: HTMLDivElement;
-  // True through a fade-out, until the filter leaves computed style
+  // True from hold(true) through a fade-out, until the layer strips
   filtered = false;
   // Called when a map's promise changes `tier`, which no paint sees
   onTier: (() => void) | null = null;
@@ -303,6 +314,8 @@ export class GlassLayer {
       this.mirror?.setBlur(blur);
     }
 
+    this.chain();
+
     if (!this.claimed) {
       this.claimed = filterCap.claim(this);
 
@@ -325,7 +338,6 @@ export class GlassLayer {
 
     if (!this.filtered) {
       this.filtered = true;
-      style.setProperty(backdropProperty(this.doc), CHAIN);
 
       let live = filteredIn.get(this.doc);
 
@@ -340,6 +352,7 @@ export class GlassLayer {
     }
 
     this.refract();
+    this.chain();
 
     if (!fade || from >= 1 || !this.moves()) {
       style.opacity = '1';
@@ -355,9 +368,9 @@ export class GlassLayer {
   /* What the filter shows while it is in computed style */
   get tier (): LayerTier | null {
     if (!this.filtered) return null;
-    if (!this.term) return 'blur';
+    if (this.term) return this.mirror ? 'mirror' : 'refract';
 
-    return this.mirror ? 'mirror' : 'refract';
+    return this.glass && this.glass.blur > 0 ? 'blur' : null;
   }
 
   /* Writes only while the filter is on */
@@ -516,6 +529,7 @@ export class GlassLayer {
   private store = new ClipStore();
   // Gecko's picture of the marked sources under the layer, alive while the filter is on
   private mirror: Mirror | null = null;
+  private chained = false;
 
   sourcesChanged (): void {
     const before = this.tier;
@@ -591,6 +605,20 @@ export class GlassLayer {
     if (this.mirror) this.mirror.setMap(term ? this.ticket?.image ?? null : null);
     else if (term) this.el.style.setProperty(LAYER_REFRACT, term);
     else this.el.style.removeProperty(LAYER_REFRACT);
+
+    this.chain();
+  }
+
+  // A layer with no blur and no term sets no filter: a backdrop filter that changes nothing still costs a pass and makes a backdrop root
+  private chain (): void {
+    const on = this.filtered && ((this.glass?.blur ?? 0) > 0 || (!!this.term && !this.mirror));
+
+    if (on === this.chained) return;
+
+    this.chained = on;
+
+    if (on) this.el.style.setProperty(backdropProperty(this.doc), CHAIN);
+    else this.el.style.removeProperty(backdropProperty(this.doc));
   }
 
   // The rest rounded rect in the map's px: a canvas body's from its outline, a panel's border box around the inset layer
@@ -632,22 +660,25 @@ export class GlassLayer {
       shape.halfW = half(width / 2 + this.inset);
       shape.halfH = half(height / 2 + this.inset);
       shape.radius = half(this.radius);
+      // A panel draws its own corners through border-radius
+      shape.smoothing = 0;
     } else {
       shape.cx = half(rest!.cx * kx);
       shape.cy = half(rest!.cy * ky);
       shape.halfW = half(rest!.halfW * kx);
       shape.halfH = half(rest!.halfH * ky);
       shape.radius = half(rest!.radius);
+      shape.smoothing = rest!.smoothing;
     }
 
-    // bakeMap() clamps both to the short half side, so shapes that bake alike share a key
+    // bakeMap() clamps the radius to the short half side, so shapes that bake alike share a key
     const short = Math.min(shape.halfW, shape.halfH);
 
     shape.radius = Math.min(Math.max(shape.radius, 0), short);
     shape.width = width;
     shape.height = height;
     shape.strength = strength;
-    shape.bezel = Math.min(half(glass.bezel), short);
+    shape.bezel = half(glass.bezel);
     shape.ior = ior;
 
     return short > 0 && Number.isFinite(shape.cx + shape.cy + shape.radius) ? shape : null;
@@ -765,7 +796,7 @@ export class GlassLayer {
     this.unrefract();
     this.mirror?.dispose();
     this.mirror = null;
-    style.removeProperty(backdropProperty(this.doc));
+    this.chain();
     style.removeProperty('clip-path');
     style.opacity = '0';
     this.clipVersion = -1;

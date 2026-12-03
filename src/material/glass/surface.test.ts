@@ -10,7 +10,8 @@ import { setThemeMode } from '../../theme/runtime.js';
 import '../../testing/define-all.js';
 
 import { backdropProperty } from './capability.js';
-import { INK_ATTRIBUTE } from './ink.js';
+import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE } from './ink.js';
+import type { GlassInk } from './record.js';
 import { lensDrawn, lensesDrawn, outlinesIn, registerBackdrop } from './registry.js';
 import type { BackdropFrame } from './registry.js';
 import type { Outline } from './outline.js';
@@ -90,11 +91,11 @@ describe('plain glass surfaces', () => {
     expect(outlinesOf(popover)).toHaveLength(1);
     expect(outlinesOf(popover)[0]!.frame).toBe(panelOf(popover));
     expect(['blur', 'refract']).toContain(popover.renderingTier);
-    await until(() => getComputedStyle(panelOf(popover)).boxShadow.includes('inset'));
+    await until(() => !Number.isNaN(fillAlpha(panelOf(popover))));
 
     const outline = outlinesOf(popover)[0]!;
 
-    expect(outline.look).toMatchObject({ protect: true, rimPeak: 0, specPeak: 0 });
+    expect(outline.look).toMatchObject({ protect: true });
 
     popover.close();
     await until(() => !panelOf(popover).hasAttribute('data-open'));
@@ -221,8 +222,26 @@ describe('plain glass surfaces', () => {
     expect(getComputedStyle(danger!).boxShadow).toContain('inset');
   });
 
-  test('a light that swaps sides is held by the flash gate, and the loop stops after', async () => {
-    const host = track(`<div style="background:#000">${POPOVER('material="smoked"')}</div>`);
+  test("the CSS rim draws the lens's glare, held under light ink's limit only where it reaches the label", async () => {
+    const tight = 'style="--droplet-popover-padding-block: 0px; --droplet-popover-padding-inline: 0px"';
+    const host = track(`<div style="background:#000">${POPOVER('material="smoked"')}${POPOVER('material="smoked" contrast="none"')}${POPOVER(`material="smoked" ${tight}`)}</div>`);
+    const [held, free, flush] = [...host.firstElementChild!.querySelectorAll('droplet-popover')] as Overlay[];
+    const count = (el: Overlay): number => panelOf(el).style.getPropertyValue(SURFACE_RIM).split('inset').length - 1;
+
+    held!.open();
+    free!.open();
+    flush!.open();
+    await until(() => getComputedStyle(panelOf(free!)).boxShadow.includes('inset'));
+
+    expect(count(free!), 'the Fresnel and both glare arcs').toBe(3);
+    // The padding holds the rim clear of the label; a floating panel reads no page, so its brightest bound is white,
+    // where its fill sits at the limit already and a capped rim gets no light
+    expect(count(held!)).toBe(3);
+    expect(panelOf(flush!).style.getPropertyValue(SURFACE_RIM)).toBe('');
+  });
+
+  test('a light that turns a quarter is held by the flash gate, and the loop stops after', async () => {
+    const host = track(`<div style="background:#000">${POPOVER('material="smoked" contrast="none"')}</div>`);
     const scope = host.firstElementChild as HTMLElement;
     const popover = scope.querySelector('droplet-popover') as Overlay;
     const side = (angle: number): void => setLights([{ kind: 'directional', angle, elevation: 30, intensity: 1, id: 'key' }], { scope });
@@ -239,7 +258,7 @@ describe('plain glass surfaces', () => {
     let lookHeld = false;
 
     for (let i = 1; i <= 8; i++) {
-      side(i % 2 ? 180 : 0);
+      side(i % 2 ? 90 : 0);
       await raf();
       await raf();
 
@@ -320,6 +339,28 @@ describe('plain glass surfaces', () => {
     await until(() => fillAlpha(panelOf(bare!)) === 0.1);
 
     expect(fillAlpha(panelOf(guarded!))).toBeGreaterThanOrEqual(0.1);
+  });
+
+  test('contrast="halo" holds the fill at the floor and rings the panel text, through each switch in place', async () => {
+    const host = track(`<div style="background:#fff">${POPOVER('material="smoked" contrast="halo"')}</div>`);
+    const popover = host.querySelector('droplet-popover') as Overlay;
+
+    popover.open();
+    await until(() => fillAlpha(panelOf(popover)) === 0.1);
+
+    const panel  = panelOf(popover);
+    const ink    = popover.getAttribute(INK_ATTRIBUTE) as GlassInk;
+    const reach  = (el: Element): number => parseFloat(/\)\s*(-?[\d.]+)px/.exec(getComputedStyle(el).textShadow)?.[1] ?? '0');
+    const text   = popover.querySelector('p')!;
+
+    expect(panel.style.getPropertyValue(HALO_INK_PROPERTY)).toBe(HALO_COLOR[ink]);
+    expect(reach(text)).toBeCloseTo(Math.max(0.17 * parseFloat(getComputedStyle(text).fontSize), 2.5), 1);
+
+    popover.setAttribute('contrast', 'none');
+    expect(getComputedStyle(text).textShadow).toBe('none');
+
+    popover.setAttribute('contrast', 'halo');
+    expect(reach(text)).toBeGreaterThan(0);
   });
 
   test('a glass button inside a glass dialog sits at depth 1 over a registered backdrop', async () => {
@@ -546,9 +587,10 @@ describe('the look a lens reads', () => {
   const BUTTON = '<droplet-button material="smoked" variant="graphite" idle="none" style="position:fixed;left:40px;top:40px">Go</droplet-button>';
 
   test('a glass button over a backdrop gets a look, which is null once it leaves glass', async () => {
-    const host = track(`<div>${SCREEN}${BUTTON}</div>`);
+    const host = track(`<div>${SCREEN}${BUTTON}<droplet-skeleton material="smoked" idle="none" style="position:fixed;left:40px;top:120px;width:160px;height:24px"></droplet-skeleton></div>`);
     const scope = host.firstElementChild as HTMLElement;
     const button = scope.querySelector('droplet-button') as DropletElement;
+    const skeleton = scope.querySelector('droplet-skeleton') as DropletElement;
 
     cleanup.push(() => setLights(null, { scope }));
     setLights([{ kind: 'directional', angle: 90, elevation: 30, intensity: 1, id: 'key' }], { scope });
@@ -562,7 +604,10 @@ describe('the look a lens reads', () => {
 
     expect(look.glass).toBe(glassHost.record);
     expect(look.tint).toEqual([...glassHost.parts.get(button.body!)!.tone]);
-    expect(look).toMatchObject({ protect: true, rimPeak: 0, specPeak: 0 });
+    expect(look).toMatchObject({ protect: true });
+    // No text sits on a skeleton, so its lens holds no contrast clamp or ink limit
+    await until(() => skeleton.renderingTier === 'lens');
+    expect(outlinesOf(skeleton)[0]!.look).toMatchObject({ protect: false });
     expect(Math.hypot(look.dirX, look.dirY, look.dirZ)).toBeCloseTo(1, 6);
     expect(look.dirX).toBeCloseTo(Math.cos(Math.PI / 6), 2);
     expect(look.dirZ).toBeCloseTo(0.5, 2);
@@ -597,23 +642,26 @@ describe('the look a lens reads', () => {
     expect(backdrop.frames.slice(count).filter(Boolean)).toHaveLength(0);
   });
 
-  // The tint line in shader/glsl.ts, kept apart from the host's mirror so this checks it
+  // Mirrors tinted() in shader/glsl.ts, separate from the host's copy so the test checks it
   const tinted = (look: NonNullable<Outline['look']>, c: RGB): RGB => {
-    const top = Math.max(...look.tint, 1e-3);
+    const w = Math.min(1, Math.max(0, look.glass.tint * 0.8 + look.glass.body));
 
-    return c.map((v, i) => Math.min(1, Math.max(0, v * (1 + (look.tint[i]! / top - 1) * look.glass.tint) * look.glass.through + look.tint[i]! * look.glass.body))) as RGB;
+    return c.map((v, i) => v * (1 - w) + look.tint[i]! * w) as RGB;
   };
 
-  const worstOver = (panel: HTMLElement, bounds: RGB[]): number =>
-    Math.min(...bounds.map((bound) => contrast(over(rgbOf(panel.style.color), [0, 0, 0]), over(rgbOf(panel.style.getPropertyValue(SURFACE_FILL)), bound))));
+  const fillOf = (panel: HTMLElement, outline: Outline): [number, number, number, number] =>
+    outline.handed ? [...outline.fill] : rgbOf(panel.style.getPropertyValue(SURFACE_FILL));
+
+  const worstOver = (panel: HTMLElement, outline: Outline, bounds: RGB[]): number =>
+    Math.min(...bounds.map((bound) => contrast(over(rgbOf(panel.style.color), [0, 0, 0]), over(fillOf(panel, outline), bound))));
 
   // The fill alpha once it holds for 10 frames
-  async function steady (panel: HTMLElement): Promise<number> {
-    let value = fillAlpha(panel);
+  async function steady (panel: HTMLElement, outline: Outline): Promise<number> {
+    let value = fillOf(panel, outline)[3];
     let held = 0;
 
     await until(() => {
-      const next = fillAlpha(panel);
+      const next = fillOf(panel, outline)[3];
 
       held = next === value ? held + 1 : 0;
       value = next;
@@ -638,15 +686,17 @@ describe('the look a lens reads', () => {
     await until(() => lensDrawn(outline) && popover.renderingTier === 'lens');
 
     const bounds = raw.map((bound) => tinted(outline.look!, bound));
-    const drawn = await steady(panel);
-    const onTinted = worstOver(panel, bounds);
+    const drawn = await steady(panel, outline);
+    const onTinted = worstOver(panel, outline, bounds);
+
+    expect(panel.style.getPropertyValue(SURFACE_FILL)).toBe('');
 
     backdrop.draw = false;
     backdrop.request();
-    await until(() => !lensDrawn(outline) && popover.renderingTier === 'tint');
+    await until(() => !lensDrawn(outline) && popover.renderingTier !== 'lens');
 
-    const bare = await steady(panel);
-    const onRaw = worstOver(panel, raw);
+    const bare = await steady(panel, outline);
+    const onRaw = worstOver(panel, outline, raw);
 
     expect({ onTinted: onTinted >= 4.5, onRaw: onRaw >= 4.5, moved: Math.abs(bare - drawn) > 0.01 }, `tinted ${onTinted.toFixed(2)}:1 at alpha ${drawn}, raw ${onRaw.toFixed(2)}:1 at alpha ${bare}`)
       .toEqual({ onTinted: true, onRaw: true, moved: true });
@@ -893,4 +943,15 @@ describe('the CSS layer', () => {
     expect(layerOf(card)).toBeNull();
   });
 
+  test('a halo popover inside protected glass rings its panel text and leaves its trigger bare', async () => {
+    const host = track(`<div style="background:#fff"><droplet-card material="glass" idle="none">${POPOVER('material="smoked" contrast="halo"')}</droplet-card></div>`);
+    const card = host.querySelector('droplet-card')!;
+    const popover = host.querySelector('droplet-popover') as Overlay;
+
+    popover.open();
+    await until(() => card.hasAttribute(INK_ATTRIBUTE) && popover.hasAttribute(INK_ATTRIBUTE) && fillAlpha(panelOf(popover)) === 0.1);
+
+    expect(getComputedStyle(popover.querySelector('button')!).textShadow).toBe('none');
+    expect(getComputedStyle(popover.querySelector('p')!).textShadow).not.toBe('none');
+  });
 });

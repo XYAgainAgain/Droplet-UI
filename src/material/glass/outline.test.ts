@@ -7,7 +7,7 @@ import type { PointRing } from '../../element/painter.js';
 import { mount, raf, settle } from '../../testing/index.js';
 import '../../testing/define-all.js';
 
-import { Outline, readRadius, restPoint } from './outline.js';
+import { Outline, readRadius } from './outline.js';
 import type { OutlinePlace } from './outline.js';
 import { outlinesIn, publishOutline, unpublishOutline } from './registry.js';
 
@@ -71,17 +71,18 @@ function pressed (width: number, height: number, radius: number): DropletBody {
 
 describe('outline capture', () => {
 
-  test('restPoint walks the membrane rest shape from the same start, clockwise', () => {
-    const body = new DropletBody({ width: 180, height: 64, radius: 20 });
-    const n = body.membrane.length;
-    const out = { x: 0, y: 0, nx: 0, ny: 0 };
+  test.each([['droplet', 180, 64, 20], ['jelly', 180, 64, 20], ['droplet', 40, 40, 20], ['droplet', 60, 30, 0]] as const)('a resting %s body captures a table of zeros (%d × %d, radius %d)', (mode, width, height, radius) => {
+    const body = new DropletBody({ width, height, radius });
 
-    for (let i = 0; i < n; i++) {
-      restPoint(90, 32, 20, i / n, out);
+    body.mode = mode;
 
-      expect(Math.hypot(out.x - body.membrane[i]!.x, out.y - body.membrane[i]!.y)).toBeLessThan(0.05);
-      expect(Math.hypot(out.nx, out.ny)).toBeCloseTo(1, 9);
-    }
+    const ring = projectRing(body, 0, null, null);
+    const outline = new Outline(document.body, document.body);
+
+    outline.captureRing(ring, body, { centerX: 0, centerY: 0, rotation: 0, scaleX: 1, scaleY: 1 });
+    expect(outline.smoothing).toBe(body.smoothing);
+    // The jelly membrane's arcs are 48-step polylines, so its rest sits slightly inside the true arc
+    expect(Math.max(...outline.table.subarray(0, 2 * ring.length).map(Math.abs))).toBeLessThan(mode === 'jelly' ? 0.05 : 1e-9);
   });
 
   test.each([
@@ -139,6 +140,11 @@ describe('outline capture', () => {
 
     expect(results).toEqual([false, false, true]);
     expect(outline.version).toBe(version + 1);
+
+    // A corner change moves no point past the threshold, and still writes
+    const resmoothed = { width: body.width, height: body.height, radius: body.radius, smoothing: body.smoothing ? 0 : 1 };
+
+    expect(outline.captureRing(ring, resmoothed, { ...place, centerX: 100.6 })).toBe(true);
 
     expect(outline.captureRect(10, 10, 20, 8, 8)).toBe(true);
     expect(outline.captureRect(10.3, 10, 20, 8, 8)).toBe(false);

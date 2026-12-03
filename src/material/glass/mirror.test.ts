@@ -28,10 +28,10 @@ const layerOf = (el: Element): HTMLElement | null => el.shadowRoot!.querySelecto
 const pictureOf = (el: Element): HTMLElement | null => layerOf(el)?.querySelector<HTMLElement>(':scope > div > div') ?? null;
 
 // A distinct width per test keeps its map uncached, so the bake lands while the test watches
-function scene (mark: 'sibling' | 'ancestor' | 'none', width: number, quality = 'high'): { root: HTMLElement; source: HTMLElement; card: DropletElement } {
+function scene (mark: 'sibling' | 'ancestor' | 'none', width: number, quality = 'high', material = 'smoked'): { root: HTMLElement; source: HTMLElement; card: DropletElement } {
   const root = mount(`<div style="position:relative;width:${width + 120}px;height:300px"${mark === 'ancestor' ? ` ${GLASS_SOURCE_ATTRIBUTE}` : ''}>
     <div class="src" style="position:absolute;left:20px;top:30px;width:${width + 40}px;height:200px;${STRIPES}"${mark === 'sibling' ? ` ${GLASS_SOURCE_ATTRIBUTE}` : ''}></div>
-    <droplet-card material="smoked" quality="${quality}" idle="none" style="position:absolute;left:40px;top:50px;display:block;width:${width}px;height:150px"></droplet-card>
+    <droplet-card material="${material}" quality="${quality}" idle="none" style="position:absolute;left:40px;top:50px;display:block;width:${width}px;height:150px"></droplet-card>
   </div>`).firstElementChild as HTMLElement;
 
   return { root, source: root.querySelector<HTMLElement>('.src')!, card: root.querySelector('droplet-card') as DropletElement };
@@ -53,6 +53,26 @@ describe('the Firefox mirror', () => {
 
   afterEach(() => {
     for (const undo of cleanup.splice(0)) undo();
+  });
+
+  test.skipIf(!gecko)('a clear card with no blur sets no filter until a mark gives it a mirror to bend', async () => {
+    const { root, source, card } = scene('none', 309, 'high', 'clear');
+    const reasons: string[] = [];
+
+    cleanup.push(() => root.parentElement!.remove());
+    card.addEventListener(RENDERING_CHANGE_EVENT, (event) => reasons.push((event as CustomEvent<RenderingChangeDetail>).detail.reason));
+    await until(() => layerOf(card) !== null);
+    for (let i = 0; i < 6; i++) await raf();
+    expect([card.renderingTier, getComputedStyle(layerOf(card)!).backdropFilter]).toEqual(['tint', 'none']);
+
+    source.setAttribute(GLASS_SOURCE_ATTRIBUTE, '');
+    await until(() => card.renderingTier === 'mirror');
+    expect(['ready', 'backdrop']).toContain(reasons.at(-1));
+    expect(getComputedStyle(layerOf(card)!).backdropFilter, 'the mirror bends with no backdrop filter').toBe('none');
+    expect(pictureOf(card)!.style.filter).toMatch(/blur\(0px\)$/);
+
+    source.removeAttribute(GLASS_SOURCE_ATTRIBUTE);
+    await until(() => card.renderingTier === 'tint');
   });
 
   test.skipIf(!gecko)('a high card over a marked sibling paints it and reports mirror; with no mark it blurs and holds nothing', async () => {

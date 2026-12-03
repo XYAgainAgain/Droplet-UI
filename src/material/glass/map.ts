@@ -1,3 +1,4 @@
+import { RestShape } from '../../core/corner.js';
 import { engine } from '../../core/engine.js';
 import type { AfterFrameHandle } from '../../core/engine.js';
 
@@ -12,6 +13,8 @@ export interface MapShape {
   halfW: number;
   halfH: number;
   radius: number;
+  // The corners' smoothing, 0 for circular arcs
+  smoothing: number;
   strength: number;
   bezel: number;
   ior: number;
@@ -26,9 +29,6 @@ export interface BakedMap {
 // px past the outline that take the rim's push, under the clip's antialiased edge
 const OUTSIDE = 2;
 
-// Steepest bezel slope the lens shader allows
-const SLOPE_CAP = 10;
-
 // px; a smaller largest push bends nothing a byte can show
 export const MIN_PUSH = 0.01;
 
@@ -41,77 +41,94 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
-const push = { x: 0, y: 0 };
+/** The Snell edge profile of shade() in shader/glsl.ts: the throw's share at `depth` CSS px into a band `thickness` thick. */
+export function edgeAt (depth: number, thickness: number, ior: number): number {
+  if (!(thickness > 0) || !(depth < thickness)) return 0;
 
-// Mirrors shade() in shader/glsl.ts at rest
-function refractAt (depth: number, bezel: number, nx: number, ny: number, strength: number, ior: number): void {
-  push.x = 0;
-  push.y = 0;
+  const ti = Math.asin(Math.min(1, (1 - Math.max(depth, 0) / thickness) ** 2));
+  const tt = Math.asin(Math.min(1, Math.sin(ti) / ior));
 
-  const x = bezel > 0 ? Math.min(1, Math.max(0, depth / bezel)) : 1;
-
-  if (x >= 1) return;
-
-  const om = 1 - x;
-  const slope = Math.min(om * om * om * Math.max(1 - om * om * om * om, 1e-4) ** -0.75, SLOPE_CAP);
-  const tx = nx * slope * 0.5;
-  const ty = ny * slope * 0.5;
-  const length = Math.hypot(tx, ty, 1);
-  const nz = 1 / length;
-  const eta = 1 / ior;
-  const k = 1 - eta * eta * (1 - nz * nz);
-
-  if (k < 0) return;
-
-  // T = eta·I − (eta·(N·I) + √k)·N with I = (0, 0, −1)
-  const along = Math.sqrt(k) - eta * nz;
-  const tz = -eta - along * nz;
-  const reach = strength / Math.max(-tz, 0.25);
-
-  push.x = (-along * tx / length) * reach;
-  push.y = (-along * ty / length) * reach;
+  return -Math.tan(tt - ti);
 }
 
-/** The largest push in px the shader gives `strength` and `ior`: the rim, where the slope is capped. */
+/** The largest push in px the lens gives `strength` and `ior`: the outline, where the band is steepest. */
 export function maxPush (strength: number, ior: number): number {
-  refractAt(0, 1, 1, 0, strength, Math.max(1, ior) || 1);
-
-  return Math.abs(push.x);
+  return Math.max(0, strength) * edgeAt(0, 1, Math.max(1, ior) || 1) || 0;
 }
 
 const hit = { dist: 0, nx: 0, ny: 0 };
 
+const terms = new Float64Array(5);
+const gxs = new Float64Array(5);
+const gys = new Float64Array(5);
+const rest = new RestShape();
+// The top, right, bottom, and left planes' gradients
+const PLANE_X = [0, 1, 0, -1, 0];
+const PLANE_Y = [-1, 0, 1, 0, 0];
+// CSS px of the corner term's central difference
+const STEP = 0.125;
+
 // field() in shader/glsl.ts with no displacement table, at body point (px, py), y down; scale 1, so body px are CSS px
-function fieldAt (px: number, py: number, hw: number, hh: number, r: number): void {
-  const bx = Math.max(hw - r, 0);
-  const by = Math.max(hh - r, 0);
+function fieldAt (px: number, py: number, hw: number, hh: number, r: number, smooth: boolean): void {
+  const bx = smooth ? rest.ax : Math.max(hw - r, 0);
+  const by = smooth ? rest.ay : Math.max(hh - r, 0);
   const sx = px < 0 ? -1 : 1;
   const sy = py < 0 ? -1 : 1;
   const qx = Math.abs(px) - bx;
   const qy = Math.abs(py) - by;
   const corner = qx > 0 && qy > 0;
-  const t0 = -py - hh;
-  const t1 = px - hw;
-  const t2 = py - hh;
-  const t3 = -px - hw;
-  const ql = Math.hypot(qx, qy);
-  const t4 = corner ? ql - r : -1e9;
-  const d0 = Math.max(t0, t1, t2, t3, t4);
-  const k = 0.5 + 0.5 * Math.max(-d0, 0);
-  const arcW = corner ? smoothstep(0, Math.max(0.25 * r, 1e-3), Math.min(qx, qy)) : 0;
-  const w0 = Math.exp((t0 - d0) / k);
-  const w1 = Math.exp((t1 - d0) / k);
-  const w2 = Math.exp((t2 - d0) / k);
-  const w3 = Math.exp((t3 - d0) / k);
-  const w4 = corner ? arcW * Math.exp((t4 - d0) / k) : 0;
-  // Each term's gradient is a unit vector, so lsum is the weight sum and the field stays d0
-  const gx = w1 - w3 + (corner ? w4 * sx * qx / ql : 0);
-  const gy = w2 - w0 + (corner ? w4 * sy * qy / ql : 0);
-  const lsum = w0 + w1 + w2 + w3 + w4;
-  const g = Math.hypot(gx, gy);
-  const tilt = g > 1e-6 ? smoothstep(0, 0.7, g / Math.max(lsum, 1e-6)) / g : 0;
 
-  hit.dist = d0;
+  terms[0] = -py - hh;
+  terms[1] = px - hw;
+  terms[2] = py - hh;
+  terms[3] = -px - hw;
+  gxs.set(PLANE_X);
+  gys.set(PLANE_Y);
+  terms[4] = -1e9;
+
+  if (corner && smooth) {
+    terms[4] = rest.sdf(px, py);
+    gxs[4] = (rest.sdf(px + STEP, py) - rest.sdf(px - STEP, py)) / (2 * STEP);
+    gys[4] = (rest.sdf(px, py + STEP) - rest.sdf(px, py - STEP)) / (2 * STEP);
+
+    // As the shader does, each adjacent plane takes the corner only where it is lower
+    for (const i of [sy < 0 ? 0 : 2, sx > 0 ? 1 : 3]) {
+      if (terms[4] < terms[i]!) {
+        terms[i] = terms[4];
+        gxs[i] = gxs[4]!;
+        gys[i] = gys[4]!;
+      }
+    }
+  } else if (corner) {
+    const ql = Math.hypot(qx, qy);
+
+    terms[4] = ql - r;
+    gxs[4] = (sx * qx) / ql;
+    gys[4] = (sy * qy) / ql;
+  }
+
+  const d0 = Math.max(terms[0]!, terms[1]!, terms[2]!, terms[3]!, terms[4]!);
+  const k = 0.5 + 0.5 * Math.max(-d0, 0);
+  const arcW = corner ? smoothstep(0, Math.max(0.25 * r, 1e-3), Math.min(qx, qy)) * (smooth ? 1 - smoothstep(0.5 * r, r, -terms[4]) : 1) : 0;
+  let gx = 0;
+  let gy = 0;
+  let lsum = 0;
+  let wsum = 0;
+
+  for (let i = 0; i < 5; i++) {
+    const w = (i < 4 ? 1 : arcW) * Math.exp((terms[i]! - d0) / k);
+    const length = Math.hypot(gxs[i]!, gys[i]!);
+
+    gx += w * gxs[i]!;
+    gy += w * gys[i]!;
+    lsum += w * length;
+    wsum += w;
+  }
+
+  const g = Math.hypot(gx, gy);
+  const tilt = g > 1e-6 ? Math.sin((Math.PI / 2) * Math.min(g / Math.max(lsum, 1e-6) / 0.7, 1)) / g : 0;
+
+  hit.dist = d0 / Math.max(lsum / wsum, 1e-4);
   hit.nx = gx * tilt;
   hit.ny = gy * tilt;
 }
@@ -129,28 +146,76 @@ function inBox (ideal: number, pos: number, size: number, most: number): number 
   return Math.min(hi, Math.max(lo, Math.round(ideal)));
 }
 
-/** The rest map: red the x push and green the y push, 128 for none, each sample kept inside the map's box. Null when nothing bends. */
+// The push at one quadrant sample, before each mirror's box clamp; NaN past the band
+let pushes = new Float32Array(0);
+
+/** The rest map: red the x push and green the y push, 127.5 for none, each sample kept inside the map's box. Null when nothing bends. */
 export function bakeMap (shape: Readonly<MapShape>): BakedMap | null {
   const { width, height, cx, cy, strength } = shape;
   const ior = Math.max(1, shape.ior) || 1;
   const hw = shape.halfW;
   const hh = shape.halfH;
   const r = clamp(shape.radius, 0, Math.min(hw, hh));
-  const bezel = clamp(shape.bezel, 0, Math.min(hw, hh));
-  const most = maxPush(strength, ior);
+  const smooth = shape.smoothing > 0 && r > 0;
 
-  if (!(width >= 1 && height >= 1 && width * height <= MAP_MAX_PX && hw > 0 && hh > 0 && bezel > 0 && most > MIN_PUSH)) return null;
+  rest.set(hw, hh, r, shape.smoothing);
+  // Unclamped, as pack.ts writes the lens's thickness: a control under twice the band is all band
+  const bezel = Math.max(0, shape.bezel) || 0;
+
+  if (!(width >= 1 && height >= 1 && width * height <= MAP_MAX_PX && hw > 0 && hh > 0 && bezel > 0 && maxPush(strength, ior) > MIN_PUSH)) return null;
+
+  // A center on a pixel's middle mirrors that column onto itself
+  const ox = Math.abs(2 * cx) % 2 === 1 ? 0 : 0.5;
+  const oy = Math.abs(2 * cy) % 2 === 1 ? 0 : 0.5;
+  const cols = Math.max(0, Math.ceil(Math.min(Math.max(cx, width - cx), hw + OUTSIDE) - ox));
+  const rows = Math.max(0, Math.ceil(Math.min(Math.max(cy, height - cy), hh + OUTSIDE) - oy));
+
+  if (pushes.length < 2 * cols * rows) pushes = new Float32Array(2 * cols * rows);
+
+  // The scale spans the largest push a mirror keeps after its clamp, so a box the throw overshoots keeps its precision
+  let most = 0;
+
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const px = ox + i;
+      const py = oy + j;
+      const k = 2 * (j * cols + i);
+
+      fieldAt(px, py, hw, hh, r, smooth && (rest.top > 0 || rest.side > 0));
+
+      const edge = hit.dist < OUTSIDE ? edgeAt(-hit.dist, bezel, ior) : 0;
+
+      if (!(edge > 0)) {
+        pushes[k] = Number.NaN;
+        continue;
+      }
+
+      pushes[k] = -hit.nx * edge * strength;
+      pushes[k + 1] = -hit.ny * edge * strength;
+
+      for (let m = 0; m < 4; m++) {
+        const x = cx + (m & 1 ? -px : px);
+        const y = cy + (m & 2 ? -py : py);
+
+        if (x < 0.5 || y < 0.5 || x > width - 0.5 || y > height - 0.5) continue;
+
+        most = Math.max(most, Math.abs(kept(x, (m & 1 ? -1 : 1) * pushes[k]!, width)), Math.abs(kept(y, (m & 2 ? -1 : 1) * pushes[k + 1]!, height)));
+      }
+    }
+  }
+
+  if (!(most > MIN_PUSH)) return null;
 
   const data = new Uint8ClampedArray(4 * width * height);
-  const levels = 127 / most;
-  const scale = Math.round(200 * most) / 100;
+  // Rounded up, so the largest push fits a byte
+  const scale = Math.ceil(200 * most) / 100;
+  const levels = 255 / scale;
   const half = scale / 2;
-  // Byte 128 shifts a sample by scale / 510, which can carry an edge pixel past the box
   const restX = new Uint8Array(width);
   const restY = new Uint8Array(height);
 
-  for (let col = 0; col < width; col++) restX[col] = inBox(128, col + 0.5, width, half);
-  for (let row = 0; row < height; row++) restY[row] = inBox(128, row + 0.5, height, half);
+  for (let col = 0; col < width; col++) restX[col] = inBox(127.5, col + 0.5, width, half);
+  for (let row = 0; row < height; row++) restY[row] = inBox(127.5, row + 0.5, height, half);
 
   for (let row = 0, at = 0; row < height; row++) {
     for (let col = 0; col < width; col++, at += 4) {
@@ -160,22 +225,14 @@ export function bakeMap (shape: Readonly<MapShape>): BakedMap | null {
     }
   }
 
-  // A center on a pixel's middle mirrors that column onto itself
-  const ox = Math.abs(2 * cx) % 2 === 1 ? 0 : 0.5;
-  const oy = Math.abs(2 * cy) % 2 === 1 ? 0 : 0.5;
-  const reachX = Math.max(cx, width - cx);
-  const reachY = Math.max(cy, height - cy);
+  for (let j = 0; j < rows; j++) {
+    for (let i = 0; i < cols; i++) {
+      const k = 2 * (j * cols + i);
 
-  for (let py = oy; py < reachY && py < hh + OUTSIDE; py++) {
-    for (let px = ox; px < reachX && px < hw + OUTSIDE; px++) {
-      fieldAt(px, py, hw, hh, r);
+      if (Number.isNaN(pushes[k]!)) continue;
 
-      if (hit.dist >= OUTSIDE || -hit.dist >= bezel) continue;
-
-      refractAt(Math.max(-hit.dist, 0), bezel, hit.nx, hit.ny, strength, ior);
-
-      const pushX = push.x;
-      const pushY = push.y;
+      const px = ox + i;
+      const py = oy + j;
 
       for (let m = 0; m < 4; m++) {
         const fx = m & 1 ? -1 : 1;
@@ -190,19 +247,19 @@ export function bakeMap (shape: Readonly<MapShape>): BakedMap | null {
 
         if (col < 0 || row < 0 || col >= width || row >= height) continue;
 
-        // A sample past the box reads transparent, which shows as a hole
-        const dx = clamp(x + fx * pushX, 0.5, width - 0.5) - x;
-        const dy = clamp(y + fy * pushY, 0.5, height - 0.5) - y;
         const at = 4 * (row * width + col);
 
-        data[at] = inBox(128 + dx * levels, x, width, half);
-        data[at + 1] = inBox(128 + dy * levels, y, height, half);
+        data[at] = inBox(127.5 + kept(x, fx * pushes[k]!, width) * levels, x, width, half);
+        data[at + 1] = inBox(127.5 + kept(y, fy * pushes[k + 1]!, height) * levels, y, height, half);
       }
     }
   }
 
   return { data, scale };
 }
+
+// A sample past the box reads transparent, which shows as a hole
+const kept = (pos: number, push: number, size: number): number => clamp(pos + push, 0.5, size - 0.5) - pos;
 
 // Encoded as a url("…") value: only what a data: URL or a quoted CSS string can't hold
 const escape = (svg: string): string => svg.replace(/[%#<>"]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
@@ -238,7 +295,7 @@ async function encode (map: BakedMap, width: number, height: number): Promise<st
 
 /* Shapes that round alike share a bake and a term string */
 export function mapKey (shape: Readonly<MapShape>): string {
-  return `${shape.width} ${shape.height} ${shape.cx} ${shape.cy} ${shape.halfW} ${shape.halfH} ${shape.radius} ${shape.strength} ${shape.bezel} ${shape.ior}`;
+  return `${shape.width} ${shape.height} ${shape.cx} ${shape.cy} ${shape.halfW} ${shape.halfH} ${shape.radius} ${shape.smoothing} ${shape.strength} ${shape.bezel} ${shape.ior}`;
 }
 
 const QUEUED = 0;

@@ -3,40 +3,43 @@ import { UNIFORM_VEC4S, MAP_SIZE_AT, GRID_AT, CURTAIN_AT, seabedShown, gridIndic
 import { VOLUME_SIZE } from './noise.js';
 import { RIPPLE_N } from './ripple.js';
 import { BLUE_NOISE, BLUE_SIZE } from './bluenoise.js';
+import { sharedDevice } from './device.js';
 
 const ema = (prev, x) => (prev ? prev * 0.9 + x * 0.1 : x);
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
 const BLACK = { r: 0, g: 0, b: 0, a: 1 };
 
-/* A WebGPU renderer on canvas; onLost(why) fires once it has been handed out; an aborted signal rejects with its reason */
+/* A WebGPU renderer on canvas, on the document's shared device; onLost(why) fires once it has been handed out; an aborted signal rejects with its reason */
 export async function createWebGPU (canvas, volume, onLost, signal = null) {
   const gpu = canvas.ownerDocument.defaultView?.navigator.gpu;
   if (!gpu) throw new Error('no navigator.gpu');
-  const adapter = await gpu.requestAdapter();
+  const device = await sharedDevice(canvas.ownerDocument);
   signal?.throwIfAborted();
-  if (!adapter) throw new Error('no adapter');
-  const canTime = adapter.features.has('timestamp-query');
-  const device = await adapter.requestDevice({ requiredFeatures: canTime ? ['timestamp-query'] : [] });
+  const owned = [];
   try {
-    return await setup(canvas, volume, onLost, signal, gpu, device, canTime);
+    return await setup(canvas, volume, onLost, signal, gpu, device, device.features.has('timestamp-query'), owned);
   } catch (err) {
-    // fail() and checkAbort() destroy the device themselves; this covers every other throw, and destroy() is safe to repeat
-    device.destroy();
+    // setup() frees what it made before it throws; this covers every other throw, and a second free is safe
+    for (const free of owned) free();
     throw err;
   }
 }
 
-async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
+// `owned` collects one free() per resource and listener this renderer made; the device stays for the next renderer
+async function setup (canvas, volume, onLost, signal, gpu, device, canTime, owned) {
   let dead = false;
-  const fail = (message) => {
+  const release = () => {
     dead = true;
-    device.destroy();
+    for (const free of owned) free();
+    owned.length = 0;
+  };
+  const fail = (message) => {
+    release();
     throw new Error(message);
   };
   const checkAbort = () => {
     if (!signal?.aborted) return;
-    dead = true;
-    device.destroy();
+    release();
     throw signal.reason;
   };
   checkAbort();
@@ -49,22 +52,32 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
       onLost(why);
     } else lostEarly ||= why;
   };
+  // Only the device's loss is a loss: another renderer's error reaches every listener on the shared device
   device.lost.then((info) => lose(info.message || info.reason));
-  device.addEventListener('uncapturederror', (e) => lose(e.error.message));
+  // A scope for this renderer's work alone: pushed and popped in one synchronous block, as every user of the device must
+  const scoped = (work) => {
+    device.pushErrorScope('validation');
+    try {
+      return work();
+    } finally {
+      device.popErrorScope().then((error) => error && lose(error.message), () => {});
+    }
+  };
 
   const context = canvas.getContext('webgpu');
   if (!context) fail('no webgpu canvas context');
   const format = gpu.getPreferredCanvasFormat();
   // COPY_DST lets showScene() put the scene target on the canvas when nothing else draws there
   context.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+  owned.push(() => context.unconfigure());
 
   device.pushErrorScope('validation');
   const module = device.createShaderModule({ code: WGSL });
+  const moduleError = device.popErrorScope();
   const errors = (await module.getCompilationInfo()).messages.filter((m) => m.type === 'error');
-  if (errors.length) {
-    await device.popErrorScope();
-    fail(`WGSL: ${errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('; ')}`);
-  }
+  if (errors.length) fail(`WGSL: ${errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join('; ')}`);
+  const moduleFailed = await moduleError;
+  if (moduleFailed) fail(moduleFailed.message);
   checkAbort();
   const pipeline = (entryPoint, targetFormat, vertex = 'vs', blend = undefined) => device.createRenderPipelineAsync({
     layout: 'auto',
@@ -79,10 +92,17 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
       pipeline('fsCausticAcc', 'r16float'), pipeline('fsCausticDown', 'r16float'),
     ]);
   } catch (err) {
-    await device.popErrorScope();
     fail(`pipeline: ${err.message}`);
   }
   checkAbort();
+
+  // Popped right after the last synchronous call below; a throw before it pops it in release(), with no await between
+  device.pushErrorScope('validation');
+  let resourcesOpen = true;
+  owned.push(() => {
+    if (resourcesOpen) device.popErrorScope().catch(() => {});
+    resourcesOpen = false;
+  });
 
   const n = VOLUME_SIZE;
   const sampled = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
@@ -103,6 +123,7 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
     { binding: 3, resource: ripTex.createView() },
     { binding: 4, resource: clampSampler },
   ];
+  owned.push(() => { volTex.destroy(); ubo.destroy(); ripTex.destroy(); blueTex.destroy(); });
   const blueView = blueTex.createView();
   let ripVersion = -1;
   let curtain = null;
@@ -123,6 +144,7 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
   }
   const causticGroup = device.createBindGroup({ layout: causticPipe.getBindGroupLayout(0), entries: shared });
   const fadeUbos = [0, 1].map(() => device.createBuffer({ size: UNIFORM_VEC4S * 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }));
+  owned.push(() => { for (const b of fadeUbos) b.destroy(); });
   const fadeGroups = fadeUbos.map((buffer) => device.createBindGroup({
     layout: causticPipe.getBindGroupLayout(0), entries: [{ binding: 0, resource: { buffer } }, ...shared.slice(1)],
   }));
@@ -171,7 +193,12 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
     mains = { c, sb, groups };
     return groups;
   }
+  owned.push(() => {
+    for (const t of [...curtain?.tex ?? [], ...seabed?.tex ?? []]) t.destroy();
+    grid?.buffer.destroy();
+  });
   mainFor(curtainFor(1, 1), seabedFor(1));
+  resourcesOpen = false;
   const scopeError = await device.popErrorScope();
   if (scopeError) fail(scopeError.message);
   checkAbort();
@@ -181,8 +208,10 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
     resolve: device.createBuffer({ size: 16, usage: GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC }),
     free: [0, 1, 2].map(() => device.createBuffer({ size: 16, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })),
   } : null;
+  if (timer) owned.push(() => { timer.querySet.destroy(); timer.resolve.destroy(); for (const b of timer.free) b.destroy(); });
   const mapLimit = 2 ** Math.floor(Math.log2(device.limits.maxTextureDimension2D));
   let scene = null;
+  owned.push(() => scene?.texture.destroy());
 
   // Kept descriptors: beginRenderPass reads them at the call, so each pass sets the view and reuses the rest
   const attachment = { view: null, clearValue: BLACK, loadOp: 'clear', storeOp: 'store' };
@@ -227,13 +256,18 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
     /* Copies the scene target onto the canvas; false when there is none at the canvas's size */
     showScene () {
       if (self.lost || !scene || scene.width !== canvas.width || scene.height !== canvas.height) return false;
-      const encoder = device.createCommandEncoder();
-      encoder.copyTextureToTexture({ texture: scene.texture }, { texture: context.getCurrentTexture() }, [scene.width, scene.height]);
-      device.queue.submit([encoder.finish()]);
+      scoped(() => {
+        const encoder = device.createCommandEncoder();
+        encoder.copyTextureToTexture({ texture: scene.texture }, { texture: context.getCurrentTexture() }, [scene.width, scene.height]);
+        device.queue.submit([encoder.finish()]);
+      });
       return true;
     },
     /* ripples: a createRipples() field or null; pair: mid-fade, each theme's block; target: a view in `format`, or null for the canvas */
     render (data, ripples = null, pair = null, target = null) {
+      scoped(() => this.encode(data, ripples, pair, target));
+    },
+    encode (data, ripples, pair, target) {
       const shown = seabedShown(data);
       // The map stays 1 × 1 until the seabed first shows, and never outgrows the device's texture limit
       const res = shown ? Math.min(data[MAP_SIZE_AT], mapLimit) : seabed?.res ?? 1;
@@ -274,16 +308,19 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime) {
       device.queue.submit([encoder.finish()]);
       if (readback) {
         readback.mapAsync(GPUMapMode.READ).then(() => {
+          // A readback in flight at release is not in timer.free, so it is freed here; Firefox resolves, not rejects, such a map
+          if (dead) return readback.destroy();
+          if (readback.mapState !== 'mapped') return;
           const [a, b] = new BigUint64Array(readback.getMappedRange());
           if (b > a) self.gpuMs = ema(self.gpuMs, Number(b - a) / 1e6);
           readback.unmap();
           timer.free.push(readback);
-        }, () => {});
+        }, () => { if (dead) readback.destroy(); });
       }
     },
+    /* Unconfigures the canvas and frees this renderer's buffers and textures; the shared device stays */
     destroy () {
-      dead = true;
-      device.destroy();
+      release();
     },
   };
   if (lostEarly) fail(`lost during setup: ${lostEarly}`);

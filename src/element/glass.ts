@@ -1,19 +1,19 @@
 import type { DropletBody } from '../core/index.js';
-import { anchored, flashGuarded, PLAIN_LIGHTS, surfaceGate } from '../light/index.js';
+import { anchored, flashGuarded, isDeclared, PLAIN_LIGHTS, surfaceGate } from '../light/index.js';
 import type { Light } from '../light/index.js';
 import { relightAfter } from '../light/relight.js';
 import type { Relightable } from '../light/relight.js';
-import { foldLayerTier, GlassLayer } from '../material/glass/css.js';
+import { foldLayerTier, GlassLayer, layerWanted } from '../material/glass/css.js';
 import type { LayerTier } from '../material/glass/css.js';
-import { boundTone } from '../material/glass/fill.js';
+import { boundTone, LIGHT_CEILING } from '../material/glass/fill.js';
 import type { GlassInkState } from '../material/glass/fill.js';
-import { INK_ATTRIBUTE, INK_COLOR } from '../material/glass/ink.js';
+import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, protects } from '../material/glass/ink.js';
 import { Outline } from '../material/glass/outline.js';
-import { GLASS_GRID, glassLevels, glassShade, glowBound, paintGlass, rimAlpha, ringBounds, shadeKey } from '../material/glass/paint.js';
-import type { GlowBound } from '../material/glass/paint.js';
+import { capGain, GLASS_GRID, glassLevels, glassShade, NO_SHEEN, paintGlass, rimShows, ringBounds, shadeKey, sheenOf } from '../material/glass/paint.js';
+import type { Sheen } from '../material/glass/paint.js';
 import { dropLook, GlassReader, lookBase, lookLight, noticeLook } from '../material/glass/reader.js';
 import type { GlassInk, GlassRecord } from '../material/glass/record.js';
-import { glassStyleChanged, lensDrawn, lensMerged, outlineChanged, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from '../material/glass/registry.js';
+import { glassStyleChanged, lensDrawn, outlineChanged, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from '../material/glass/registry.js';
 import { flagTier, glassTier, holdTier, joinGlass, leaveGlass, noticeTier, opaqueReason, surfaceTier } from '../material/glass/tier.js';
 import type { GlassMember } from '../material/glass/tier.js';
 import { glassShades } from '../material/lit/cache.js';
@@ -50,6 +50,8 @@ export interface GlassOwner extends HTMLElement {
   readonly frameDt: number;
   readonly idleWatched?: boolean;
   readonly renderingTier: RenderingTier | null;
+  // The curve the body's path was traced with; 1 when absent
+  readonly paintTension?: number;
   textColorCache: RGB | null | undefined;
   lightMoving: boolean;
   rgbaTuple (expr: string): RGBA;
@@ -66,6 +68,7 @@ interface Part {
   css: string;
   state: GlassInkState;
   epoch: number;
+  needs?: boolean;
 }
 
 const BLACK: RGB = [0, 0, 0];
@@ -86,7 +89,7 @@ export class GlassHost implements GlassMember {
 
   record: Readonly<GlassRecord>;
 
-  // contrast="none" turns the fill's protection off; the ink still adapts
+  // contrast="none" and "halo" turn the glass's protection off; the ink still adapts
   protect = true;
   quality: Quality = 'medium';
 
@@ -105,7 +108,7 @@ export class GlassHost implements GlassMember {
 
   /* The record with the element's knobs applied */
   update (record: Readonly<GlassRecord>): void {
-    const protect = this.host.getAttribute('contrast') !== 'none';
+    const protect = protects(this.host);
     const quality = readQuality(this.host);
     const key     = JSON.stringify(record);
 
@@ -123,8 +126,8 @@ export class GlassHost implements GlassMember {
     this.protect = protect;
     this.quality = quality;
 
-    for (const outline of this.outlines.values()) {
-      if (outline.look) noticeLook(outline, lookBase(outline, record, outline.look.tint, protect));
+    for (const [body, outline] of this.outlines) {
+      if (outline.look) noticeLook(outline, lookBase(outline, record, outline.look.tint, protect && this.carriesText(body)));
     }
 
     this.reader.owePage();
@@ -134,12 +137,16 @@ export class GlassHost implements GlassMember {
 
   private recordKey = '';
   private painted = false;
+  /* True when the last paint() left its rim to the lens or drew one on the canvas that shows; either stands in for an outline-only border */
+  rimDrawn = false;
 
   /* True when glass painted the surface, so the lit and matte paths sit out */
   paint (input: GlassPaint): boolean {
     const owner  = this.host;
     const doc    = owner.ownerDocument;
     const reason = opaqueReason(doc);
+
+    this.rimDrawn = false;
 
     this.captureOutline(input, reason === null);
     const label  = input.body !== null && input.body === owner.body;
@@ -169,10 +176,11 @@ export class GlassHost implements GlassMember {
     const key  = input.body ?? input.points;
     const part = this.partFor(key, input.surface);
     const thin = reason === 'reduced-transparency';
+    const shield = this.protect && this.carriesText(input.body);
 
     // An opaque part or page shows no glass, so it has no lens under it
     if (outline && (thin || input.opaque)) dropLook(outline);
-    else if (outline) lookBase(outline, this.record, part.tone, this.protect);
+    else if (outline) lookBase(outline, this.record, part.tone, shield);
 
     if (!thin) this.step(part, input.lights, outline);
 
@@ -226,21 +234,32 @@ export class GlassHost implements GlassMember {
     shade.measured = !!rect;
     shade.rotation = place.rotation;
 
-    if (glassShade(ctx, shade, now) === 'pending') owner.lightMoving = true;
+    if (glassShade(shade, now) === 'pending') owner.lightMoving = true;
 
-    const entry = glassShades.get(key);
-    const alpha = thin ? 1 : part.state.fill;
-    const glow  = outline?.look && lensDrawn(outline) ? this.glowOf(part.tone, entry) : null;
-    const gain  = entry && (entry.rim || entry.spec || glow) && input.lights && flashGuarded(input.lights) ? this.gate(key, entry, bounds, part.tone, alpha, input.lights, now, glow) : 1;
+    // The last pass drew this lens, so this frame's pass draws the fill, rim, and glare under the content
+    const handed = !!outline?.look && lensDrawn(outline);
+    const entry  = glassShades.get(key);
+    const light  = shadeKey(entry);
+    const sheen  = sheenOf(this.record, light, isDeclared(input.lights), place.rotation, part.tone, this.sheen);
+    const alpha  = thin ? 1 : part.state.fill;
 
-    if (outline?.look) lookLight(outline, shadeKey(entry), gain);
+    sheen.ground = this.over(part.tone, alpha, this.reader.darkest, this.overDark);
+    const gain   = sheen.weight > 0 && input.lights && flashGuarded(input.lights) ? this.gate(key, sheen, bounds, part.tone, alpha, input.lights, now) : 1;
+    const guard  = shield && !thin && part.needs === true;
 
-    // The last pass drew this lens merged, so this frame's pass draws the fill and rim on the merged outline instead
-    const merged = !!outline?.look && lensMerged(outline);
+    if (outline?.look) lookLight(outline, light, gain, isDeclared(input.lights), guard, part.state.ink);
+    if (outline) this.handOver(outline, handed, part.tone, ctx.globalAlpha * alpha);
 
-    if (outline) this.handOver(outline, merged, part.tone, ctx.globalAlpha * alpha, rimAlpha(entry, gain));
+    // The lens caps each pixel; the canvas holds light ink's limit over the brightest bound where the label can sit
+    const capped = !handed && shield && !thin && part.state.ink === 'light' ? Math.min(gain, capGain(sheen, this.over(part.tone, alpha), LIGHT_CEILING)) : gain;
+    const box    = capped < gain ? outline?.label ?? null : null;
+    const region = box ? this.labelBounds(box) : null;
+    // The rim runs along the outline, which a label region reaching the edge of the body covers
+    const inset  = !!box && box[0] > bounds.x && box[1] > bounds.y && box[2] < bounds.x + bounds.w && box[3] < bounds.y + bounds.h;
 
-    paintGlass(ctx, input.path, points, part.css, alpha, entry, input.span, bounds, gain, merged);
+    this.rimDrawn = handed || rimShows(sheen, inset ? gain : capped);
+
+    paintGlass(ctx, input.path, points, part.css, alpha, entry, input.span, bounds, gain, handed, sheen, owner.paintTension ?? 1, capped, region);
     shade.key = this;
     shade.points = null as unknown as PointRing;
     shade.lights = null;
@@ -248,15 +267,42 @@ export class GlassHost implements GlassMember {
     return true;
   }
 
-  private glow: GlowBound = { rgb: [0, 0, 0], sunX: 0, sunY: 0, cap: null };
+  private sheen: Sheen = { ...NO_SHEEN, lift: [1, 1, 1], ground: [0, 0, 0] };
+  private labelRect = { x: 0, y: 0, w: 0, h: 0 };
 
-  // The fill as part.css rounds it, at the alpha the canvas would paint it; zeros while the canvas paints both
-  private handOver (outline: Outline, merged: boolean, tone: RGB, alpha: number, rim: number): void {
+  private labelBounds (box: readonly number[]): { x: number; y: number; w: number; h: number } {
+    const rect = this.labelRect;
+
+    rect.x = box[0]!;
+    rect.y = box[1]!;
+    rect.w = box[2]! - box[0]!;
+    rect.h = box[3]! - box[1]!;
+    return rect;
+  }
+  private overBright: [number, number, number] = [1, 1, 1];
+  private overDark: [number, number, number] = [0, 0, 0];
+
+  // A track and the bodies of an element whose text sits off its fill (a skeleton, a switch, a slider) hold no text to protect
+  private carriesText (body: DropletBody | null): boolean {
+    return body !== null && (this.host.constructor as { textOnFill?: boolean }).textOnFill !== false;
+  }
+
+  // The fill at `alpha` over a bound
+  private over (tone: RGB, alpha: number, bound: RGB = this.reader.brightest, out = this.overBright): RGB {
+    for (let c = 0; c < 3; c++) out[c] = bound[c]! * (1 - alpha) + tone[c]! * alpha;
+
+    return out;
+  }
+
+  // The fill as part.css rounds it, at the alpha the canvas would paint it; zeros while the canvas paints it
+  private handOver (outline: Outline, handed: boolean, tone: RGB, alpha: number): void {
     const fill = outline.fill;
-    let changed = false;
+    let changed = outline.handed !== handed;
+
+    outline.handed = handed;
 
     for (let c = 0; c < 4; c++) {
-      const v = !merged ? 0 : c < 3 ? Math.round(tone[c]! * 255) / 255 : alpha;
+      const v = !handed ? 0 : c < 3 ? Math.round(tone[c]! * 255) / 255 : alpha;
 
       if (fill[c] !== v) {
         fill[c] = v;
@@ -264,37 +310,24 @@ export class GlassHost implements GlassMember {
       }
     }
 
-    if (outline.rim !== (merged ? rim : 0)) {
-      outline.rim = merged ? rim : 0;
-      changed = true;
-    }
-
     if (changed) outlineChanged(outline);
   }
 
-  // The drawn lens's glow under the fill; null when it adds nothing
-  private glowOf (tone: RGB, entry: ReturnType<typeof glassShades.get>): GlowBound | null {
-    const reader = this.reader;
-    const glow   = glowBound(this.record, tone, shadeKey(entry), this.protect && reader.reported ? reader.brightest : null, this.glow);
-
-    return glow.rgb[0] > 0 || glow.rgb[1] > 0 || glow.rgb[2] > 0 ? glow : null;
-  }
-
   // The light gain that keeps every sampled point clear of a general flash, as the lit path holds its lights
-  private gate (key: object, entry: NonNullable<ReturnType<typeof glassShades.get>>, bounds: { x: number; y: number; w: number; h: number }, tone: RGB, alpha: number, lights: readonly Light[], now: number, glow: GlowBound | null): number {
+  private gate (key: object, sheen: Readonly<Sheen>, bounds: { x: number; y: number; w: number; h: number }, tone: RGB, alpha: number, lights: readonly Light[], now: number): number {
     const back   = this.back;
     const levels = this.levels;
-    const gate   = surfaceGate(this.host, key, GLASS_GRID, this.host.ownerDocument, now, () => glassLevels(undefined, bounds, tone, alpha, back, 0, []));
+    const gate   = surfaceGate(this.host, key, GLASS_GRID, this.host.ownerDocument, now, () => glassLevels(null, bounds, tone, alpha, back, 0, []));
     // The plain stand-in lands on the fill alone, which is what an unlit paint draws next
     const plain  = lights === PLAIN_LIGHTS;
     const want   = plain ? 0 : 1;
-    const asked  = gate.check(glassLevels(entry, bounds, tone, alpha, back, want, levels, glow));
+    const asked  = gate.check(glassLevels(sheen, bounds, tone, alpha, back, want, levels));
     let   gain   = want;
 
     if (!asked.ok) {
       relightAfter(this.host as unknown as Relightable, asked.wait);
 
-      const fits = (g: number): boolean => gate.check(glassLevels(entry, bounds, tone, alpha, back, g, levels, glow)).ok;
+      const fits = (g: number): boolean => gate.check(glassLevels(sheen, bounds, tone, alpha, back, g, levels)).ok;
 
       if (gate.gain < 1 && fits(gate.gain)) gain = gate.gain;
       else {
@@ -311,7 +344,7 @@ export class GlassHost implements GlassMember {
         gain = [lo, gate.gain, 0].find(fits) ?? 0;
       }
 
-      glassLevels(entry, bounds, tone, alpha, back, gain, levels, glow);
+      glassLevels(sheen, bounds, tone, alpha, back, gain, levels);
     }
 
     gate.record(levels, plain && gain === 0 ? 1 : gain, plain, gain !== want);
@@ -392,10 +425,11 @@ export class GlassHost implements GlassMember {
     this.panelOf.set(body, panel);
 
     for (const name of ['color', '--droplet-label', '--jelly-label']) panel.style.setProperty(name, INK_COLOR[ink]);
+    panel.style.setProperty(HALO_INK_PROPERTY, HALO_COLOR[ink]);
   }
 
   private clearPanel (panel: HTMLElement): void {
-    for (const name of ['color', '--droplet-label', '--jelly-label']) panel.style.removeProperty(name);
+    for (const name of ['color', '--droplet-label', '--jelly-label', HALO_INK_PROPERTY]) panel.style.removeProperty(name);
 
     this.panels.delete(panel);
   }
@@ -518,7 +552,7 @@ export class GlassHost implements GlassMember {
     place.scaleY = scaleY;
   }
 
-  // Keyed like the outlines; created at the first blur
+  // Keyed like the outlines; created when a layer first turns on
   private layers = new Map<DropletBody | null, GlassLayer>();
 
   // Bodies an owner moves while the membrane rests: a thumb's slide and scale springs
@@ -535,7 +569,7 @@ export class GlassHost implements GlassMember {
     const mover = body ?? owner.body;
     // A host below opacity 1 is a backdrop root, so its layer would blur nothing
     const dimmed = owner.hasAttribute('disabled') || owner.classList.contains('removing');
-    const tier  = outline && !thin && !opaque && !dimmed && this.record.blur > 0 && !isLegacy(owner)
+    const tier  = outline && !thin && !opaque && !dimmed && layerWanted(this.record, owner.ownerDocument) && !isLegacy(owner)
       ? surfaceTier(null, lensDrawn(outline), this.quality, !!mover && (this.stirred.has(mover) || moving(owner, mover)))
       : 'tint';
     let   layer = this.layers.get(body);
@@ -621,6 +655,9 @@ export class GlassHost implements GlassMember {
       if (!eligible || !publishesOutline(this.host)) return;
 
       outline = new Outline(this.host, canvas);
+      outline.onLabel = () => this.host.requestFrame();
+      // A host's padding sits on the element around its default slot
+      outline.labelEl = this.host.shadowRoot?.querySelector('slot:not([name])')?.parentElement ?? null;
       this.outlines.set(body, outline);
       publishOutline(outline);
     }

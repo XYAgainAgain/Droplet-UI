@@ -3,11 +3,13 @@ import { server } from 'vitest/browser';
 
 import { raf } from '../../testing/index.js';
 
-import { bakeMap, mapCache, maxPush, takeMap } from './map.js';
-import type { MapShape } from './map.js';
-import { LAGOON, SMOKED } from './record.js';
+import { RestShape, SMOOTHING } from '../../core/corner.js';
 
-const CARD: MapShape = { width: 200, height: 120, cx: 100, cy: 60, halfW: 100, halfH: 60, radius: 24, strength: 80, bezel: 56, ior: 1.5 };
+import { bakeMap, edgeAt, mapCache, maxPush, takeMap } from './map.js';
+import type { MapShape } from './map.js';
+import { CLEAR, LAGOON, SMOKED } from './record.js';
+
+const CARD: MapShape = { width: 200, height: 120, cx: 100, cy: 60, halfW: 100, halfH: 60, radius: 24, smoothing: 0, strength: 80, bezel: 56, ior: 1.5 };
 
 async function until (done: () => boolean, ms = 4000): Promise<void> {
   const end = performance.now() + ms;
@@ -19,14 +21,6 @@ async function until (done: () => boolean, ms = 4000): Promise<void> {
   }
 }
 
-// GLSL refract() from the spec, independent of map.ts
-function refract (i: number[], n: number[], eta: number): number[] {
-  const d = n[0]! * i[0]! + n[1]! * i[1]! + n[2]! * i[2]!;
-  const k = 1 - eta * eta * (1 - d * d);
-
-  return k < 0 ? [0, 0, 0] : i.map((v, c) => eta * v - (eta * d + Math.sqrt(k)) * n[c]!);
-}
-
 describe('the displacement map', () => {
 
   const cap = mapCache.cap;
@@ -35,7 +29,7 @@ describe('the displacement map', () => {
     mapCache.cap = cap;
   });
 
-  test('a card map is neutral in the middle, mirrored, and pushes the way the lens refracts', () => {
+  test('a card map is neutral in the middle, mirrored, and pushes the way the lens bends', () => {
     const { data, scale } = bakeMap(CARD)!;
     const at = (x: number, y: number, c: number): number => data[4 * (y * CARD.width + x) + c]!;
 
@@ -45,41 +39,81 @@ describe('the displacement map', () => {
 
     for (let y = 0; y < CARD.height; y++) {
       for (let x = 0; x < CARD.width; x++) {
-        worst = Math.max(worst, Math.abs(at(x, y, 0) + at(CARD.width - 1 - x, y, 0) - 256), Math.abs(at(x, y, 1) - at(CARD.width - 1 - x, y, 1)));
-        worst = Math.max(worst, Math.abs(at(x, y, 1) + at(x, CARD.height - 1 - y, 1) - 256), Math.abs(at(x, y, 0) - at(x, CARD.height - 1 - y, 0)));
+        worst = Math.max(worst, Math.abs(at(x, y, 0) + at(CARD.width - 1 - x, y, 0) - 255), Math.abs(at(x, y, 1) - at(CARD.width - 1 - x, y, 1)));
+        worst = Math.max(worst, Math.abs(at(x, y, 1) + at(x, CARD.height - 1 - y, 1) - 255), Math.abs(at(x, y, 0) - at(x, CARD.height - 1 - y, 0)));
       }
     }
 
     expect(worst, 'mirror error, bytes').toBeLessThanOrEqual(1);
 
-    const depth = 10.5;
-    const om = 1 - depth / CARD.bezel;
-    const slope = Math.min(om ** 3 * (1 - om ** 4) ** -0.75, 10);
-    const len = Math.hypot(slope * 0.5, 1);
-    const t = refract([0, 0, -1], [0, -slope * 0.5 / len, 1 / len], 1 / CARD.ior);
-    const pushY = (t[1]! / Math.max(-t[2]!, 0.25)) * CARD.strength;
+    for (const depth of [0.5, 4.5, 10.5, 30.5]) {
+      const ti = Math.asin((1 - depth / CARD.bezel) ** 2);
+      const pushY = Math.tan(ti - Math.asin(Math.sin(ti) / CARD.ior)) * CARD.strength;
+      const row = Math.round(depth - 0.5);
 
-    expect(pushY, 'the lens samples toward the middle').toBeGreaterThan(0);
-    expect(at(100, 10, 1)).toBeGreaterThan(128);
-    expect(Math.abs((at(100, 10, 1) / 255 - 0.5) * scale - pushY)).toBeLessThan(scale / 255);
+      expect(pushY, 'the lens samples toward the middle').toBeGreaterThan(0);
+      expect(Math.abs(scale * (at(100, row, 1) / 255 - 0.5) - pushY), `at depth ${depth}`).toBeLessThanOrEqual(scale / 510 + 1e-6);
+    }
+
     expect(at(10, 60, 0)).toBeGreaterThan(128);
-    expect(at(100, 10, 0)).toBe(128);
+    expect(Math.abs(at(100, 10, 0) - 127.5), 'no sideways push on the top edge').toBe(0.5);
+    expect(at(100, 57, 1), 'past the band').toBe(128);
+  });
+
+  test('a continuous corner pushes along its own normal, by its own depth', () => {
+    const smooth = { ...CARD, smoothing: SMOOTHING };
+    const { data, scale } = bakeMap(smooth)!;
+    const round = bakeMap(CARD)!;
+    const rest = new RestShape();
+    const p = { x: 0, y: 0, nx: 0, ny: 0 };
+    let worst = 0;
+    let apart = 0;
+
+    rest.set(100, 60, 24, SMOOTHING);
+
+    // Pixel centers along the bottom right corner's normals, 0.5–20 px deep
+    for (let i = 1; i < 20; i++) {
+      rest.quarter((i / 20) * rest.corner, p);
+
+      for (const depth of [0.5, 3, 8, 20]) {
+        const x = Math.floor(100 + p.x - p.nx * depth);
+        const y = Math.floor(60 + p.y - p.ny * depth);
+        const bx = x + 0.5 - 100;
+        const by = y + 0.5 - 60;
+        const d = -rest.sdf(bx, by);
+        const push = edgeAt(d, CARD.bezel, CARD.ior) * CARD.strength;
+        const k = 4 * (y * CARD.width + x);
+        const gx = scale * (data[k]! / 255 - 0.5);
+        const gy = scale * (data[k + 1]! / 255 - 0.5);
+
+        worst = Math.max(worst, Math.abs(Math.hypot(gx, gy) - push) / Math.max(push, 1));
+        apart = Math.max(apart, Math.abs(data[k]! - round.data[k]!), Math.abs(data[k + 1]! - round.data[k + 1]!));
+      }
+    }
+
+    expect(worst, 'share of the push the lens gives there').toBeLessThan(0.05);
+    expect(apart, 'bytes apart from the circular corner').toBeGreaterThan(4);
   });
 
   test('every preset keeps a byte under a px', () => {
-    const steps = [SMOKED, LAGOON].map((glass) => maxPush(glass.strength, glass.ior) / 127);
+    const presets = { Clear: CLEAR, Smoked: SMOKED, Lagoon: LAGOON };
 
-    console.log(`largest push: Smoked ${maxPush(SMOKED.strength, SMOKED.ior).toFixed(2)} px, Lagoon ${maxPush(LAGOON.strength, LAGOON.ior).toFixed(2)} px; px per byte ${steps.map((s) => s.toFixed(3)).join(', ')}`);
+    for (const [name, glass] of Object.entries(presets)) {
+      const most = maxPush(glass.strength, glass.ior);
+      const step = (2 * most) / 255;
 
-    for (const step of steps) expect(step).toBeLessThan(1);
+      console.log(`${name}: largest push ${most.toFixed(2)} px, ${step.toFixed(3)} px per byte`);
+      expect(most).toBeCloseTo(glass.strength * Math.sqrt(glass.ior ** 2 - 1), 6);
+      expect(step).toBeLessThan(1);
+    }
 
     expect(bakeMap({ ...CARD, bezel: 0 })).toBeNull();
     expect(bakeMap({ ...CARD, strength: Number.NaN })).toBeNull();
     expect(bakeMap({ ...CARD, ior: 1 })).toBeNull();
   });
 
-  test('every sample stays inside the box at the largest push', () => {
-    const body: MapShape = { width: 54, height: 54, cx: 27, cy: 27, halfW: 27, halfH: 27, radius: 27, strength: 200, bezel: 27, ior: 2 };
+  test('every sample stays inside the box, and the scale spans what the clamp keeps', () => {
+    const body: MapShape = { width: 54, height: 54, cx: 27, cy: 27, halfW: 27, halfH: 27, radius: 27, smoothing: 0, strength: 200, bezel: 27, ior: 2 };
     const { data, scale } = bakeMap(body)!;
     let worst = 0;
 
@@ -93,7 +127,9 @@ describe('the displacement map', () => {
       }
     }
 
-    expect(scale, 'a push past 64 px').toBeGreaterThan(130);
+    // The throw of 346 px overshoots the box
+    expect(scale).toBeGreaterThan(40);
+    expect(scale).toBeLessThanOrEqual(2 * 53 + 0.01);
     expect(worst, 'px past [0.5, size − 0.5]').toBeLessThanOrEqual(0);
   });
 

@@ -1,7 +1,6 @@
 import '../presets/material.js';
 
 import { getPreset } from '../presets/index.js';
-import { isDarkMode } from '../theme/runtime.js';
 
 import { MATTE } from './common.js';
 import type { MaterialRecord } from './common.js';
@@ -18,10 +17,8 @@ export { sampleGrid, surfaceSampler } from './sample.js';
 export type { SampleBox, SampleGrid, Sampler } from './sample.js';
 export { maskRegion } from '../light/mask.js';
 
-export function resolveMaterialName (name: string, doc?: Document): string {
-  if (name !== 'glass') return name;
-
-  return isDarkMode(doc) ? 'smoked' : 'lagoon';
+export function resolveMaterialName (name: string, _doc?: Document): string {
+  return name === 'glass' ? 'clear' : name;
 }
 
 export function materialRecord (name: string, doc?: Document): Readonly<MaterialRecord> | null {

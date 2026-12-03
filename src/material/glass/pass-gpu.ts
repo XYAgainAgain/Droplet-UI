@@ -48,6 +48,8 @@ const PASS_SLOTS = 6;
 export const TEXTURE = Object.freeze({ COPY_SRC: 0x01, COPY_DST: 0x02, TEXTURE_BINDING: 0x04, RENDER_ATTACHMENT: 0x10 });
 export const BUFFER = Object.freeze({ MAP_READ: 0x01, COPY_DST: 0x08, UNIFORM: 0x40 });
 const STAGE = Object.freeze({ VERTEX: 0x1, FRAGMENT: 0x2 });
+// ms of empty submits after a draw: in Firefox 155 a draw after idle frames finished up to 90 ms late and stalled the frame
+const WARM_MS = 250;
 const SAMPLED: ReadonlySet<string> = new Set(['rgba8unorm', 'bgra8unorm', 'rgba16float', 'rgb10a2unorm', 'rg11b10ufloat']);
 
 /** The WebGPU lens pass for a registered backdrop. The renderer owns the device; after a loss, it makes a new pass on the new device. */
@@ -130,6 +132,42 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
   device.lost.then(() => { lost = true; }, () => { lost = true; });
 
   const live = (): boolean => !disposed && !lost;
+
+  let warmUntil = 0;
+  let warmFrame = 0;
+  const doc = typeof document === 'undefined' ? null : document;
+
+  // A hidden page runs no frames; the next draw starts a fresh window
+  const coolDown = (): void => {
+    if (warmFrame) globalThis.cancelAnimationFrame?.(warmFrame);
+    warmFrame = 0;
+    doc?.removeEventListener('visibilitychange', onHide);
+  };
+  const onHide = (): void => {
+    if (doc?.visibilityState === 'hidden') coolDown();
+  };
+
+  const keepWarm = (): void => {
+    const raf = globalThis.requestAnimationFrame;
+
+    warmUntil = performance.now() + WARM_MS;
+    if (warmFrame || typeof raf !== 'function' || doc?.visibilityState === 'hidden') return;
+
+    const tick = (now: number): void => {
+      warmFrame = 0;
+
+      if (!live() || now > warmUntil) {
+        coolDown();
+        return;
+      }
+
+      device.queue.submit([]);
+      warmFrame = raf(tick);
+    };
+
+    doc?.addEventListener('visibilitychange', onHide);
+    warmFrame = raf(tick);
+  };
 
   // Pushed and popped in one synchronous block, so a scope the renderer holds open sees none of these errors
   const checked = (make: () => void, done: (ok: boolean) => void): void => {
@@ -219,12 +257,14 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
       lastSceneH = sceneH;
       lastScale = frame.lensScale;
       lensesDrawn(frame, pack.outlines, pack.count);
+      keepWarm();
 
       return 'drawn';
     },
 
     dispose () {
       disposed = true;
+      coolDown();
       for (const s of [table, mean, ...(work ?? [])]) s?.texture.destroy();
       lensBuffer?.destroy();
       passBuffer.destroy();

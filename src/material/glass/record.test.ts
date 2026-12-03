@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { PresetError, getPreset, registerPreset } from '../../presets/index.js';
 import { materialRecord, resolveMaterialName } from '../index.js';
 import type { MaterialRecord } from '../common.js';
-import { GLASS_BOUNDS, GLASS_FIELDS, LAGOON, SMOKED } from './record.js';
+import { CLEAR, GLASS_BOUNDS, GLASS_FIELDS, LAGOON, SMOKED } from './record.js';
 
 function themed (mode: 'light' | 'dark'): Document {
   const doc = document.implementation.createHTMLDocument('');
@@ -12,15 +12,16 @@ function themed (mode: 'light' | 'dark'): Document {
 }
 
 describe('glass record', () => {
-  it('registers smoked and lagoon with their inks', () => {
+  it('registers clear, smoked, and lagoon with their inks', () => {
+    expect(getPreset<MaterialRecord>('material', 'clear')!.glass).toEqual(CLEAR);
     expect(getPreset<MaterialRecord>('material', 'smoked')!.glass).toEqual(SMOKED);
     expect(getPreset<MaterialRecord>('material', 'lagoon')!.glass).toEqual(LAGOON);
     expect(SMOKED.ink).toBe('light');
     expect(LAGOON.ink).toBe('dark');
   });
 
-  it('keeps both presets inside the bounds', () => {
-    for (const look of [SMOKED, LAGOON]) {
+  it('keeps every preset inside the bounds', () => {
+    for (const look of [CLEAR, SMOKED, LAGOON]) {
       for (const field of GLASS_FIELDS) {
         const [min, max] = GLASS_BOUNDS[field];
         expect(look[field]).toBeGreaterThanOrEqual(min);
@@ -29,26 +30,14 @@ describe('glass record', () => {
     }
   });
 
-  it('resolves glass to lagoon in light mode and smoked in dark', () => {
-    expect(resolveMaterialName('glass', themed('light'))).toBe('lagoon');
-    expect(resolveMaterialName('glass', themed('dark'))).toBe('smoked');
-    expect(resolveMaterialName('gloss', themed('dark'))).toBe('gloss');
-    expect(materialRecord('glass', themed('light'))!.glass).toEqual(LAGOON);
-    expect(materialRecord('glass', themed('dark'))!.glass).toEqual(SMOKED);
-  });
-
-  it('follows the color scheme of the document it is given when no mode is forced', () => {
-    const frame = document.createElement('iframe');
-    document.body.append(frame);
-    const view = frame.contentWindow!;
-
-    for (const [dark, name] of [[true, 'smoked'], [false, 'lagoon']] as const) {
-      view.matchMedia = () => ({ matches: dark }) as MediaQueryList;
-      expect(resolveMaterialName('glass', view.document)).toBe(name);
+  it('resolves glass to clear in both modes, in any document', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      expect(resolveMaterialName('glass', themed(mode))).toBe('clear');
+      expect(materialRecord('glass', themed(mode))!.glass).toEqual(CLEAR);
     }
 
-    expect(() => resolveMaterialName('glass', new Document())).not.toThrow();
-    frame.remove();
+    expect(resolveMaterialName('gloss', themed('dark'))).toBe('gloss');
+    expect(resolveMaterialName('glass', new Document())).toBe('clear');
   });
 
   it('leaves matte and gloss without a glass block', () => {
@@ -60,7 +49,7 @@ describe('glass record', () => {
     registerPreset('material', 'record-test-frost', { specular: 0.2, glass: { blur: 18, ink: 'dark' } });
     const record = materialRecord('record-test-frost')!;
     expect(record.specular).toBe(0.2);
-    expect(record.glass).toEqual({ ...SMOKED, blur: 18, ink: 'dark' });
+    expect(record.glass).toEqual({ ...CLEAR, blur: 18, ink: 'dark' });
     expect(Object.keys(record.glass!)).toEqual([...GLASS_FIELDS, 'ink']);
   });
 

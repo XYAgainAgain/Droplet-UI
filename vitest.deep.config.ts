@@ -12,6 +12,8 @@ export default defineConfig({
   test: {
     include: ['src/**/*.deep.test.ts', 'docs/**/*.deep.test.ts'],
     passWithNoTests: true,
+    // The protected-bounds lens fixture takes 14–17 s in headless Firefox
+    testTimeout: 30_000,
     browser: {
       enabled: true,
       provider: playwright(),

@@ -15,6 +15,18 @@ const HEADROOM = 16 / 255;
 const SLACK = 32 / 255;
 
 const raf = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+// ms; a time limit, not a frame count: in Firefox, another file's WebGL work in a parallel iframe delays readbacks by seconds
+const READBACK_WAIT = 5000;
+
+/* Advances the rig a frame at a time until `done()` or READBACK_WAIT passes */
+async function settle (r: Rig, done: () => boolean): Promise<void> {
+  for (const end = performance.now() + READBACK_WAIT; !done() && performance.now() < end;) {
+    await raf();
+    r.frame.now += 16;
+    r.update(false);
+  }
+}
 const byte = (c: RGB): number[] => c.map((v) => Math.round(v * 255));
 
 // Top row first, RGBA or BGRA bytes
@@ -149,11 +161,7 @@ async function show (r: Rig, data: Uint8Array): Promise<void> {
   const before = r.bounds.stats.landed;
   r.frame.now += 200;
   r.update(true);
-  for (let i = 0; i < 300 && r.bounds.stats.landed === before; i++) {
-    await raf();
-    r.frame.now += 16;
-    r.update(false);
-  }
+  await settle(r, () => r.bounds.stats.landed !== before);
   expect(r.bounds.stats.landed, 'a readback lands').toBeGreaterThan(before);
   r.frame.now += 16;
   r.update(false);
@@ -185,7 +193,8 @@ describe('pool plan and reach', () => {
 });
 
 for (const backend of ['webgl2', 'webgpu'] as const) {
-  describe(`scene bounds on ${backend}`, () => {
+  // Room for several slow readbacks under a parallel run, each up to READBACK_WAIT
+  describe(`scene bounds on ${backend}`, { timeout: 30000 }, () => {
     let r: Rig | null = null;
     const bgra = backend === 'webgpu';
     const open = async (context: { skip (note: string): void }): Promise<Rig> => {
@@ -269,11 +278,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const count = rg.reports.length;
       rg.frame.now += 16;
       rg.update(false);
-      for (let i = 0; i < 300 && rg.bounds.stats.dropped === dropped; i++) {
-        await raf();
-        rg.frame.now += 16;
-        rg.update(false);
-      }
+      await settle(rg, () => rg.bounds.stats.dropped !== dropped);
       expect(rg.bounds.stats.dropped).toBe(dropped + 1);
       expect(rg.reports.filter((e, i) => i >= count && e.bright[0] > 0.5)).toEqual([]);
       for (let i = 0; i < 30 && rg.bounds.stats.started < started + 2; i++) {

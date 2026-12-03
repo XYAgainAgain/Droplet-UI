@@ -412,6 +412,10 @@ export class DropletSnippet extends DropletElement {
     return { width, height, radius: Math.min(radius, Math.min(width, height) / 2) };
   }
 
+  override get borderIsOutline (): boolean {
+    return true;
+  }
+
   override surfaceBorder (): Border | null {
     if (this.hasAttribute('variant') || this.hasAttribute('intent') || this.hasAttribute('data-droplet-pick')) {
       return null;

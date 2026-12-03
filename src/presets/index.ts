@@ -24,7 +24,7 @@ const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 const BUILT_INS: Readonly<Record<PresetAxis, ReadonlySet<string>>> = Object.freeze({
   feel: new Set<string>(['gel', 'solid', 'liquid', 'goo', 'plasma', 'gas']),
-  material: new Set<string>(['matte', 'gloss', 'smoked', 'lagoon']),
+  material: new Set<string>(['matte', 'gloss', 'clear', 'smoked', 'lagoon']),
   palette: new Set<string>(),
   substance: new Set<string>(),
 });
@@ -204,8 +204,8 @@ export function registerPreset (axis: PresetAxis, name: string, record: object, 
   if (axis === 'feel') validateFeel(record);
   if (axis === 'material') validateMaterial(record);
 
-  // An alias for smoked or lagoon by theme, in materialRecord(), so no record may take it
-  if (axis === 'material' && name === 'glass') throw new PresetError('material name "glass" is reserved for the theme-following glass alias');
+  // An alias for clear in materialRecord(), so no record may take it
+  if (axis === 'material' && name === 'glass') throw new PresetError('material name "glass" is reserved as the alias of "clear"');
 
   const target = scopeFor(options.document, true)!;
   const byName = axisMap(target, axis);

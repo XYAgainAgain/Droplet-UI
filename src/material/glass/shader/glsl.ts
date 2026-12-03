@@ -1,22 +1,42 @@
 // GLSL ES 3.00 sources for the WebGL2 lens pass; pack.ts writes every uniform they read. Mirrored by wgsl.ts
+// The shading in shade() is adapted from Liquid Glass Studio (MIT, Charles Yin): fragment-main.glsl and lib/color.glsl
 
-/** pack.test.ts holds what each slot of `uLens` carries: the lens in slots 0–13, the mate count in 14, 4 `vec4`s per mate, then the fill and the rims. */
-export const LENS_VEC4S = 29;
+import { NORMAL_GAIN, REFERENCE_HEIGHT } from './reference.js';
+
+export { NORMAL_GAIN, REFERENCE_HEIGHT };
+
+/** `vec4`s in `uLens`; pack.test.ts lists each slot. */
+export const LENS_VEC4S = 38;
 
 /** Mates per packed lens. */
 export const MATE_CAP = 3;
 
-/** The smooth minimum's join radius `k`, CSS px. */
-export const JOIN = 24;
+/** The smooth minimum's join radius `k`, CSS px: the Studio's `mergeRate` 0.05 of the reference height. */
+export const JOIN = 0.05 * REFERENCE_HEIGHT;
 
-/** The `uLens` slot that holds the mate count; the mates follow it. */
+/** The `uLens` slot that holds the mate count, then each mate's host opacity; the mates follow it. */
 export const MATE_SLOT = 14;
 
 /** The `uLens` slot of the fill a host left to the lens: sRGB-encoded color, then alpha. */
 export const FILL_SLOT = 27;
 
-/** The `uLens` slot of the canvas rim alphas a host left to the lens: the lens's, then each mate's. */
-export const RIM_SLOT = 28;
+/** The `uLens` slot of the light scales of the glare and Fresnel a host left to the lens: the lens's, then each mate's. */
+export const LIGHT_SLOT = 28;
+
+/** The `uLens` slot of each member's ink limit on protected glass, the lens's then each mate's: light ink's luminance ceiling, minus dark ink's floor, `NO_INK` with no ink known, or 0 unprotected. */
+export const LIMIT_SLOT = 29;
+
+/** The limit of a protected member whose ink is not known yet; above any ceiling, so the shaders can tell it apart. */
+export const NO_INK = 2;
+
+/** The `uLens` slots of each member's corners, the lens's then each mate's: the top and side transitions' turns in radians (0 for a circular arc), then their unit-radius lengths. */
+export const CORNER_SLOT = 30;
+
+/** The `uLens` slots of each member's label region in body px, min x and y, then max x and y: the lens's, then each mate's. */
+export const LABEL_SLOT = 34;
+
+/** CSS px past a label region over which the ink's limit fades out. */
+export const LABEL_FADE = 1.5;
 
 export const GLSL_VERTEX = `#version 300 es
 // Clip space from a box in CSS uv: x right, y down
@@ -76,44 +96,27 @@ void main() {
   outColor = vec4(floor(v / 256.0) / 255.0, mod(v, 256.0) / 255.0, 0.0, 1.0);
 }`;
 
-// Squircle bezel after amazing-glass (MIT, Ivan Tomac); per-channel dispersion and the smooth-minimum join after
-// Liquid Glass Studio (MIT, Charles Yin)
 export const GLSL_LENS = `${LENS_HEAD}${INPUT}
 const float PI = 3.14159265;
-const float JOIN = ${JOIN.toFixed(1)};
+const float JOIN = ${JOIN.toFixed(4)};
+const float NORMAL_GAIN = ${NORMAL_GAIN.toFixed(6)};
 // CSS px between two members' fields that still counts as a tie
 const float TIE = 0.01;
 
-// The inverse map and center in canvas uv, the half sizes and radius in body px, and the table's samples, row, and perimeter
-struct Shape { vec4 inv; vec2 center; vec2 hb; float r; float n; int row; float perim; };
+// The inverse map and center in canvas uv, the half sizes and radius in body px, the table's samples, row, and perimeter,
+// and the corners' turns and lengths
+struct Shape { vec4 inv; vec2 center; vec2 hb; float r; float n; int row; float perim; vec4 turn; };
 
-Shape ownShape() { return Shape(uLens[0], uLens[1].xy, uLens[2].xy, uLens[2].z, uLens[6].z, int(uLens[6].w), uLens[7].w); }
+Shape ownShape() { return Shape(uLens[0], uLens[1].xy, uLens[2].xy, uLens[2].z, uLens[6].z, int(uLens[6].w), uLens[7].w, uLens[${CORNER_SLOT}]); }
 
 // The lens at 0, then its mates
 Shape shapeAt(int i) {
   if (i == 0) return ownShape();
   int b = ${MATE_SLOT} + 4 * i - 3;
-  return Shape(uLens[b], uLens[b + 1].xy, uLens[b + 1].zw, uLens[b + 2].x, uLens[b + 2].y, int(uLens[b + 2].z), uLens[b + 2].w);
+  return Shape(uLens[b], uLens[b + 1].xy, uLens[b + 1].zw, uLens[b + 2].x, uLens[b + 2].y, int(uLens[b + 2].z), uLens[b + 2].w, uLens[${CORNER_SLOT} + i]);
 }
 
 vec4 fillAt(int i) { return i == 0 ? uLens[${FILL_SLOT}] : uLens[${MATE_SLOT} + 4 * i]; }
-
-// The canvas rim's reach along the sun, CSS px, as pack.ts writes it for the lens; 0 with no direction
-float reachOf(Shape sh, vec2 sun, vec2 css) {
-  if (dot(sun, sun) < 0.5) return 0.0;
-  vec4 m = sh.inv;
-  float det = m.x * m.w - m.y * m.z;
-  vec2 u = normalize(vec2(m.x * sun.x / css.x + m.y * sun.y / css.y, m.z * sun.x / css.x + m.w * sun.y / css.y));
-  return max(1.0, length(vec2(m.w, -m.z) / det * css) * sh.hb.x * abs(u.x) + length(vec2(-m.y, m.x) / det * css) * sh.hb.y * abs(u.y));
-}
-
-// Folded by main() for a merged lens or one whose host left its fill and rim to it; the lone path never reads them
-bool gMerged = false;
-float gKeep = 1.0;
-vec4 gFill = vec4(0.0);
-float gRim = 0.0;
-vec2 gCenter = vec2(0.0);
-float gReach = 0.0;
 
 vec2 tableAt(Shape sh, float u) {
   float f = floor(u);
@@ -129,14 +132,124 @@ float offsetAt(Shape sh, float par) {
   return tableAt(sh, u - tableAt(sh, u).g / sp).r;
 }
 
-// Body px, negative inside: the top, right, bottom, and left planes minus their offsets, then the arc of corner s
-// (-1e9 unless arc). Near the arc's center its offset blends to the larger end offset, so the max stays continuous
-void terms(Shape sh, vec2 p, vec2 s, bool arc, out float t[5]) {
+// Mirrors core/corner.ts: the transition cubic of a turn, its arc length, and its nearest point, from Liquid Glass Studio's lib/sdf.wgsl
+vec4 transitionOf(float a) {
+  if (a < 0.0001) return vec4(0.0);
+  float sine = sin(a);
+  float d = 2.0 * sin(0.5 * a) * sin(0.5 * a);
+  float c = d / tan(a);
+  float b = 3.0 * d * d / (2.0 * sine * sine * sine);
+  return vec4(b, c, d, 3.0 * b + c - sine);
+}
+
+vec2 cubicAt(float t, vec4 k) { return vec2(k.x * (6.0 * t - 3.0 * t * t) + k.y * t * t * t, k.z * t * t * t); }
+vec2 cubicTangent(float t, vec4 k) { return vec2(6.0 * k.x * (1.0 - t) + 3.0 * k.y * t * t, 3.0 * k.z * t * t); }
+
+// Gauss–Legendre with 5 nodes, as transitionLength() integrates it
+float cubicLength(vec4 k, float t) {
+  float h = 0.5 * t;
+  return h * (0.236926885056189 * (length(cubicTangent(h * 0.093820154061336, k)) + length(cubicTangent(h * 1.906179845938664, k)))
+    + 0.478628670499366 * (length(cubicTangent(h * 0.461530689894317, k)) + length(cubicTangent(h * 1.538469310105683, k)))
+    + 0.568888888888889 * length(cubicTangent(h, k)));
+}
+
+float boxGap(vec2 p, vec4 k) {
+  vec2 o = max(max(-p, p - vec2(3.0 * k.x + k.y, k.z)), 0.0);
+  return dot(o, o);
+}
+
+// Squared distance, outward signed projection, and t, in the cubic's frame: along the side, then inward
+vec3 cubicNearest(vec2 p, vec4 k) {
+  float low = 0.0, high = 1.0, t = 0.0, best = 1e30;
+  vec2 prev = vec2(0.0);
+  for (int i = 0; i < 8; i++) {
+    float start = float(i) / 8.0;
+    vec2 next = cubicAt(start + 0.125, k);
+    vec2 edge = next - prev;
+    float along = clamp(dot(p - prev, edge) / max(dot(edge, edge), 1e-12), 0.0, 1.0);
+    vec2 delta = p - (prev + edge * along);
+    float dd = dot(delta, delta);
+    if (dd < best) { best = dd; t = start + along / 8.0; low = max(0.0, start - 0.125); high = min(1.0, start + 0.25); }
+    prev = next;
+  }
+  for (int i = 0; i < 10; i++) {
+    vec2 o = cubicAt(t, k) - p;
+    vec2 tg = cubicTangent(t, k);
+    float f = dot(o, tg);
+    if (f > 0.0) high = t; else low = t;
+    float dv = dot(tg, tg) + dot(o, vec2(-6.0 * k.x + 6.0 * k.y * t, 6.0 * k.z * t));
+    float next = t - f / max(dv, 1e-8);
+    if (abs(next - t) < 5e-7) break;
+    if (next <= low || next >= high || dv <= 0.0) next = 0.5 * (low + high);
+    t = next;
+  }
+  vec2 o = p - cubicAt(t, k);
+  vec2 tg = cubicTangent(t, k);
+  vec3 out3 = vec3(dot(o, o), o.x * tg.y - o.y * tg.x, t);
+  if (dot(p, p) < out3.x) out3 = vec3(dot(p, p), -p.y, 0.0);
+  vec2 end = p - vec2(3.0 * k.x + k.y, k.z);
+  if (dot(end, end) < out3.x) out3 = vec3(dot(end, end), end.x * k.z - end.y * k.y, 1.0);
+  return out3;
+}
+
+// A shape's corner: each axis's cubic, the straight half lengths, the cubics' and arc's unit lengths, and one corner's CSS px
+struct Corner { vec4 kt; vec4 ks; vec2 b; float lt; float ls; float span; float len; bool circular; };
+
+Corner cornerOf(Shape sh) {
+  if (sh.turn.x <= 0.0 && sh.turn.y <= 0.0) return Corner(vec4(0.0), vec4(0.0), max(sh.hb - sh.r, 0.0), 0.0, 0.0, 0.5 * PI, 0.5 * PI * sh.r, true);
+  vec4 kt = transitionOf(sh.turn.x);
+  vec4 ks = transitionOf(sh.turn.y);
+  float span = max(0.5 * PI - sh.turn.x - sh.turn.y, 0.0);
+  vec2 b = max(sh.hb - sh.r * (1.0 + vec2(kt.w, ks.w)), 0.0);
+  return Corner(kt, ks, b, sh.turn.z, sh.turn.w, span, sh.r * (sh.turn.z + span + sh.turn.w), false);
+}
+
+// Mirrors RestShape.nearest() in core/corner.ts: CSS px to the corner, negative inside, the arc length of its nearest
+// point from the top end, and the outward normal there, at a = |p| with y taken as up
+vec4 cornerAt(Shape sh, Corner cn, vec2 a) {
+  float r = sh.r;
+  vec2 pp = a / r;
+  vec2 h = sh.hb / r;
+  vec2 st = cn.b / r;
+  vec2 o = vec2(pp.x - clamp(pp.x, 0.0, st.x), pp.y - h.y);
+  float best = dot(o, o), sg = o.y, sp = 0.0;
+  vec2 nn = vec2(0.0, 1.0);
+  o = vec2(pp.x - h.x, pp.y - clamp(pp.y, 0.0, st.y));
+  if (dot(o, o) < best) { best = dot(o, o); sg = o.x; sp = cn.len; nn = vec2(1.0, 0.0); }
+  vec2 rad = pp - (h - 1.0);
+  float to = 0.5 * PI - sh.turn.x;
+  vec2 sn = vec2(cos(sh.turn.y), sin(sh.turn.y));
+  vec2 tn = vec2(cos(to), sin(to));
+  vec2 cp = length(rad) > 1e-12 ? rad / length(rad) : sn;
+  if (sn.x * rad.y - sn.y * rad.x < 0.0) cp = sn;
+  else if (rad.x * tn.y - rad.y * tn.x < 0.0) cp = tn;
+  o = rad - cp;
+  if (dot(o, o) < best) { best = dot(o, o); sg = dot(o, cp); sp = r * (cn.lt + clamp(to - atan(cp.y, cp.x), 0.0, cn.span)); nn = cp; }
+  // Both cubics, as nearest() tests them: a ray between them splits their regions only when the two turns match.
+  // Each cubic's frame runs along its side, then inward, so its outward normal maps to (t.y, t.x) on top and t on the side
+  for (int side = 0; side < 2; side++) {
+    bool top = side == 0;
+    vec4 k = top ? cn.kt : cn.ks;
+    vec2 q = top ? vec2(pp.x - st.x, h.y - pp.y) : vec2(pp.y - st.y, h.x - pp.x);
+    if (k.z > 0.0 && boxGap(q, k) < best) {
+      vec3 hit = cubicNearest(q, k);
+      vec2 tg = normalize(cubicTangent(hit.z, k));
+      float run = r * cubicLength(k, hit.z);
+      if (hit.x < best) { best = hit.x; sg = hit.y; sp = top ? run : cn.len - run; nn = top ? tg.yx : tg; }
+    }
+  }
+  return vec4(sqrt(max(best, 0.0)) * (sg < 0.0 ? -1.0 : 1.0) * r, sp, nn);
+}
+
+// Body px, negative inside: the top, right, bottom, and left planes minus their offsets, then the corner s
+// (-1e9 unless arc). Near the corner's center its offset blends to the larger end offset, so the max stays continuous
+// hit: cornerAt() at body point at, which a nearby p steps from to first order along its normal and tangent
+void terms(Shape sh, Corner cn, vec2 p, vec2 s, bool arc, vec4 hit, vec2 at, out float t[5]) {
   vec2 hb = sh.hb;
   float r = sh.r;
-  vec2 b = max(hb - r, 0.0);
+  vec2 b = cn.b;
   vec2 c = clamp(p, -b, b);
-  float lx = 2.0 * b.x, ly = 2.0 * b.y, q4 = 0.5 * PI * r;
+  float lx = 2.0 * b.x, ly = 2.0 * b.y, q4 = cn.len;
   vec4 off = vec4(0.0);
   if (sh.n >= 1.0) {
     off = vec4(offsetAt(sh, c.x + b.x), offsetAt(sh, lx + q4 + c.y + b.y), offsetAt(sh, lx + 2.0 * q4 + ly + b.x - c.x), offsetAt(sh, 2.0 * lx + 3.0 * q4 + ly + b.y - c.y));
@@ -149,6 +262,29 @@ void terms(Shape sh, vec2 p, vec2 s, bool arc, out float t[5]) {
   if (!arc) return;
   vec2 q = p * s - b;
   float a = 0.0;
+  if (!cn.circular) {
+    vec2 d = (p - at) * s;
+    float dist = hit.x + dot(d, hit.zw);
+    float along = clamp(hit.y + dot(d, vec2(hit.w, -hit.z)), 0.0, q4);
+    float unblended = 0.0;
+    if (sh.n >= 1.0) {
+      float par;
+      if (s.x > 0.0 && s.y < 0.0) par = lx + along;
+      else if (s.x > 0.0) par = lx + q4 + ly + q4 - along;
+      else if (s.y > 0.0) par = 2.0 * lx + 2.0 * q4 + ly + along;
+      else par = 2.0 * lx + 3.0 * q4 + 2.0 * ly + q4 - along;
+      float ends = max(s.x > 0.0 ? off.y : off.w, s.y > 0.0 ? off.z : off.x);
+      unblended = offsetAt(sh, par);
+      a = mix(ends, unblended, smoothstep(0.0, max(0.5 * r, 1e-3), r + dist));
+    }
+    // An adjacent plane moved by its end offset could cut the transition, which starts flat, so each takes the corner where it is lower.
+    // That corner takes the table's offset at its nearest point, not the blend toward the larger side's, which would pull the other side down
+    t[4] = dist - a;
+    float clip = dist - unblended;
+    if (s.y < 0.0) t[0] = min(t[0], clip); else t[2] = min(t[2], clip);
+    if (s.x > 0.0) t[1] = min(t[1], clip); else t[3] = min(t[3], clip);
+    return;
+  }
   if (sh.n >= 1.0) {
     // The left corners straddle atan's cut at ±π; folding keeps a point just past either end continuous.
     // atan(0, 0) is undefined in GLSL ES 3.00, and the blend below gives the center the end offsets anyway
@@ -164,10 +300,15 @@ void terms(Shape sh, vec2 p, vec2 s, bool arc, out float t[5]) {
   t[4] = length(q) - r - a;
 }
 
-// Mirrored by the host's tint transform
+// 1 inside member i's label region at body point p, falling to 0 over LABEL_FADE px past it
+float labelAt(int i, vec2 p) {
+  vec4 box = uLens[${LABEL_SLOT} + i];
+  return 1.0 - smoothstep(0.0, ${LABEL_FADE.toFixed(2)}, length(max(max(box.xy - p, p - box.zw), 0.0)));
+}
+
+// Mirrored by tinted() in reader.ts
 vec3 tinted(vec3 c) {
-  vec3 tint = uLens[4].rgb;
-  return c * mix(vec3(1.0), tint / max(max(tint.r, tint.g), max(tint.b, 1e-3)), uLens[4].w) * uLens[5].y + tint * uLens[5].x;
+  return mix(c, uLens[4].rgb, clamp(uLens[4].w * 0.8 + uLens[5].x, 0.0, 1.0));
 }
 
 vec2 bodyAt(Shape sh, vec2 uv) {
@@ -178,20 +319,24 @@ vec2 bodyAt(Shape sh, vec2 uv) {
 
 // CSS px, negative inside; n is the unit gradient, cut toward 0 where opposite planes tie
 float field(Shape sh, vec2 uv, vec2 e, vec2 css, out vec2 n) {
+  Corner cn = cornerOf(sh);
   vec2 p = bodyAt(sh, uv);
   vec2 s = vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
-  vec2 q = abs(p) - max(sh.hb - sh.r, 0.0);
+  vec2 q = abs(p) - cn.b;
   bool corner = q.x > 0.0 && q.y > 0.0;
   float t0[5], tx[5], ty[5];
-  terms(sh, p, s, corner, t0);
-  terms(sh, bodyAt(sh, uv + vec2(e.x, 0.0)), s, corner, tx);
-  terms(sh, bodyAt(sh, uv + vec2(0.0, e.y)), s, corner, ty);
+  vec4 hit = corner && !cn.circular ? cornerAt(sh, cn, p * s) : vec4(0.0);
+  terms(sh, cn, p, s, corner, hit, p, t0);
+  terms(sh, cn, bodyAt(sh, uv + vec2(e.x, 0.0)), s, corner, hit, p, tx);
+  terms(sh, cn, bodyAt(sh, uv + vec2(0.0, e.y)), s, corner, hit, p, ty);
   // The hard max: the outline exactly where the canvas above draws it
   float d0 = max(max(max(t0[0], t0[1]), max(t0[2], t0[3])), t0[4]);
   // The normal averages each term's gradient by a soft max over k body px, which widens with depth so a tie turns it gradually;
   // the arc's share fades to 0 at its quadrant's edges, where its term ends
   float k = 0.5 + 0.5 * max(-d0, 0.0);
   float arcW = corner ? smoothstep(0.0, max(0.25 * sh.r, 1e-3), min(q.x, q.y)) : 0.0;
+  // A smoothed corner's term creases where its nearest point turns from one side to the other, which starts past its radius in depth
+  if (!cn.circular) arcW *= 1.0 - smoothstep(0.5 * sh.r, sh.r, -t0[4]);
   vec2 gsum = vec2(0.0);
   float lsum = 0.0, wsum = 0.0;
   for (int i = 0; i < 5; i++) {
@@ -201,9 +346,10 @@ float field(Shape sh, vec2 uv, vec2 e, vec2 css, out vec2 n) {
     lsum += wi * length(gi);
     wsum += wi;
   }
-  // Opposite planes cancel where they tie, so the tilt fades to a flat ridge there; perpendicular ties keep at least 0.707
+  // Opposite planes cancel where they tie, so the tilt fades to a flat ridge there; perpendicular ties keep at least 0.707.
+  // The fade is linear at the ridge, so the push crosses it with no kink
   float agree = length(gsum) / max(lsum, 1e-6);
-  n = gsum / max(length(gsum), 1e-6) * smoothstep(0.0, 0.7, agree);
+  n = gsum / max(length(gsum), 1e-6) * sin(0.5 * PI * min(agree / 0.7, 1.0));
   return d0 / max(lsum / wsum, 1e-4);
 }
 
@@ -218,35 +364,77 @@ vec3 blurAt(vec2 uv, vec2 radius, int taps, float a0) {
   return acc / float(taps + 1);
 }
 
-vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n) {
+// sRGB to LCH through XYZ and Lab, D65; the pow() bases and atan()'s grey case are guarded so both passes agree
+float uncompand(float a) { return a > 0.04045 ? pow((a + 0.055) / 1.055, 2.4) : a / 12.92; }
+float compand(float a) { return a <= 0.0031308 ? 12.92 * a : 1.055 * pow(max(a, 0.0), 0.41666666666) - 0.055; }
+float labF(float x) { return x > 0.00885645167 ? pow(x, 0.333333333) : 7.78703703704 * x + 0.13793103448; }
+float labInverse(float x) { return x > 0.206897 ? x * x * x : 0.12841854934 * (x - 0.137931034); }
+const vec3 D65 = vec3(0.95045592705, 1.0, 1.08905775076);
+
+vec3 srgbToLch(vec3 c) {
+  vec3 rgb = vec3(uncompand(c.r), uncompand(c.g), uncompand(c.b));
+  vec3 xyz = vec3(dot(rgb, vec3(0.4124, 0.3576, 0.1805)), dot(rgb, vec3(0.2126, 0.7152, 0.0722)), dot(rgb, vec3(0.0193, 0.1192, 0.9505)));
+  vec3 f = vec3(labF(xyz.x / D65.x), labF(xyz.y / D65.y), labF(xyz.z / D65.z));
+  vec3 lab = vec3(116.0 * f.y - 16.0, 500.0 * (f.x - f.y), 200.0 * (f.y - f.z));
+  float chroma = length(lab.yz);
+  return vec3(lab.x, chroma, chroma > 1e-6 ? atan(lab.z, lab.y) * 57.2957795131 : 0.0);
+}
+
+vec3 lchToSrgb(vec3 lch) {
+  vec3 lab = vec3(lch.x, lch.y * cos(lch.z * 0.01745329251), lch.y * sin(lch.z * 0.01745329251));
+  float w = (lab.x + 16.0) / 116.0;
+  vec3 xyz = D65 * vec3(labInverse(w + lab.y / 500.0), labInverse(w), labInverse(w - lab.z / 200.0));
+  vec3 rgb = vec3(dot(xyz, vec3(3.2406255, -1.537208, -0.4986286)), dot(xyz, vec3(-0.9689307, 1.8757561, 0.0415175)), dot(xyz, vec3(0.0557101, -0.2040211, 1.0569959)));
+  return vec3(compand(rgb.r), compand(rgb.g), compand(rgb.b));
+}
+
+// The Studio's Fresnel and glare reach into the shape: dist in CSS px, negative inside
+float edgeReach(float dist, float range, float hardness) {
+  return clamp(pow(max(1.0 + dist / 1500.0 * pow(500.0 / range, 2.0) + hardness, 0.0), 5.0), 0.0, 1.0);
+}
+
+// The background at a refracted offset in CSS px, red and blue spread by the Studio's per-channel indices
+vec3 dispersed(vec2 uv, vec2 off, vec2 css, float spread) {
+  if (dot(off, off) < 1e-8) return inputAt(uv);
+  if (spread <= 0.0) return inputAt(uv + off / css);
+  return vec3(inputAt(uv + off * (1.0 + 0.02 * spread) / css).r, inputAt(uv + off / css).g, inputAt(uv + off * (1.0 - 0.02 * spread) / css).b);
+}
+
+// The blur at each channel's displaced point, as the Studio frosts it; one center when nothing spreads
+vec3 blurDispersed(vec2 uv, vec2 off, vec2 css, float spread, vec2 blur, int taps, float a0) {
+  vec3 g = blurAt(uv + off / css, blur, taps, a0);
+  if (spread <= 0.0) return g;
+  return vec3(blurAt(uv + off * (1.0 + 0.02 * spread) / css, blur, taps, a0).r, g.g, blurAt(uv + off * (1.0 - 0.02 * spread) / css, blur, taps, a0).b);
+}
+
+// n carries the merged field's gradient length, which fades the bend, Fresnel, and glare where two fields cancel
+// guard: light ink's ceiling and dark ink's floor (see LIMIT_SLOT), then the light-ink and dark-ink label regions' shares;
+// label: the share of a protected label region with no ink known
+vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n, vec4 fill, float light, float opacity, vec4 guard, float label) {
   float cover = clamp(0.5 - dist / (e.x * css.x), 0.0, 1.0);
   if (cover <= 0.0) return vec4(0.0);
 
-  float bezel = uLens[2].w;
+  float thickness = uLens[2].w;
   float depth = max(-dist, 0.0);
-  float x = bezel > 0.0 ? clamp(depth / bezel, 0.0, 1.0) : 1.0;
-  float om = 1.0 - x;
-  float om4 = om * om * om * om;
-  // The squircle h = (1 - (1 - x)^4)^(1/4), steep at the rim and flat where the top begins
-  float slope = min(om * om * om * pow(max(1.0 - om4, 1e-4), -0.75), 10.0);
-  vec3 N = normalize(vec3(n * slope * 0.5, 1.0));
+  float ior = uLens[3].y;
+  // Snell's law at a profile whose height falls as (1 - depth / thickness)^2 toward the rim
+  float edge = 0.0;
+  if (thickness > 0.0 && depth < thickness) {
+    float ti = asin(clamp(pow(1.0 - depth / thickness, 2.0), -1.0, 1.0));
+    float tt = asin(clamp(sin(ti) / ior, -1.0, 1.0));
+    edge = -tan(tt - ti);
+  }
 
-  float strength = uLens[3].x, ior = uLens[3].y, disp = uLens[3].z;
   vec2 blur = uLens[3].w / css;
   int taps = int(uLens[10].x);
-  vec3 I = vec3(0.0, 0.0, -1.0);
-  vec3 T = refract(I, N, 1.0 / ior);
-  vec3 col;
   float a0 = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
-  if (taps > 0) col = blurAt(uv + T.xy / max(-T.z, 0.25) * strength / css, blur, taps, a0);
-  else col = inputAt(uv + T.xy / max(-T.z, 0.25) * strength / css);
-  if (disp > 0.0 && taps > 0 && x < 1.0) {
-    vec3 Tr = refract(I, N, 1.0 / max(ior - disp, 1.01));
-    vec3 Tb = refract(I, N, 1.0 / (ior + disp));
-    // Faded before the flat top, so the cheaper blur leaves no ring where the bezel ends
-    float wd = 1.0 - smoothstep(0.55, 1.0, x);
-    col.r = mix(col.r, blurAt(uv + Tr.xy / max(-Tr.z, 0.25) * strength / css, blur, max(taps / 2, 1), a0).r, wd);
-    col.b = mix(col.b, blurAt(uv + Tb.xy / max(-Tb.z, 0.25) * strength / css, blur, max(taps / 2, 1), a0).b, wd);
+  vec3 col;
+  if (edge > 0.0) {
+    vec2 off = -n * edge * uLens[3].x;
+    col = dispersed(uv, off, css, uLens[3].z);
+    if (taps > 0) col = mix(col, blurDispersed(uv, off, css, uLens[3].z, blur, taps, a0), mix(depth / thickness, 1.0, uLens[5].y));
+  } else {
+    col = taps > 0 ? blurAt(uv, blur, taps, a0) : inputAt(uv);
   }
 
   // Luminance toward the flat top's mean, hue kept: darkening scales, brightening mixes toward white,
@@ -265,48 +453,54 @@ vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n) {
   // Inside what the backdrop reported, which the fill solver trusts; refraction can pull from beyond it
   if (uLens[12].w > 0.0) col = clamp(col, uLens[12].rgb, uLens[13].rgb);
 
+  vec3 refracted = col;
   vec3 tint = uLens[4].rgb;
+  float tintMix = uLens[4].w * 0.5;
   col = tinted(col);
+  col = clamp(col, 0.0, 1.0) * (1.0 - fill.a) + fill.rgb;
   vec3 base = col;
 
-  vec3 Ld = uLens[7].xyz;
-  vec3 Lc = uLens[8].rgb;
-  float power = uLens[6].x;
-  float ambient = uLens[9].w;
-  float gain = gMerged ? uLens[13].w * gKeep : uLens[13].w;
-  vec3 sheen = 1.0 + (Lc - 1.0) * 0.6;
-  // Every light term stays on the curved bezel, so the flat top under the label keeps the clamped color
-  float curve = 1.0 - smoothstep(0.35, 1.0, x);
-  float F0 = pow((ior - 1.0) / (ior + 1.0), 2.0);
-  float F = F0 + (1.0 - F0) * pow(1.0 - N.z, 5.0);
-  // A zero rim peak from the host turns the glare off with the rim
-  col += gain * step(1e-6, uLens[9].y) * sheen * F * uLens[5].w * curve * min(ambient * 0.5 + power * 1.2 * pow(max(dot(reflect(I, N), Ld), 0.0), 3.0), 0.6);
-  vec3 H = Ld + vec3(0.0, 0.0, 1.0);
-  // A light straight behind the lens has no half vector
-  float lit = length(H) > 1e-4 ? pow(max(dot(N, H / length(H)), 0.0), 80.0) : 0.0;
-  col += gain * Lc * lit * uLens[9].x * curve;
-  // Light entering the bezel that faces the light focuses on the edge across from it
-  vec2 sun = length(Ld.xy) > 1e-3 ? normalize(Ld.xy) : vec2(0.0);
-  col += gain * Lc * tint * power * uLens[5].z * om * om * max(dot(N.xy, -sun), 0.0) * 2.6;
+  float weight = length(n) * NORMAL_GAIN * light;
+  // The reaches fade with depth, so no cut at the bezel's inner edge; at ior 1 the bend is 0 and the light stays
+  if (weight > 0.0) {
+    float fresnel = uLens[5].z;
+    float near = edgeReach(dist, uLens[8].x, uLens[8].y);
+    vec3 lift = srgbToLch(mix(vec3(1.0), tint, tintMix));
+    lift.x = clamp(lift.x + 20.0 * near * fresnel, 0.0, 100.0);
+    col = mix(col, lchToSrgb(lift), min(near * fresnel * 0.7 * weight, 1.0));
 
-  // The rim: where and how bright paint.ts strokes it, so the canvas rim above lands on this one
-  float rimW = uLens[8].w;
-  float band = rimW > 0.0 ? mix(0.6, 1.0, 1.0 - smoothstep(0.0, 0.5 * rimW, depth)) * (1.0 - smoothstep(0.5 * rimW, rimW, depth)) : 0.0;
-  vec2 rel = (uv - uLens[1].xy) * css;
-  float reach = uLens[9].z;
-  if (gMerged) { rel = uv * css - gCenter; reach = gReach; }
-  float facing = reach > 0.0 ? 0.15 + 0.85 * pow(clamp(dot(rel, sun) / reach, 0.0, 1.0), 1.5) : 0.39;
-  col = mix(col, sheen, clamp(gain * uLens[9].y * band * facing, 0.0, 1.0));
-  // Light lifts a protected pixel no higher than the brightest tinted color the backdrop reported
-  if (uLens[12].w > 0.0) col = min(col, max(base, tinted(uLens[13].rgb)));
-  // The canvas fill over the clamped lens, then the canvas rim: a solid band rimW deep, as paint.ts strokes it
-  if (gMerged) {
-    col = clamp(col, 0.0, 1.0) * (1.0 - gFill.a) + gFill.rgb;
-    float stroke = rimW > 0.0 ? clamp((rimW - depth) / (e.x * css.x) + 0.5, 0.0, 1.0) : 0.0;
-    col = mix(col, sheen, clamp(gRim * gKeep * stroke * facing, 0.0, 1.0));
+    // cos² of the angle to the light, as the Studio's 0.5 + 0.5 sin(2θ) peaks on the facing and opposite arcs
+    float c = dot(n / max(length(n), 1e-8), uLens[7].xy);
+    float aim = c * c * 1.2 * (c < 0.0 ? uLens[9].y : 1.0) * uLens[5].w;
+    aim = aim > 0.0 ? clamp(pow(aim, 0.1 + uLens[9].x * 2.0), 0.0, 1.0) : 0.0;
+    float glare = aim * edgeReach(dist, uLens[8].z, uLens[8].w);
+    vec3 shine = srgbToLch(mix(refracted, tint, tintMix));
+    shine.x = clamp(shine.x + 150.0 * glare, 0.0, 120.0);
+    shine.y += 30.0 * glare;
+    col = mix(col, lchToSrgb(shine), min(glare * weight, 1.0));
   }
 
-  return vec4(clamp(col, 0.0, 1.0) * cover, cover);
+  // A protected pixel stays above the fill over the darkest tinted bound and inside its ink's limit, whatever the
+  // eased fill and the merge gave it; with no ink known, between the fills over the two tinted bounds
+  vec3 lo = clamp(tinted(uLens[12].rgb), 0.0, 1.0) * (1.0 - fill.a) + fill.rgb;
+  if (uLens[12].w > 0.0 && label > 0.0) {
+    vec3 hi = clamp(tinted(uLens[13].rgb), 0.0, 1.0) * (1.0 - fill.a) + fill.rgb;
+    col = mix(col, clamp(col, min(base, lo), max(base, hi)), label);
+  }
+  // At most one ink's guard has a share here; main() picks it
+  if (guard.z > 0.0) {
+    vec3 lin = toLinear(clamp(uLens[12].w > 0.0 ? max(col, min(base, lo)) : col, 0.0, 1.0));
+    float y = lum(lin);
+    col = mix(col, y > guard.x ? toEncoded(lin * (guard.x / y)) : toEncoded(lin), guard.z);
+  }
+  if (guard.w > 0.0) {
+    vec3 lin = toLinear(clamp(uLens[12].w > 0.0 ? max(col, min(base, lo)) : col, 0.0, 1.0));
+    float y = lum(lin);
+    col = mix(col, y < guard.y ? toEncoded(mix(lin, vec3(1.0), (guard.y - y) / max(1.0 - y, 1e-6))) : toEncoded(lin), guard.w);
+  }
+
+  float alpha = cover * opacity;
+  return vec4(clamp(col, 0.0, 1.0) * alpha, alpha);
 }
 
 void main() {
@@ -317,6 +511,7 @@ void main() {
   float f[${MATE_CAP + 1}];
   vec2 g[${MATE_CAP + 1}];
   float id[${MATE_CAP + 1}];
+  float lab[${MATE_CAP + 1}];
   // One call site for the lens and its mates, so every member's field is the same arithmetic in every owner's draw
   for (int i = 0; i <= ${MATE_CAP}; i++) {
     if (i > mates) break;
@@ -325,8 +520,8 @@ void main() {
     f[i] = field(sh, uv, e, css, gi);
     g[i] = gi;
     id[i] = float(sh.row);
+    lab[i] = labelAt(i, bodyAt(sh, uv));
   }
-  if (mates == 0 && uLens[${FILL_SLOT}].a <= 0.0 && uLens[${RIM_SLOT}].x <= 0.0) { outColor = shade(uv, e, css, f[0], g[0]); return; }
   for (int i = 1; i <= ${MATE_CAP}; i++) {
     if (i > mates) break;
     // The member with the smallest field draws the pixel, the lower index on a tie; the uneven margins make two
@@ -334,12 +529,16 @@ void main() {
     if (id[i] < id[0] ? f[i] <= f[0] + TIE : f[i] < f[0] - 2.0 * TIE) { outColor = vec4(0.0); return; }
   }
   // Folded in pack-index order, since the smooth minimum is not associative and every owner must get one field;
-  // the normal, fill, rim, and rim center take the fold's weights, so no step falls on the ownership line
-  vec2 Ld = uLens[7].xy;
-  vec2 sun = length(Ld) > 1e-3 ? normalize(Ld) : vec2(0.0);
+  // the gradient, fill, and light take the fold's weights, so no step falls on the ownership line
   float dist = 0.0;
   vec2 n = vec2(0.0);
-  float apart = 1.0;
+  vec4 fill = vec4(0.0);
+  float light = 0.0;
+  float opacity = 1.0;
+  float label = 0.0;
+  // Each ink's limit, and its label regions' share by max, not the fold's weights: inside a member's label its ink rules
+  // at full strength, whatever a mate's distance or ink
+  vec4 guard = vec4(0.0);
   float done = -1.0;
   for (int r = 0; r <= ${MATE_CAP}; r++) {
     if (r > mates) break;
@@ -349,28 +548,27 @@ void main() {
       if (i <= mates && id[i] > done && id[i] < next) { next = id[i]; j = i; }
     }
     done = next;
-    Shape sh = shapeAt(j);
     vec4 fj = fillAt(j);
     vec4 pj = vec4(fj.rgb * fj.a, fj.a);
-    float rj = uLens[${RIM_SLOT}][j];
-    vec2 cj = sh.center * css;
-    float qj = reachOf(sh, sun, css);
-    if (r == 0) { dist = f[j]; n = g[j]; gFill = pj; gRim = rj; gCenter = cj; gReach = qj; continue; }
+    float lj = uLens[${LIGHT_SLOT}][j];
+    float oj = j == 0 ? uLens[7].z : uLens[${MATE_SLOT}][j];
+    float kj = uLens[${LIMIT_SLOT}][j];
+    float ij = kj > 1.0 ? 0.0 : kj;
+    guard = max(guard, vec4(ij, -ij, ij > 0.0 ? lab[j] : 0.0, ij < 0.0 ? lab[j] : 0.0));
+    label = max(label, kj > 1.0 ? lab[j] : 0.0);
+    if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
     float h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
     dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);
     n = mix(g[j], n, h);
-    gFill = mix(pj, gFill, h);
-    gRim = mix(rj, gRim, h);
-    gCenter = mix(cj, gCenter, h);
-    gReach = mix(qj, gReach, h);
-    apart *= 1.0 - 4.0 * h * (1.0 - h);
+    fill = mix(pj, fill, h);
+    light = mix(lj, light, h);
+    opacity = mix(oj, opacity, h);
   }
-  // Light fades where two fields tie, except within reach of the merged outline: dist over the gradient's length
-  // estimates how far that is, and the crease, where the gradient vanishes, reads as far
-  float rimW = max(uLens[8].w, 1.0);
-  gKeep = 1.0 - (1.0 - apart) * smoothstep(rimW, 2.0 * rimW + 2.0, max(-dist, 0.0) / max(length(n), 1e-3));
-  gMerged = true;
-  outColor = shade(uv, e, css, dist, n);
+  // No luminance holds both limits, and two labels never share a pixel: the larger share's ink rules, the owner's on a tie
+  if (guard.z > 0.0 && guard.w > 0.0) {
+    if (guard.z > guard.w || (guard.z == guard.w && uLens[${LIMIT_SLOT}].x >= 0.0)) guard.w = 0.0; else guard.z = 0.0;
+  }
+  outColor = shade(uv, e, css, dist, n, fill, light, opacity, guard, label);
 }`;
 
 export const GLSL_COMPOSITE = `#version 300 es

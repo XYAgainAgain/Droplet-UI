@@ -14,22 +14,23 @@ interface Drive {
   knob: GlassKnob;
   range: number;
   inverse?: true;
+  // Added in proportion above 0.5, so a knob can raise a field the preset holds at 0
+  floor?: number;
 }
 
 // A knob at 1 multiplies its fields by range; clarity runs backward, so 1 is clearest
 const DRIVES: Readonly<Partial<Record<GlassField, Drive>>> = Object.freeze({
-  rim:      { knob: 'gloss', range: 2 },
-  spec:     { knob: 'gloss', range: 2 },
-  glow:     { knob: 'gloss', range: 2 },
-  fill:     { knob: 'clarity', range: 6, inverse: true },
-  body:     { knob: 'clarity', range: 6, inverse: true },
+  glare:    { knob: 'gloss', range: 2 },
+  fresnel:  { knob: 'gloss', range: 2 },
+  fill:     { knob: 'clarity', range: 6, inverse: true, floor: 0.05 },
+  body:     { knob: 'clarity', range: 6, inverse: true, floor: 0.05 },
   strength: { knob: 'refraction', range: 2 },
-  blur:     { knob: 'frost', range: 4 },
-  tint:     { knob: 'tint-strength', range: 2 },
+  blur:     { knob: 'frost', range: 4, floor: 2 },
+  tint:     { knob: 'tint-strength', range: 2, floor: 0.1 },
   bezel:    { knob: 'bezel', range: 2 },
 });
 
-/* An unset knob leaves its fields exactly as the preset has them; a field at 0 stays 0 */
+/* An unset knob leaves its fields exactly as the preset has them; below 0.5 a field at 0 stays 0 */
 export function applyGlassKnobs (glass: Readonly<GlassRecord>, knobs: Readonly<GlassKnobs>): GlassRecord {
   const out = {} as Record<GlassField, number>;
 
@@ -37,7 +38,15 @@ export function applyGlassKnobs (glass: Readonly<GlassRecord>, knobs: Readonly<G
     const drive = DRIVES[field];
     const value = drive ? knobValue(knobs[drive.knob]) : 0.5;
 
-    out[field] = !drive || value === 0.5 ? glass[field] : clampGlass(field, glass[field] * dial(drive.inverse ? 1 - value : value, drive.range));
+    if (!drive || value === 0.5) {
+      out[field] = glass[field];
+      continue;
+    }
+
+    const v = drive.inverse ? 1 - value : value;
+    const k = dial(v, drive.range);
+
+    out[field] = clampGlass(field, glass[field] * k + (v > 0.5 ? (drive.floor ?? 0) * (k - 1) : 0));
   }
 
   return { ...out, ink: glass.ink };

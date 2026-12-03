@@ -1,6 +1,7 @@
 import { clamp }            from '../utilities/index.js';
 import { integrateSpring }  from '../utilities/index.js';
 import { DEFAULT_CONFIG }   from './config.js';
+import { RestShape, SMOOTHING } from './corner.js';
 import { IdleMotion }       from './idle-motion.js';
 import { gaussian, ringDistance, wrap } from './ring.js';
 import { RimWave }          from './wave.js';
@@ -201,6 +202,21 @@ function createRoundedRectMembrane (width: number, height: number, radius: numbe
   return points;
 }
 
+function createContinuousMembrane (rest: RestShape, targetSamples: number, blendPasses: number): MembranePoint[] {
+  const sampleCount = Number.isFinite(targetSamples) ? Math.max(4, Math.ceil(targetSamples)) : DEFAULT_CONFIG.samples;
+  const at = { x: 0, y: 0, nx: 0, ny: 0 };
+  const points: MembranePoint[] = [];
+
+  for (let s = 0; s < sampleCount; s++) {
+    rest.at(s / sampleCount, at);
+    points.push({ x: at.x, y: at.y, nx: 0, ny: 0, d: 0, v: 0, z: 0, zv: 0 });
+  }
+
+  softenNormals(points, blendPasses);
+
+  return points;
+}
+
 function outwardNormalFromNeighbors (points: MembranePoint[], index: number): Normal {
   const length   = points.length;
   const previous = points[wrap(index - 1, length)]!;
@@ -301,8 +317,8 @@ export class DropletBody {
   membrane: MembranePoint[];
   state: DropletState;
   baseArea: number;
-  // 'jelly': Jelly UI's fixed reach, hard maxBulge and maxDent clamp, 1/58 s step, and per-call volume correction
-  mode: BodyMode = 'droplet';
+  // The continuous-cornered outline of a droplet-* body
+  readonly rest = new RestShape();
   influenceLocal = 0;
   influenceHalo = 0;
   influenceLocalWidth = 0;
@@ -321,6 +337,7 @@ export class DropletBody {
 
   readonly rim: RimWave;
   readonly idleMotion: IdleMotion;
+  private bodyMode: BodyMode = 'droplet';
 
   constructor ({ width, height, radius, config }: DropletBodyOptions) {
     this.width  = width;
@@ -334,7 +351,7 @@ export class DropletBody {
     this.leanAmount = 0;
     this.leanGain   = 1;
 
-    this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
+    this.membrane = this.restMembrane();
 
     const body = this;
 
@@ -390,12 +407,42 @@ export class DropletBody {
 
     this.config.normalBlendPasses = clampBlendPasses(this.config.normalBlendPasses);
 
-    this.membrane = createRoundedRectMembrane(width, height, this.radius, this.config.samples, this.config.normalBlendPasses);
+    this.membrane = this.restMembrane();
     // Not getSurfacePoints(): mid-press it bakes the held bulge into the pressure target
     this.baseArea = polygonArea(this.membrane);
 
     this.clearFlare();
     this.rim.measure();
+  }
+
+  // 'jelly': Jelly UI's circular corners, fixed reach, hard maxBulge and maxDent clamp, 1/58 s step, and per-call volume correction
+  get mode (): BodyMode {
+    return this.bodyMode;
+  }
+
+  // A body is built droplet, so a change rebuilds the rest membrane as the constructor does
+  set mode (mode: BodyMode) {
+    if (mode === this.bodyMode) return;
+
+    this.bodyMode = mode;
+    this.membrane = this.restMembrane();
+    this.baseArea = polygonArea(this.getSurfacePoints());
+    this.rim.measure();
+  }
+
+  /** The corner smoothing the outline is built with: the Studio's default on droplet-* bodies, 0 (circular arcs) on jelly-*. */
+  get smoothing (): number {
+    return this.bodyMode === 'droplet' ? SMOOTHING : 0;
+  }
+
+  private restMembrane (): MembranePoint[] {
+    if (this.bodyMode === 'jelly') {
+      return createRoundedRectMembrane(this.width, this.height, this.radius, this.config.samples, this.config.normalBlendPasses);
+    }
+
+    this.rest.set(this.width / 2, this.height / 2, this.radius, SMOOTHING);
+
+    return createContinuousMembrane(this.rest, this.config.samples, this.config.normalBlendPasses);
   }
 
   /** Fronts run both ways from `at` (radians clockwise from the right, or a shape-centered point) and rebound. */
@@ -463,7 +510,11 @@ export class DropletBody {
   }
 
   sdf (x: number, y: number): number {
-    return roundedRectSDF(x, y, this.width / 2, this.height / 2, this.radius);
+    if (this.bodyMode === 'jelly') return roundedRectSDF(x, y, this.width / 2, this.height / 2, this.radius);
+
+    this.rest.set(this.width / 2, this.height / 2, this.radius, SMOOTHING);
+
+    return this.rest.sdf(x, y);
   }
 
   nearestMembraneIndex (x: number, y: number): number {

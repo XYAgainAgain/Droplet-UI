@@ -30,7 +30,7 @@ SOFTWARE.
 
 ## Liquid Glass Studio
 
-The per-channel dispersion and the smooth-minimum join of the lens shader, `src/material/glass/shader/glsl.ts`.
+The lens shading in `src/material/glass/shader/glsl.ts` and `shader/wgsl.ts` is adapted from it: the Snell edge profile, the refraction offset, the per-channel dispersion, the blur mix, the tint, the Fresnel and glare terms in LCH, the sRGB and LCH helpers, and the smooth-minimum join radius. The CSS path's displacement map in `src/material/glass/map.ts` bakes the same edge profile, and `src/material/glass/paint.ts` draws the same Fresnel and glare on the canvas with the same sRGB and LCH helpers. The continuous corner in `src/core/corner.ts`, and its distance in both shaders, is adapted from `src/utils/smoothShapeUtils.ts` and `src/shaders-wgsl/lib/sdf.wgsl`: the transition cubic, its fit to the side, and its nearest point.
 
 Source: https://github.com/iyinchao/liquid-glass-studio
 

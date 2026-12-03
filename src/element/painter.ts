@@ -100,7 +100,7 @@ export function projectRing (body: DropletBody, offset: number, warp: ((point: S
   return ring;
 }
 
-// Mirrors traceSmoothPath in core/body.ts
+// Mirrors traceSmoothPath in core/body.ts and edgeOf() in material/glass/paint.ts
 export function traceRing (ctx: CanvasRenderingContext2D | Path2D, { x, y, length }: PointRing, tension: number): void {
   if ('beginPath' in ctx) {
     ctx.beginPath();

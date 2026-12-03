@@ -39,6 +39,12 @@ function limitOf (ink: GlassInk, target: number): number {
 
 const LIMIT: Readonly<Record<GlassInk, number>> = { light: limitOf('light', FLOOR), dark: limitOf('dark', FLOOR) };
 
+/** The highest relative luminance under light ink that still passes once the composite rounds to 8 bits. */
+export const LIGHT_CEILING = linear(encode(LIMIT.light) - ROUNDING);
+
+/** The lowest relative luminance under dark ink that still passes once the composite rounds to 8 bits. */
+export const DARK_FLOOR = linear(encode(LIMIT.dark) + ROUNDING);
+
 // sRGB-encoded blending, as CSS and canvas 2D composite; the clamp at 0 keeps luminance convex in alpha
 function compositeLuminance (ink: GlassInk, tone: RGB, back: RGB, alpha: number): number {
   const bias = ink === 'light' ? ROUNDING : -ROUNDING;

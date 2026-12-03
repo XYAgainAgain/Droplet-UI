@@ -105,6 +105,8 @@ import { GLASS_KNOBS }           from '../material/glass/knobs.js';
 import { readGlassKnobs }        from '../material/glass/knobs.js';
 import type { GlassKnob }        from '../material/glass/knobs.js';
 
+import { HALO_CSS }              from '../material/glass/ink.js';
+import { HALO_NEST_CSS }         from '../material/glass/ink.js';
 import { INK_CSS }               from '../material/glass/ink.js';
 import { noticeTier }            from '../material/glass/tier.js';
 import { GlassHost }             from './glass.js';
@@ -843,7 +845,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // SVG overflow is ink overflow in every engine, so the overhang paints but never scrolls an ancestor
   build (): void {
     this.shadowRoot!.innerHTML =
-      `<style>${baseStyles}${hostRelink(this.ownerDocument)}${this.styles()}${INK_CSS}</style>` +
+      `<style>${baseStyles}${hostRelink(this.ownerDocument)}${this.styles()}${INK_CSS}${(this.constructor as typeof DropletElement).textOnFill ? HALO_CSS + HALO_NEST_CSS : ''}</style>` +
       `<svg class="droplet-overhang" aria-hidden="true"><foreignObject>` +
       `<canvas class="droplet-canvas" part="${(this.constructor as typeof DropletElement).legacyPart ? 'droplet jelly' : 'droplet'}" aria-hidden="true"></canvas>` +
       `</foreignObject></svg>` +
@@ -1397,7 +1399,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       }, !isolate, !frame, body);
     }
 
-    if (border) {
+    if (border && !(glass && this.borderIsOutline && this.glassHost!.rimDrawn)) {
       ctx.lineWidth   = border.width;
       ctx.strokeStyle = border.color;
       ctx.lineJoin    = 'round';
@@ -1600,6 +1602,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
   surfaceBorder (): Border | null {
     return null;
+  }
+
+  /* True when surfaceBorder() only traces the shape and shows no state, so a handed lens's rim replaces it */
+  get borderIsOutline (): boolean {
+    return false;
   }
 
   // Focus ring

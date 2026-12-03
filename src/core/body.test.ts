@@ -443,3 +443,24 @@ test('a burst of waves stays under the bulge limit, and the resting ripple needs
   expect(still.isResting()).toBe(true);
   expect(rippling.isResting()).toBe(false);
 });
+
+test('a body switched to jelly rebuilds a circular-cornered rest, and its rim wave measures that ring', () => {
+  const body = new DropletBody({ width: 180, height: 64, radius: 20 });
+  const smooth = body.rim.perimeter;
+
+  body.mode = 'jelly';
+
+  let length = 0;
+
+  for (let i = 0; i < body.membrane.length; i++) {
+    const a = body.membrane[i]!;
+    const b = body.membrane[(i + 1) % body.membrane.length]!;
+
+    length += Math.hypot(b.x - a.x, b.y - a.y);
+    expect(Math.abs(body.sdf(a.x, a.y))).toBeLessThan(0.01);
+  }
+
+  expect(body.smoothing).toBe(0);
+  expect(body.rim.perimeter).toBeCloseTo(length, 9);
+  expect(body.rim.perimeter).toBeGreaterThan(smooth);
+});
