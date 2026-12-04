@@ -58,11 +58,14 @@ export const GLSL_VERTEX = `#version 300 es
 uniform vec4 uBox;
 uniform vec2 uWork;
 uniform float uGrow;
+// Target px of overscan past the scene's top and bottom rows, on a page layer only
+uniform float uOverscan;
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
   vec2 grow = uGrow / uWork;
   vec2 uv = mix(uBox.xy - grow, uBox.zw + grow, corner);
-  gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+  float y = (uv.y * uWork.y + uOverscan) / (uWork.y + 2.0 * uOverscan);
+  gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
 }`;
 
 // The scene and pass textures hold sRGB-encoded color, row 0 at the bottom as a framebuffer renders it
@@ -72,7 +75,8 @@ uniform sampler2D uPrev;
 uniform bool uHasPrev;
 uniform bool uSceneFlip;
 uniform vec2 uWork;
-vec2 cssUv() { return vec2(gl_FragCoord.x / uWork.x, 1.0 - gl_FragCoord.y / uWork.y); }
+uniform float uOverscan;
+vec2 cssUv() { return vec2(gl_FragCoord.x / uWork.x, 1.0 - (gl_FragCoord.y - uOverscan) / uWork.y); }
 vec3 inputAt(vec2 uv) {
   vec3 s = texture(uScene, uSceneFlip ? uv : vec2(uv.x, 1.0 - uv.y)).rgb;
   if (uHasPrev) {

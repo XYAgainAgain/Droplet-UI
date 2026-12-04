@@ -618,10 +618,11 @@ function gpuPool (device, ready) {
   let sized = '';
   let first = null;
   let disposed = false;
+  const module = device.createShaderModule({ code: POOL_WGSL });
   device.createRenderPipelineAsync({
     layout: 'auto',
-    vertex: { module: device.createShaderModule({ code: POOL_WGSL }), entryPoint: 'vs' },
-    fragment: { module: device.createShaderModule({ code: POOL_WGSL }), entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
+    vertex: { module, entryPoint: 'vs' },
+    fragment: { module, entryPoint: 'fs', targets: [{ format: 'rgba8unorm' }] },
     primitive: { topology: 'triangle-list' },
   }).then((p) => {
     if (disposed) return;

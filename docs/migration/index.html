@@ -400,7 +400,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt><code>droplet-ui/backdrop</code></dt>
             <dd>
-              Backdrop sampling lights controls from the pixels of a canvas behind them. It is a separate import, so a page without a backdrop does not load it. The entry also exports <code>registerBackdrop()</code>, which gives the library a WebGL2 or WebGPU canvas for glass to bend, the two lens passes with their shader sources, and <code>setGlassRefraction()</code>.
+              Backdrop sampling lights controls from the pixels of a canvas behind them. It is a separate import, so a page without a backdrop does not load it. The entry also exports <code>registerBackdrop()</code>, which gives the library a WebGL2 or WebGPU canvas for glass to bend, the two lens passes with their shader sources, <code>setGlassRefraction()</code>, and <code>setGlassGuard()</code>, which turns off the performance guard for glass. Each lens pass can draw the lenses alone into two layer canvases (its <code>layers</code> input): a page layer that scrolls with the text, and a fixed layer for fixed glass.
             </dd>
           </div>
           <div>
@@ -425,7 +425,7 @@ defineCompat(); // only if some markup still says &lt;jelly-*&gt;</code></pre>
 
         <h3 id="glass-h">Glass and the Page Behind It</h3>
         <p>
-          Glass over a canvas given to <code>registerBackdrop()</code> bends that canvas in every browser, with no opt-in. <code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> also blur it. Glass in one <code>data-droplet-glass-group</code> container merges with near glass at the same depth over that canvas.
+          Glass over a canvas given to <code>registerBackdrop()</code> bends that canvas in every browser, with no opt-in. <code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> also blur it. Glass in one <code>data-droplet-glass-group</code> container merges with near glass at the same depth over that canvas. Glass with <code>data-droplet-glass-bridge</code> merges with near glass at its depth in any group. It keeps its shape where the two overlap and draws on top.
         </p>
         <p>
           Over the rest of the page, each browser does something different. Chromium and Firefox bend the page only after the page opts in, and each one has a separate opt-in. A page can use both.

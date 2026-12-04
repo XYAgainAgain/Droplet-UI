@@ -40,7 +40,8 @@ function capture (entry: Entry): Shot {
   if (entry.layers) (entry.renderer as unknown as { showScene(): boolean }).showScene();
   const mix = sized();
   mix.drawImage(canvas, 0, 0);
-  for (const layer of entry.layers ?? []) mix.drawImage(layer, 0, 0);
+  // A layer with no lens over the water holds no storage, which drawImage() refuses
+  for (const layer of entry.layers ?? []) if (layer.width && layer.height) mix.drawImage(layer, 0, 0);
   const context = sized({ willReadFrequently: true });
   context.drawImage(mix.canvas, 0, 0);
   const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
@@ -224,6 +225,83 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       await until(() => card.renderingTier === 'lens');
       card.style.top = '60px';
       await shoot(water!, (e) => e.pass === 'drawn' && card.getBoundingClientRect().top < 100);
+    });
+
+    it('turns the scene bounds off and on over the same pass and layers', async (context) => {
+      if (skip) context.skip(skip);
+      await until(() => water!.bounds !== null, 8000);
+      const layers = (await shoot(water!, (e) => e.lenses > 0, () => { card.style.left = '41px'; })).entry.layers;
+      water!.setBounds(false);
+      expect(water!.bounds).toBeNull();
+      await until(() => card.renderingTier === 'lens');
+      water!.setBounds(true);
+      // The water is frozen, so the switch alone must bring the frame that starts them
+      await until(() => water!.bounds !== null, 8000);
+      const back = await shoot(water!, (e) => e.pass === 'drawn', () => { card.style.left = '40px'; });
+      expect(back.entry.layers).toEqual(layers);
+      // Settled, so the next test's broken encoder reaches the pass and not a bounds readback
+      await until(() => water!.bounds?.idle === true, 8000);
+      expect(card.renderingTier).toBe('lens');
+    });
+
+    it('keeps the fixed layer just under the stacking context of a pinned host as its z-index changes', async (context) => {
+      if (skip) context.skip(skip);
+      const view = (await shoot(water!, (e) => e.pass === 'drawn', () => { card.style.left = '41px'; })).entry.layers![1]!;
+      expect(view.style.zIndex).toBe('0');
+      card.style.zIndex = '20';
+      await until(() => view.style.zIndex === '19');
+      // A header around the host: its value flips only as the transition ends, after the check the style change set off
+      const header = document.createElement('div');
+      header.style.cssText = 'position: fixed; z-index: 30; transition: z-index 0.4s steps(1, end);';
+      document.body.append(header);
+      header.append(card);
+      await until(() => view.style.zIndex === '29' && card.renderingTier === 'lens');
+      header.style.zIndex = '2';
+      await until(() => view.style.zIndex === '1', 3000);
+      document.body.append(card);
+      header.remove();
+      await until(() => view.style.zIndex === '19' && card.renderingTier === 'lens');
+      const flex = document.createElement('div');
+      const contents = document.createElement('div');
+      const item = document.createElement('div');
+      flex.style.display = 'flex';
+      contents.style.display = 'contents';
+      contents.append(item);
+      flex.append(contents);
+      document.body.append(flex);
+      item.append(card);
+      await until(() => card.renderingTier === 'lens');
+      item.style.zIndex = '40';
+      await until(() => view.style.zIndex === '39');
+      document.body.append(card);
+      flex.remove();
+      card.style.zIndex = '1';
+      card.style.left = '40px';
+      await until(() => view.style.zIndex === '0' && card.renderingTier === 'lens');
+    });
+
+    it("frees the layers' storage while no lens is over the water, and sizes them again for the next lens", async (context) => {
+      if (skip) context.skip(skip);
+      const layers = (await shoot(water!, (e) => e.pass === 'drawn', () => { card.style.left = '41px'; })).entry.layers!;
+      expect(layers.every((c) => c.width > 0 && c.height > 0)).toBe(true);
+      await shoot(water!, (e) => e.lenses === 0, () => { card.style.left = '-2000px'; });
+      expect(layers.map((c) => c.width * c.height)).toEqual([0, 0]);
+      const back = await shoot(water!, (e) => e.pass === 'drawn', () => { card.style.left = '40px'; });
+      expect(back.entry.layers).toBe(layers);
+      expect(layers.every((c) => c.width > 0 && c.height > 0)).toBe(true);
+      await until(() => card.renderingTier === 'lens');
+    });
+
+    it('hides the layers when a visibility transition hides the water, and shows them with the next lens', async (context) => {
+      if (skip) context.skip(skip);
+      const view = (await shoot(water!, (e) => e.pass === 'drawn', () => { card.style.left = '41px'; })).entry.layers![1]!;
+      host.style.transition = 'visibility 0.1s';
+      host.style.visibility = 'hidden';
+      await until(() => view.style.display === 'none' && card.renderingTier !== 'lens');
+      host.style.transition = '';
+      host.style.visibility = '';
+      card.style.left = '40px';
+      await until(() => view.style.display === '' && card.renderingTier === 'lens');
     });
 
     it('shows the water when the pass draws nothing', async (context) => {

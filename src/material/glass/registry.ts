@@ -381,6 +381,8 @@ export interface RegisterBackdropOptions {
   api: BackdropApi;
   /** Runs in the engine's after-phase: after registration, after a change to a lens, the rect, the lights, or a report, and after request(). It never runs while the canvas is out of the page or before the first measure. Requests in one frame give one call. A throw is logged, the backdrop stays registered, and the next call has `dirty` true. */
   render (frame: BackdropFrame): void;
+  /** Runs with `false` when the canvas stops being drawable and with `true` when it starts again. A canvas is not drawable while it is out of the page, has no area, or is hidden by `visibility` or `content-visibility`, and after unregister(). render() does not run then, so a backdrop that draws outside its canvas hides that drawing at `false`. A throw is logged. */
+  drawable? (on: boolean): void;
 }
 
 /** A rect in CSS px from the canvas's top left. */
@@ -467,6 +469,7 @@ interface Backdrop {
   canvas: HTMLCanvasElement;
   scope: Element | null;
   render: (frame: BackdropFrame) => void;
+  drawable: ((on: boolean) => void) | undefined;
   handle: BackdropHandle;
   engine: AfterFrameHandle;
   frame: Frame;
@@ -616,6 +619,7 @@ export function registerBackdrop (options: RegisterBackdropOptions): BackdropHan
 
   const backdrop: Backdrop = {
     set, canvas, render, cpuMs, gpuMs,
+    drawable: options.drawable,
     scope:    options.scope ?? null,
     handle:   null as unknown as BackdropHandle,
     engine:   null as unknown as AfterFrameHandle,
@@ -880,6 +884,7 @@ function unregister (backdrop: Backdrop): void {
   backdrop.live = false;
   backdrop.asked = false;
   backdrop.engine.remove();
+  if (hasArea(backdrop.frame.rect)) tellDrawable(backdrop, false);
   set.list.splice(set.list.indexOf(backdrop), 1);
   if (!set.list.some((other) => other.canvas === backdrop.canvas)) set.sizes?.unobserve(backdrop.canvas);
 
@@ -1008,8 +1013,12 @@ function measureCanvases (doc: Document): void {
 
     backdrop.suspended = false;
 
-    const rect = canvas.getBoundingClientRect();
+    const box = canvas.getBoundingClientRect();
+    // A canvas hidden by visibility or content-visibility keeps its box, so it reads as no area, as under display: none
+    const rect = canvas.checkVisibility?.({ visibilityProperty: true }) === false ? new DOMRectReadOnly(box.left, box.top, 0, 0) : box;
     const last = frame.rect;
+
+    if (hasArea(rect) !== hasArea(last)) tellDrawable(backdrop, hasArea(rect));
 
     // A step into or out of zero area counts at any size: render() must never get an empty rect that reads as drawable
     if (!last || (rect.width > 0 && rect.height > 0) !== (last.width > 0 && last.height > 0)
@@ -1765,6 +1774,16 @@ export function glassStyleChanged (doc: Document): void {
   }
 }
 
+const hasArea = (rect: DOMRectReadOnly | null): boolean => !!rect && rect.width > 0 && rect.height > 0;
+
+function tellDrawable (backdrop: Backdrop, on: boolean): void {
+  try {
+    backdrop.drawable?.(on);
+  } catch (error) {
+    console.error(`${LOG_PREFIX} drawable error`, error);
+  }
+}
+
 // Lenses go back to the CSS path; the handle lives on, so a re-parented canvas resumes
 function suspend (backdrop: Backdrop): void {
   if (backdrop.suspended) {
@@ -1772,6 +1791,7 @@ function suspend (backdrop: Backdrop): void {
   }
 
   backdrop.suspended = true;
+  if (hasArea(backdrop.frame.rect)) tellDrawable(backdrop, false);
   backdrop.frame.rect = null;
   backdrop.dirty = true;
   // The scene it described is gone by the time the canvas returns

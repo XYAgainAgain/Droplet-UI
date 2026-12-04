@@ -10,12 +10,13 @@ const LENS_BLOCK = `
 @group(1) @binding(0) var<uniform> uLens: array<vec4f, ${WGSL_LENS_VEC4S}>;
 `;
 
-/** WGSL source of the vertex stage that the other three modules include. */
+/** WGSL source of the vertex stage that the other three modules include. Its `clipOf()` reads `uPass`, which a module that includes it must declare. */
 export const WGSL_VERTEX = `
 fn clipOf(box: vec4f, id: u32) -> vec4f {
   let corner = vec2f(f32(id & 1u), f32(id >> 1u));
   let uv = mix(box.xy, box.zw, corner);
-  return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+  let y = (uv.y * uPass.work.y + uPass.oy) / (uPass.work.y + 2.0 * uPass.oy);
+  return vec4f(uv.x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
 }
 @vertex fn wholeVertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
   return clipOf(vec4f(0.0, 0.0, 1.0, 1.0), id);
@@ -24,13 +25,14 @@ fn clipOf(box: vec4f, id: u32) -> vec4f {
 
 // The scene and pass textures hold sRGB-encoded color, row 0 at the top as WebGPU renders it
 const INPUT = `
-struct Pass { work: vec2f, hasPrev: u32, unused: u32 }
+// oy: target px of overscan past the scene's top and bottom rows, on the page layer only
+struct Pass { work: vec2f, hasPrev: u32, oy: f32 }
 @group(0) @binding(0) var<uniform> uPass: Pass;
 @group(0) @binding(1) var uLinear: sampler;
 @group(0) @binding(2) var uScene: texture_2d<f32>;
 @group(0) @binding(3) var uPrev: texture_2d<f32>;
 // GL's gl_FragCoord, row 0 at the bottom, so the blur's seed lands as it does on WebGL2
-fn fragCoord(pos: vec4f) -> vec2f { return vec2f(pos.x, uPass.work.y - pos.y); }
+fn fragCoord(pos: vec4f) -> vec2f { return vec2f(pos.x, uPass.work.y - (pos.y - uPass.oy)); }
 fn cssUv(pos: vec4f) -> vec2f { let fc = fragCoord(pos); return vec2f(fc.x / uPass.work.x, 1.0 - fc.y / uPass.work.y); }
 fn inputAt(uv: vec2f) -> vec3f {
   var s = textureSampleLevel(uScene, uLinear, uv, 0.0).rgb;

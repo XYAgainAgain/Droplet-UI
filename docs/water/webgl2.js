@@ -25,8 +25,9 @@ const own = (d, out) => {
 
 /* A WebGL2 renderer on canvas; a lost one is never revived, so a restore means building anew */
 export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
+  // Alpha, so the glass pass can hand its lens layers to 2D canvases through drawImage(); every water path writes alpha 1
   const gl = canvas.getContext('webgl2', {
-    alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance',
+    alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance',
   });
   if (!gl) throw new Error('WebGL2 unavailable');
 
@@ -94,7 +95,6 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
       shaders.push(s);
       gl.shaderSource(s, src);
       gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(`GLSL: ${gl.getShaderInfoLog(s)}`);
       return s;
     };
     const vs = compile(gl.VERTEX_SHADER, GLSL_VS);
@@ -104,14 +104,19 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
       gl.attachShader(p, vertex);
       gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(`link: ${gl.getProgramInfoLog(p)}`);
       return p;
     };
+    // Every link is issued before any status is read, since a status read waits for the driver and a driver may link them side by side
     main = link(GLSL_FS);
     curtain = link(GLSL_CURTAIN_FS);
     caustic = link(GLSL_CAUSTIC_FS, compile(gl.VERTEX_SHADER, GLSL_CAUSTIC_VS));
     acc = link(GLSL_ACC_FS);
     copy = link(COPY_FS);
+    for (const p of programs) {
+      if (gl.getProgramParameter(p, gl.LINK_STATUS)) continue;
+      const bad = shaders.find((s) => !gl.getShaderParameter(s, gl.COMPILE_STATUS));
+      throw new Error(bad ? `GLSL: ${gl.getShaderInfoLog(bad)}` : `link: ${gl.getProgramInfoLog(p)}`);
+    }
 
     const n = VOLUME_SIZE;
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);

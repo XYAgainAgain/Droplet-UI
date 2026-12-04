@@ -319,7 +319,8 @@ export class LensPack {
     return true;
   }
 
-  /* Writes the draw box, `pad` CSS px past the bounds and inside the clip; false when nothing is left */
+  /* Writes the draw box, `pad` CSS px past the bounds and inside the clip; false when nothing is left. It is not cut at the
+     scene's edge, so a page layer's overscan rows draw the part past it; the rasterizer cuts it at each target's edge */
   private place (index: number, pad: number, view: DOMRectReadOnly): boolean {
     const b = 4 * index;
     const minU = this.bounds[b]!;
@@ -328,10 +329,10 @@ export class LensPack {
     const maxV = this.bounds[b + 3]!;
     const padU = pad / view.width;
     const padV = pad / view.height;
-    let u0 = Math.max(0, minU - padU);
-    let v0 = Math.max(0, minV - padV);
-    let u1 = Math.min(1, maxU + padU);
-    let v1 = Math.min(1, maxV + padV);
+    let u0 = Math.max(-1, minU - padU);
+    let v0 = Math.max(-1, minV - padV);
+    let u1 = Math.min(2, maxU + padU);
+    let v1 = Math.min(2, maxV + padV);
 
     if (!Number.isNaN(this.clips[b]!)) {
       const nearU = CUT / view.width;

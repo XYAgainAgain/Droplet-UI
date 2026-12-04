@@ -10,7 +10,7 @@ const GLASS = [
   '@attr {number} frost - Glass knob, 0–1: how much the glass blurs what is behind it. 0.5 or unset keeps the preset\'s value.',
   '@attr {number} tint-strength - Glass knob, 0–1: how strongly the fill color tints the glass. 0.5 or unset keeps the preset\'s value.',
   '@attr {number} bezel - Glass knob, 0–1: the width of the curved edge that bends the light. 0.5 or unset keeps the preset\'s value.',
-  '@attr {"none"|"halo"} contrast - On glass, the fill thickens when it must to keep the label readable. "halo" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. "none" stops the protection. The ink changes between light and dark for each value. Any other value, or no value, keeps the fill protection.',
+  '@attr {"none"|"halo"} contrast - On glass, the fill thickens when it must to keep the label readable. "halo" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. "none" stops the protection. For each value, the label takes the ink of the theme: light in the dark theme and dark in the light theme. An author text color wins. Any other value, or no value, keeps the fill protection.',
 ];
 
 export const ATTRIBUTE_SETS = {

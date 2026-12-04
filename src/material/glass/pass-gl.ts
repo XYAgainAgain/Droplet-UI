@@ -17,16 +17,25 @@ export interface GlassPassInput {
   target?: WebGLFramebuffer | null;
   targetWidth?: number;
   targetHeight?: number;
+  /** In place of the scene with every lens over it: the pass draws the unpinned lenses premultiplied over transparent and hands them over through the target in strips, calling `present(0, top, rows)` with the strip in the target's top `rows` rows, then clears the target, draws the pinned ones, and calls `present(1, 0, targetHeight)`. Copy each strip out at `top` in a layer that scrolls with the page, and the last call into a fixed one. The page layer is `overscan` rows taller at the top and at the bottom (target px, 0 by default), and a lens cut at the scene's edge reaches into those rows. */
+  layers?: { overscan?: number; present (layer: 0 | 1, top: number, rows: number): void };
 }
 
 /* `still` drew nothing, since nothing changed or the target has no area; `lost` drew nothing on a lost context; `failed` drew nothing, since a shader, the storage, or the target failed, and a shader failure throws once and then holds until restore() */
 export type GlassPassResult = 'drawn' | 'still' | 'lost' | 'failed';
+
+export interface GlassPassOptions {
+  /** Called when a build that answered `failed` moves on: pass `handle.request`. With it, the first draws link the programs without waiting on the driver, so no single frame holds every link; without it, the first draw builds them all. */
+  request?: () => void;
+}
 
 export interface GlassPass {
   /** Draws the scene with every lens over it into the target: each lens refracts at the work size, `sceneWidth × frame.lensScale`, and takes its shape, fill, and light at the target's. Leaves the target bound at its full viewport, program and vertex array null, unit 0 active, units 0–3 empty, blend, depth, stencil, scissor, cull, alpha-to-coverage, and sample coverage off, all four color channels writable, the blend equation at FUNC_ADD, and the blend function at ONE, ONE_MINUS_SRC_ALPHA; rasterizer discard and the unpack state are restored. */
   draw (input: GlassPassInput): GlassPassResult;
   /* After the context's webglcontextrestored event; the next draw rebuilds everything */
   restore (): void;
+  /* Frees the target that holds a page layer's overscan; the next draw with overscan makes it again */
+  trim (): void;
   dispose (): void;
 }
 
@@ -37,11 +46,27 @@ interface Program {
   work: WebGLUniformLocation | null;
   hasPrev: WebGLUniformLocation | null;
   flip: WebGLUniformLocation | null;
+  over: WebGLUniformLocation | null;
 }
 
 interface Target {
   texture: WebGLTexture;
   fbo: WebGLFramebuffer;
+}
+
+interface Issued {
+  program: WebGLProgram;
+  shader: WebGLShader;
+}
+
+// The four programs in Built's order, each issued before any is checked, so a driver can link them side by side
+interface Linking {
+  vertex: WebGLShader;
+  issued: Issued[];
+  checked: Program[];
+  // The next program to issue when they go one per draw, and when the last one went
+  next: number;
+  at: number;
 }
 
 interface Built {
@@ -58,6 +83,10 @@ interface Built {
   refr: Target | null;
   workW: number;
   workH: number;
+  // The unpinned lenses with a page layer's overscan, which the target is too short to hold
+  page: Target | null;
+  pageW: number;
+  pageH: number;
   table: WebGLTexture;
   // 0 until storage of that size is known good
   tableW: number;
@@ -70,6 +99,11 @@ interface Built {
 }
 
 const CLEAR = new Float32Array(4);
+const SOURCES = [GLSL_LENS, GLSL_LENS_CANVAS, GLSL_MEAN, GLSL_COMPOSITE];
+// KHR_parallel_shader_compile's query, which never waits on the driver
+const COMPLETION_STATUS = 0x91b1;
+// ms from issuing a program to its checked link; a driver quicker than this links the rest at once
+const QUICK_LINK_MS = 100;
 
 const SCENE = 0;
 const PREV = 1;
@@ -79,9 +113,12 @@ const MEAN = 3;
 const REFR = PREV;
 
 /** The WebGL2 lens pass for a registered backdrop. Builds lazily on the renderer's context, which it never owns. */
-export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
+export function createGlassPass (gl: WebGL2RenderingContext, options: GlassPassOptions = {}): GlassPass {
   const pack = new LensPack();
   let built: Built | null = null;
+  let linking: Linking | null = null;
+  // Where present, links run off the frame and draws poll them; elsewhere each draw links one program, since a status query waits for every queued link
+  let parallel: boolean | null = null;
   let broken = false;
   // The outline and version each table row holds
   let rowOutline: Array<Outline | null> = [];
@@ -110,6 +147,7 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
 
   const forget = (): void => {
     built = null;
+    linking = null;
     broken = false;
     rowOutline = [];
     rowVersion = new Float64Array(0);
@@ -167,13 +205,19 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
       gl.activeTexture(gl.TEXTURE0 + MEAN);
 
       try {
-        let b: Built;
+        let b: Built | null;
 
         try {
-          b = built ??= build(gl);
+          b = built ??= options.request ? stage() : build(gl, start(gl, SOURCES.length));
         } catch (error) {
           broken = true;
           throw error;
+        }
+
+        if (!b) {
+          lensesDrawn(frame, pack.outlines, 0);
+          options.request?.();
+          return 'failed';
         }
 
         if (!render(b, input, target, targetW, targetH)) {
@@ -187,6 +231,12 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
         leave(target, targetW, targetH);
         if (discard) gl.enable(gl.RASTERIZER_DISCARD);
         restoreUnpack();
+      }
+
+      // A context lost during the draw, or while the layers copied it out, drew nothing the page can show
+      if (gl.isContextLost()) {
+        lensesDrawn(frame, pack.outlines, 0);
+        return 'lost';
       }
 
       drew = true;
@@ -206,12 +256,25 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
 
     restore: forget,
 
+    trim () {
+      const b = built;
+
+      if (!b?.page || gl.isContextLost()) return;
+      gl.deleteFramebuffer(b.page.fbo);
+      gl.deleteTexture(b.page.texture);
+      b.page = null;
+      b.pageW = 0;
+      b.pageH = 0;
+    },
+
     dispose () {
+      if (linking && !gl.isContextLost()) drop(gl, linking);
+
       if (built && !gl.isContextLost()) {
         const b = built;
 
         for (const p of [b.lens, b.edge, b.averager, b.composite]) gl.deleteProgram(p.program);
-        for (const t of [...b.work, b.refr, b.mean]) {
+        for (const t of [...b.work, b.refr, b.mean, b.page]) {
           if (!t) continue;
           gl.deleteFramebuffer(t.fbo);
           gl.deleteTexture(t.texture);
@@ -227,6 +290,32 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
     },
   };
 
+  /* The programs over several draws: null until they link */
+  function stage (): Built | null {
+    parallel ??= gl.getExtension('KHR_parallel_shader_compile') !== null;
+
+    if (!linking) {
+      linking = start(gl, parallel ? SOURCES.length : 1);
+      return null;
+    }
+
+    const l = linking;
+
+    if (parallel) {
+      if (!l.issued.every((p) => gl.getProgramParameter(p.program, COMPLETION_STATUS) === true)) return null;
+    } else if (l.next < SOURCES.length) {
+      l.checked.push(check(gl, l.issued[l.next - 1]!));
+
+      const quick = performance.now() - l.at < QUICK_LINK_MS;
+
+      do issue(gl, l, l.next++); while (quick && l.next < SOURCES.length);
+      if (!quick) return null;
+    }
+
+    linking = null;
+    return build(gl, l);
+  }
+
   function render (b: Built, input: GlassPassInput, target: WebGLFramebuffer | null, targetW: number, targetH: number): boolean {
     const { frame, scene } = input;
 
@@ -241,7 +330,11 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
     const workW = Math.min(b.maxSize, Math.max(1, Math.round(input.sceneWidth * frame.lensScale)));
     const workH = Math.min(b.maxSize, Math.max(1, Math.round(input.sceneHeight * frame.lensScale)));
 
-    if (!sizeMean(b, pack.count) || !sizeWork(b, workW, workH) || !uploadTables(b)) {
+    const split = input.layers ?? null;
+    const over = split ? Math.max(0, Math.round(split.overscan ?? 0)) : 0;
+    const page = over > 0 ? sizePage(b, targetW, targetH + 2 * over) : null;
+
+    if (!sizeMean(b, pack.count) || !sizeWork(b, workW, workH) || !uploadTables(b) || (over > 0 && !page)) {
       return false;
     }
 
@@ -254,18 +347,56 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
 
     const flip = input.sceneFlipY === true;
     let composed = false;
+    // The pinned lenses come after every unpinned one, so the page layer is done at the first pinned lens
+    let pinned = false;
+    let dest = page?.fbo ?? target;
+    let destOver = page ? over : 0;
 
-    // The scene goes into the target on the first visit, so a frame with one depth binds the target once
+    // The scene goes into the target on the first visit, so a frame with one depth binds the target once; layers start transparent
     const toTarget = (): void => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-      gl.viewport(0, 0, targetW, targetH);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dest);
+      gl.viewport(0, 0, targetW, targetH + 2 * destOver);
       if (composed) return;
       composed = true;
+      if (split) {
+        gl.clearBufferfv(gl.COLOR, 0, CLEAR);
+        return;
+      }
       gl.disable(gl.BLEND);
       use(b.composite, false, flip, targetW, targetH);
       gl.uniform4f(b.composite.box, 0, 0, 1, 1);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       gl.enable(gl.BLEND);
+    };
+    const toView = (): void => {
+      pinned = true;
+
+      if (!page) {
+        split!.present(0, 0, targetH);
+        // present() can leave another framebuffer bound
+        gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+        gl.viewport(0, 0, targetW, targetH);
+        gl.clearBufferfv(gl.COLOR, 0, CLEAR);
+        return;
+      }
+
+      const total = targetH + 2 * over;
+
+      // GL rows run bottom up, so page rows top to top + rows sit at total - top - rows to total - top
+      for (let top = 0; top < total; top += targetH) {
+        const rows = Math.min(targetH, total - top);
+
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, page.fbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, target);
+        gl.blitFramebuffer(0, total - top - rows, targetW, total - top, 0, targetH - rows, targetW, targetH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        split!.present(0, top, rows);
+      }
+
+      dest = target;
+      destOver = 0;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.viewport(0, 0, targetW, targetH);
+      gl.clearBufferfv(gl.COLOR, 0, CLEAR);
     };
 
     const refr = b.refr!;
@@ -312,15 +443,27 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
       }
 
       toTarget();
-      use(b.edge, false, flip, targetW, targetH);
+      use(b.edge, false, flip, targetW, targetH, destOver);
 
-      for (let i = start; i < end; i++) drawLens(b.edge, i);
+      for (let i = start; i < end; i++) {
+        if (split && !pinned && pack.pinned[i]) {
+          toView();
+          use(b.edge, false, flip, targetW, targetH);
+        }
+
+        drawLens(b.edge, i);
+      }
 
       gl.disable(gl.BLEND);
       start = end;
     }
 
     if (!composed) toTarget();
+
+    if (split) {
+      if (!pinned) toView();
+      split.present(1, 0, targetH);
+    }
 
     return true;
   }
@@ -349,11 +492,13 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
     gl.useProgram(null);
   }
 
-  function use (p: Program, hasPrev: boolean, flip: boolean, w: number, h: number): void {
+  // `over`: rows the viewport has past `h` at the top and at the bottom
+  function use (p: Program, hasPrev: boolean, flip: boolean, w: number, h: number, over = 0): void {
     gl.useProgram(p.program);
     gl.uniform1i(p.hasPrev, hasPrev ? 1 : 0);
     gl.uniform1i(p.flip, flip ? 1 : 0);
     gl.uniform2f(p.work, w, h);
+    gl.uniform1f(p.over, over);
   }
 
   // `whole` covers the viewport, which the mean pass's one-texel viewport needs
@@ -493,6 +638,31 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
     return complete;
   }
 
+  function sizePage (b: Built, w: number, h: number): Target | null {
+    if (w === b.pageW && h === b.pageH && b.page) {
+      return b.page;
+    }
+
+    if (b.page) {
+      gl.deleteFramebuffer(b.page.fbo);
+      gl.deleteTexture(b.page.texture);
+    }
+
+    saveUnpack();
+    b.page = renderTarget(gl, w, h);
+
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+      gl.deleteFramebuffer(b.page.fbo);
+      gl.deleteTexture(b.page.texture);
+      b.page = null;
+    }
+
+    b.pageW = b.page ? w : 0;
+    b.pageH = b.page ? h : 0;
+
+    return b.page;
+  }
+
   function uploadTables (b: Built): boolean {
     const width = pack.tableWidth();
     let fresh = false;
@@ -554,13 +724,45 @@ function bindUnit (gl: WebGL2RenderingContext, unit: number, texture: WebGLTextu
   gl.bindSampler(unit, sampler);
 }
 
-function build (gl: WebGL2RenderingContext): Built {
+/* Issues the vertex shader and the first `count` programs */
+function start (gl: WebGL2RenderingContext, count: number): Linking {
+  const l: Linking = { vertex: gl.createShader(gl.VERTEX_SHADER)!, issued: [], checked: [], next: 0, at: 0 };
+
+  gl.shaderSource(l.vertex, GLSL_VERTEX);
+  gl.compileShader(l.vertex);
+  while (l.next < count) issue(gl, l, l.next++);
+
+  return l;
+}
+
+function issue (gl: WebGL2RenderingContext, l: Linking, at: number): void {
+  const shader = gl.createShader(gl.FRAGMENT_SHADER)!;
+  const program = gl.createProgram()!;
+
+  gl.shaderSource(shader, SOURCES[at]!);
+  gl.compileShader(shader);
+  gl.attachShader(program, l.vertex);
+  gl.attachShader(program, shader);
+  gl.linkProgram(program);
+  l.issued.push({ program, shader });
+  l.at = performance.now();
+}
+
+function drop (gl: WebGL2RenderingContext, l: Linking): void {
+  for (const p of l.issued) {
+    gl.deleteShader(p.shader);
+    gl.deleteProgram(p.program);
+  }
+
+  gl.deleteShader(l.vertex);
+}
+
+/* Takes every program's link status, then makes the storage; frees the programs if any failed */
+function build (gl: WebGL2RenderingContext, l: Linking): Built {
   const made: Array<() => void> = [];
-  let vertex: WebGLShader | null = null;
 
   try {
-    vertex = compile(gl, gl.VERTEX_SHADER, GLSL_VERTEX);
-
+    const programs = l.issued.map((p, i) => l.checked[i] ?? check(gl, p));
     const linear = sampler(gl, gl.LINEAR);
 
     made.push(() => gl.deleteSampler(linear));
@@ -572,15 +774,6 @@ function build (gl: WebGL2RenderingContext): Built {
     const table = gl.createTexture()!;
 
     made.push(() => gl.deleteTexture(table));
-
-    const programs: Program[] = [];
-
-    for (const source of [GLSL_LENS, GLSL_LENS_CANVAS, GLSL_MEAN, GLSL_COMPOSITE]) {
-      const p = link(gl, vertex, source);
-
-      programs.push(p);
-      made.push(() => gl.deleteProgram(p.program));
-    }
 
     gl.useProgram(programs[0]!.program);
     gl.uniform1f(gl.getUniformLocation(programs[0]!.program, 'uGrow'), GROW);
@@ -605,17 +798,20 @@ function build (gl: WebGL2RenderingContext): Built {
     return {
       lens: programs[0]!, edge: programs[1]!, averager: programs[2]!, composite: programs[3]!,
       vao, linear, nearest, table, mean,
-      work: [null, null], refr: null, workW: 0, workH: 0, tableW: 0, tableH: 0, meanW: 0,
+      work: [null, null], refr: null, workW: 0, workH: 0, page: null, pageW: 0, pageH: 0, tableW: 0, tableH: 0, meanW: 0,
       maxSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
       half: (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) !== null,
     };
   } catch (error) {
     for (const free of made) free();
+    for (const p of l.issued) gl.deleteProgram(p.program);
     throw error;
   } finally {
-    if (vertex) gl.deleteShader(vertex);
+    for (const p of l.issued) gl.deleteShader(p.shader);
+    gl.deleteShader(l.vertex);
   }
 }
+
 function renderTarget (gl: WebGL2RenderingContext, w: number, h: number, half = false): Target {
   const texture = gl.createTexture()!;
   const fbo = gl.createFramebuffer()!;
@@ -642,36 +838,14 @@ function sampler (gl: WebGL2RenderingContext, filter: number): WebGLSampler {
   return s;
 }
 
-function compile (gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
-  const shader = gl.createShader(type)!;
-
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-    const log = gl.getShaderInfoLog(shader);
-
-    gl.deleteShader(shader);
-    throw new Error(`glass lens shader: ${log}`);
-  }
-
-  return shader;
-}
-
-function link (gl: WebGL2RenderingContext, vertex: WebGLShader, fragment: string): Program {
-  const shader = compile(gl, gl.FRAGMENT_SHADER, fragment);
-  const program = gl.createProgram()!;
-
-  gl.attachShader(program, vertex);
-  gl.attachShader(program, shader);
-  gl.linkProgram(program);
-  gl.deleteShader(shader);
+/* A linked program's uniforms, or the error that failed it: the link status, else the first shader log */
+function check (gl: WebGL2RenderingContext, issued: Issued): Program {
+  const { program, shader } = issued;
 
   if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    const log = gl.getProgramInfoLog(program);
+    const log = gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? gl.getProgramInfoLog(program) : gl.getShaderInfoLog(shader);
 
-    gl.deleteProgram(program);
-    throw new Error(`glass lens program: ${log}`);
+    throw new Error(`glass lens ${gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? 'program' : 'shader'}: ${log}`);
   }
 
   gl.useProgram(program);
@@ -689,5 +863,6 @@ function link (gl: WebGL2RenderingContext, vertex: WebGLShader, fragment: string
     work:    gl.getUniformLocation(program, 'uWork'),
     hasPrev: gl.getUniformLocation(program, 'uHasPrev'),
     flip:    gl.getUniformLocation(program, 'uSceneFlip'),
+    over:    gl.getUniformLocation(program, 'uOverscan'),
   };
 }

@@ -287,7 +287,7 @@ export async function createWater (host, options = {}) {
     if (kind !== 'webgl2') {
       pendingToken = token;
       try {
-        next = await createWebGPU(newCanvas(), volume, onLost, started ? null : signal);
+        next = await createWebGPU(newCanvas(), volume, onLost, started ? null : signal, () => { if (gpu === next) invalidate(); });
         reason = '';
       } catch (err) {
         reason = `WebGPU unavailable: ${err?.message ?? err}`;

@@ -49,11 +49,11 @@ interface Recorder {
   animate: boolean;
 }
 
-function record (canvas: HTMLCanvasElement, scope?: Element, during?: (frame: BackdropFrame, handle: BackdropHandle) => void): Recorder {
+function record (canvas: HTMLCanvasElement, scope?: Element, during?: (frame: BackdropFrame, handle: BackdropHandle) => void, drawable?: (on: boolean) => void): Recorder {
   const recorder: Recorder = { handle: null as unknown as BackdropHandle, frames: [], animate: false };
 
   recorder.handle = registerBackdrop({
-    canvas, scope, api: 'webgl2',
+    canvas, scope, api: 'webgl2', drawable,
     render: (frame: BackdropFrame) => {
       recorder.frames.push({ lenses: frame.lenses.map((lens) => lens.outline), flatten: frame.lenses.map((lens) => lens.flatten), groups: frame.lenses.map((lens) => lens.group ?? 0), dirty: frame.dirty });
       during?.(frame, recorder.handle);
@@ -277,21 +277,40 @@ describe('the backdrop registry', () => {
     expect(last(backdrop)!.lenses).toEqual([outline]);
   });
 
-  test('a drawn lens whose canvas leaves the page hands the owner back its paint at once', async () => {
+  test("a drawn lens whose canvas is hidden by visibility, a wrapper's visibility transition, or leaving the page hands the owner back its paint at once, and the backdrop hears each change", async () => {
     const host = track(CANVAS + box('left:20px;top:20px'));
     const canvas = host.firstElementChild as HTMLCanvasElement;
     const el = host.children[1] as HTMLElement & { repaint?: () => void };
     const outline = plain(el);
     const seen: boolean[] = [];
+    const drawable: boolean[] = [];
 
     el.repaint = () => void seen.push(lensDrawn(outline));
-    record(canvas, undefined, (frame) => lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length));
+    record(canvas, undefined, (frame) => lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length), (on) => drawable.push(on));
+    await until(() => lensDrawn(outline));
+    expect(drawable).toEqual([true]);
+
+    canvas.style.visibility = 'hidden';
+    await until(() => !outlineCovered(outline));
+    expect(drawable).toEqual([true, false]);
+    canvas.style.visibility = '';
+    await until(() => lensDrawn(outline));
+    expect(drawable).toEqual([true, false, true]);
+
+    // visibility flips at the end of the transition, with no style change on the canvas itself
+    host.style.transition = 'visibility 0.1s';
+    host.style.visibility = 'hidden';
+    await until(() => !outlineCovered(outline));
+    expect(drawable).toEqual([true, false, true, false]);
+    host.style.transition = '';
+    host.style.visibility = '';
     await until(() => lensDrawn(outline));
     seen.length = 0;
 
     canvas.remove();
     await until(() => !outlineCovered(outline));
     expect(seen).toContain(false);
+    expect(drawable.at(-1)).toBe(false);
   });
 
   test('a drawn lens that moves off its canvas hands the owner back its paint at once', async () => {

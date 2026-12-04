@@ -10,7 +10,7 @@ import { createGlassPass } from '../material/glass/pass-gl.js';
 import type { GlassInk, GlassRecord } from '../material/glass/record.js';
 import { JOIN, TEXT_FAR, TEXT_NEAR } from '../material/glass/shader/glsl.js';
 import { outlineCovered, publishOutline, registerBackdrop, unpublishOutline } from '../material/glass/registry.js';
-import type { BackdropApi, BackdropFrame } from '../material/glass/registry.js';
+import type { BackdropApi, BackdropFrame, BackdropLens } from '../material/glass/registry.js';
 
 export const W = 240;
 export const H = 160;
@@ -236,6 +236,39 @@ export const glRenderer = (gl: WebGL2RenderingContext): LensRenderer => ({
   api: 'webgl2',
   render: async (scene, lenses, light = null, options = {}) => glRender(gl, scene, lenses, light, options),
 });
+
+export type Pin = 'none' | 'first' | 'last';
+
+/* Pins one lens and orders the frame as the registry does */
+export function pinLenses (frame: BackdropFrame, pin: Pin): void {
+  const all = frame.lenses as BackdropLens[];
+
+  if (pin !== 'none' && all.length > 1) all[pin === 'first' ? 0 : all.length - 1]!.pinned = true;
+  all.sort((a, b) => Number(!!a.pinned) - Number(!!b.pinned) || a.outline.depth - b.outline.depth);
+}
+
+/* Mean absolute difference over every RGB value, and the 99.9th percentile of each pixel's largest channel difference, in bytes */
+export function difference (a: Uint8Array, b: Uint8Array): { mean: number; p999: number } {
+  const worst = new Uint8Array(W * H);
+  let sum = 0;
+
+  for (let p = 0; p < W * H; p++) {
+    let most = 0;
+
+    for (let c = 0; c < 3; c++) {
+      const d = Math.abs(a[p * 4 + c]! - b[p * 4 + c]!);
+
+      sum += d;
+      most = Math.max(most, d);
+    }
+
+    worst[p] = most;
+  }
+
+  worst.sort();
+
+  return { mean: sum / (W * H * 3), p999: worst[Math.min(W * H - 1, Math.floor(0.999 * W * H))]! };
+}
 
 export const at = (img: Uint8Array, x: number, y: number): RGB => {
   const i = (Math.round(y) * W + Math.round(x)) * 4;

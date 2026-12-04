@@ -6,7 +6,7 @@ import type { BackdropFrame } from './registry.js';
 import { WGSL_COMPOSITE, WGSL_LENS, WGSL_MEAN } from './shader/wgsl.js';
 
 export interface GlassPassGPUOptions {
-  /** The target's format, so the composite builds before the first draw. A draw with another format builds another. */
+  /** The target's format, so the canvas stage builds beside the lens pipelines. A draw into another format builds that format's stage. */
   format?: GPUTextureFormat;
   /** Called when a check that can refuse a draw clears: pass `handle.request`, so a renderer at rest draws again. */
   request?: () => void;
@@ -20,11 +20,13 @@ export interface GlassPassGPUInput {
   sceneChanged?: boolean;
   /** Single-sample, 2D, one layer, with `RENDER_ATTACHMENT`, in a format without `-srgb`, since the pass writes encoded color. A canvas's `getCurrentTexture()` works. Required without `layers`. */
   target?: GPUTexture;
-  /** Two targets like `target`, of one size and format, in place of it: the pass draws no scene, clears both to transparent, and draws each lens premultiplied into `view` when it is pinned and into `page` when not. Place `page` at the frame's scroll offset in a layer that scrolls with the page, and `view` in a fixed layer over it. */
-  layers?: { page: GPUTexture; view: GPUTexture };
+  /** Two targets like `target`, of one format, in place of it: the pass draws no scene, clears both to transparent, and draws each lens premultiplied into `view` when it is pinned and into `page` when not. Place `page` at the frame's scroll offset in a layer that scrolls with the page, and `view` in a fixed layer over it. `view` is the scene's size. `page` is `overscan` rows taller at the top and at the bottom (target px, 0 by default), and a lens cut at the scene's edge reaches into those rows, refracting the scene's edge row. */
+  layers?: { page: GPUTexture; view: GPUTexture; overscan?: number };
 }
 
 export interface GlassPassGPU {
+  /** False while the pipelines that a draw into `format` needs are being built, with `layers` set or not. It starts that build, and `options.request` fires when it ends. Call it before you fetch a target, since a draw before then answers `failed`. */
+  ready (format: GPUTextureFormat, layers?: boolean): boolean;
   /** Draws the scene with every lens over it into the target, or the lenses alone into `layers`, in one submit: each lens refracts at the work size, `scene.width × frame.lensScale`, and takes its shape, fill, and light at the target's. `failed` also answers a draw made while the pipelines or new storage are being checked, and `options.request` fires when that clears. A shader failure throws once, then holds. Both textures must be live and from the pass's device: the pass cannot see a draw that the device refuses. */
   draw (input: GlassPassGPUInput): GlassPassResult;
   dispose (): void;
@@ -35,6 +37,7 @@ interface Storage {
   view: GPUTextureView;
   w: number;
   h: number;
+  format: GPUTextureFormat;
 }
 
 interface Pipelines {
@@ -42,16 +45,12 @@ interface Pipelines {
   mean: GPURenderPipeline;
 }
 
-// Per target format: the scene's copy, then the canvas stage; rgba8unorm's also draws the picture a deeper lens refracts
-interface Finals {
-  composite: GPURenderPipeline;
-  edge: GPURenderPipeline;
-}
+type Built = GPURenderPipeline | 'pending' | 'failed';
 
 const LENS_BYTES = LENS_STRIDE * 4;
 const PASS_BYTES = 16;
-// Mean, the work size, and the target's size, each without and with a previous depth
-const PASS_SLOTS = 6;
+// Mean, the work size, the target's size, and the overscanned page layer's, each without and with a previous depth
+const PASS_SLOTS = 8;
 // The WebGPU spec's flag values: this TypeScript's DOM lib has no GPUTextureUsage, GPUBufferUsage, or GPUShaderStage
 export const TEXTURE = Object.freeze({ COPY_SRC: 0x01, COPY_DST: 0x02, TEXTURE_BINDING: 0x04, RENDER_ATTACHMENT: 0x10 });
 export const BUFFER = Object.freeze({ MAP_READ: 0x01, COPY_SRC: 0x04, COPY_DST: 0x08, UNIFORM: 0x40, QUERY_RESOLVE: 0x200 });
@@ -79,7 +78,9 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
   let failure: Error | null = null;
   let thrown = false;
   let growing = false;
-  const composites = new Map<GPUTextureFormat, Finals | 'pending' | 'failed'>();
+  // Per target format: the canvas stage, which also draws the picture a deeper lens refracts, and the scene's copy for a draw without layers
+  const edges = new Map<GPUTextureFormat, Built>();
+  const composites = new Map<GPUTextureFormat, Built>();
 
   const inputLayout = device.createBindGroupLayout({
     entries: [
@@ -224,10 +225,19 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
   const building = build();
 
   grow(16, 1024, 16);
-  composite('rgba8unorm');
-  if (options.format && options.format !== 'rgba8unorm') composite(options.format);
+  if (options.format) edgeFor(options.format);
 
   return {
+    ready (format, layers = false) {
+      if (failure || disposed || lost) return true;
+
+      const edge = edgeFor(format);
+      const copy = layers ? null : compositeFor(format);
+      const deeper = workFormatOf(format) === format ? null : edgeFor(workFormatOf(format));
+
+      return !!pipelines && edge !== 'pending' && copy !== 'pending' && deeper !== 'pending';
+    },
+
     draw (input) {
       const { frame, scene } = input;
       const target = input.layers?.page ?? input.target;
@@ -307,6 +317,7 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
       stamps?.resolve.destroy();
       stamps?.read.destroy();
       pipelines = null;
+      edges.clear();
       composites.clear();
       lensGroup = null;
       tableGroup = null;
@@ -324,23 +335,32 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
     const { frame, scene } = input;
     const split = input.layers ?? null;
     const targets = split ? [split.page, split.view] : [input.target!];
-    const target = targets[0]!;
+    const target = split ? split.view : input.target!;
+    const over = split ? Math.max(0, Math.round(split.overscan ?? 0)) : 0;
 
-    if (!targets.every((t) => fits(scene, t) && t.width === target.width && t.height === target.height && t.format === target.format)) {
+    if (!targets.every((t) => fits(scene, t) && t.width === target.width && t.height === target.height + (t === targets[0] ? 2 * over : 0) && t.format === target.format)) {
       return false;
     }
 
-    const final = composites.get(target.format) ?? composite(target.format);
+    const final = edgeFor(target.format);
+    const copy = split ? null : compositeFor(target.format);
 
-    if (!pipelines || typeof final !== 'object' || !lensGroup || !tableGroup) {
+    if (!pipelines || typeof final !== 'object' || (!split && typeof copy !== 'object') || !lensGroup || !tableGroup) {
       return false;
     }
 
     pack.pack(frame, maxSize);
 
+    const workFormat = workFormatOf(target.format);
+    const chain = pack.count > 0 && pack.depths[0] !== pack.depths[pack.count - 1] ? edgeFor(workFormat) : null;
+
+    if (chain !== null && typeof chain !== 'object') return false;
+
     if (pack.count > 0) {
-      sizeWork(Math.min(maxSize, Math.max(1, Math.round(scene.width * frame.lensScale))), Math.min(maxSize, Math.max(1, Math.round(scene.height * frame.lensScale))));
+      sizeWork(Math.min(maxSize, Math.max(1, Math.round(scene.width * frame.lensScale))), Math.min(maxSize, Math.max(1, Math.round(scene.height * frame.lensScale))), workFormat);
       if (!work || !refrGroup || !capacity()) return false;
+      // The chain stage draws into the pair, so a pair of another format waits for its replacement
+      if (chain !== null && work[0].format !== workFormat) return false;
     }
 
     const groups = bindInputs(scene);
@@ -351,19 +371,14 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
     writePass(0, 1, 1);
     writePass(1, pair?.[0].w ?? 1, pair?.[0].h ?? 1);
     writePass(2, target.width, target.height);
+    writePass(3, target.width, target.height, over);
     device.queue.writeBuffer(passBuffer, 0, passData);
-
-    const chain = composites.get('rgba8unorm') ?? composite('rgba8unorm');
-
-    if (typeof chain !== 'object' && pack.count > 0 && pack.depths[0] !== pack.depths[pack.count - 1]) {
-      return false;
-    }
 
     const encoder = device.createCommandEncoder();
     const slot = (kind: number, hasPrev: boolean): number => (kind * 2 + (hasPrev ? 1 : 0)) * passSlot;
     // layer -1 draws every lens, 0 the unpinned, 1 the pinned
-    const canvasStage = (pass: GPURenderPassEncoder, finals: Finals, kind: number, start: number, end: number, layer = -1): void => {
-      pass.setPipeline(finals.edge);
+    const canvasStage = (pass: GPURenderPassEncoder, edge: GPURenderPipeline, kind: number, start: number, end: number, layer = -1): void => {
+      pass.setPipeline(edge);
       pass.setBindGroup(0, groups[0]!, [slot(kind, false)]);
       pass.setBindGroup(2, tableGroup!);
       pass.setBindGroup(3, refrGroup!);
@@ -399,7 +414,7 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
       const pass = encoder.beginRenderPass({ colorAttachments: [{ view: views[k]!, loadOp: visited[k] ? 'load' : 'clear', clearValue: split ? [0, 0, 0, 0] : [0, 0, 0, 1], storeOp: 'store' }], timestampWrites: stampAt(last) });
 
       if (!visited[k] && !split) {
-        pass.setPipeline(final.composite);
+        pass.setPipeline(copy as GPURenderPipeline);
         pass.setBindGroup(0, groups[0]!, [slot(2, false)]);
         pass.draw(4);
       }
@@ -461,7 +476,7 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
         const dst = pair![prev === 0 ? 1 : 0];
 
         if (hasPrev) encoder.copyTextureToTexture({ texture: pair![prev]!.texture }, { texture: dst.texture }, [dst.w, dst.h]);
-        canvasStage(encoder.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: hasPrev ? 'load' : 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }], timestampWrites: stampAt(false) }), chain as Finals, 1, start, end);
+        canvasStage(encoder.beginRenderPass({ colorAttachments: [{ view: dst.view, loadOp: hasPrev ? 'load' : 'clear', clearValue: [0, 0, 0, 0], storeOp: 'store' }], timestampWrites: stampAt(false) }), chain as GPURenderPipeline, 1, start, end);
         prev = dst === pair![0] ? 0 : 1;
       }
 
@@ -469,7 +484,7 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
         let has = 0;
 
         for (let i = start; i < end; i++) has |= 1 << pack.pinned[i]!;
-        if (has & 1) canvasStage(toTarget(last && !(has & 2), 0), final, 2, start, end, 0);
+        if (has & 1) canvasStage(toTarget(last && !(has & 2), 0), final, 3, start, end, 0);
         if (has & 2) canvasStage(toTarget(last, 1), final, 2, start, end, 1);
       } else {
         canvasStage(toTarget(last), final, 2, start, end);
@@ -506,13 +521,14 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
     });
   }
 
-  function writePass (kind: number, w: number, h: number): void {
+  function writePass (kind: number, w: number, h: number, overscan = 0): void {
     for (let hasPrev = 0; hasPrev < 2; hasPrev++) {
       const at = ((kind * 2 + hasPrev) * passSlot) / 4;
 
       passData[at] = w;
       passData[at + 1] = h;
       passWords[at + 2] = hasPrev;
+      passData[at + 3] = overscan;
     }
   }
 
@@ -588,14 +604,14 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
   function store (w: number, h: number, format: GPUTextureFormat, flags: number): Storage {
     const texture = device.createTexture({ size: [w, h], format, usage: flags });
 
-    return { texture, view: texture.createView(), w, h };
+    return { texture, view: texture.createView(), w, h, format };
   }
 
   /* Exact size, since a lens maps its fragment position through it; the old pair draws at its size until a new pair checks out */
-  function sizeWork (w: number, h: number): void {
-    const want = `${w}x${h}`;
+  function sizeWork (w: number, h: number, format: GPUTextureFormat): void {
+    const want = `${w}x${h} ${format}`;
 
-    if (work && work[0].w === w && work[0].h === h) {
+    if (work && work[0].w === w && work[0].h === h && work[0].format === format) {
       // Back at the size in use: every pair being checked for another size is dropped when it lands
       workWant = '';
       workUsed = workGen;
@@ -612,7 +628,7 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
     const made: Storage[] = [];
     const flags = usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING | usage.COPY_SRC | usage.COPY_DST;
 
-    checked(() => { made.push(store(w, h, 'rgba8unorm', flags), store(w, h, 'rgba8unorm', flags), store(w, h, 'rgba16float', usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING)); }, (ok) => {
+    checked(() => { made.push(store(w, h, format, flags), store(w, h, format, flags), store(w, h, 'rgba16float', usage.RENDER_ATTACHMENT | usage.TEXTURE_BINDING)); }, (ok) => {
       if (gen === workGen) workWant = '';
 
       if (!ok || gen <= workUsed || made.length < 3) {
@@ -727,33 +743,50 @@ export function createGlassPassGPU (device: GPUDevice, options: GlassPassGPUOpti
     });
   }
 
-  function composite (format: GPUTextureFormat): 'pending' {
-    composites.set(format, 'pending');
+  // An 8-bit target shares its format with the pair a deeper lens refracts, so one canvas stage serves both
+  function workFormatOf (format: GPUTextureFormat): GPUTextureFormat {
+    return format === 'bgra8unorm' ? format : 'rgba8unorm';
+  }
 
-    // After the lens pipelines, so a broken shader fails once and not per format
-    building.then(() => {
-      if (!pipelines) throw failure;
+  function edgeFor (format: GPUTextureFormat): Built {
+    return onDemand(edges, format, lensModule, () => device.createRenderPipelineAsync({
+      layout: edgeLayout,
+      vertex: { module: lensModule, entryPoint: 'boxVertex' },
+      fragment: { module: lensModule, entryPoint: 'canvasMain', targets: [{ format, blend: { color: PREMULTIPLIED, alpha: PREMULTIPLIED } }] },
+      primitive: { topology: 'triangle-strip' },
+    }));
+  }
 
-      return Promise.all([
-        device.createRenderPipelineAsync({
-          layout: compositeLayout,
-          vertex: { module: compositeModule, entryPoint: 'wholeVertex' },
-          fragment: { module: compositeModule, entryPoint: 'main', targets: [{ format }] },
-          primitive: { topology: 'triangle-strip' },
-        }),
-        device.createRenderPipelineAsync({
-          layout: edgeLayout,
-          vertex: { module: lensModule, entryPoint: 'boxVertex' },
-          fragment: { module: lensModule, entryPoint: 'canvasMain', targets: [{ format, blend: { color: PREMULTIPLIED, alpha: PREMULTIPLIED } }] },
-          primitive: { topology: 'triangle-strip' },
-        }),
-      ]);
-    }).then(([composite, edge]) => {
+  function compositeFor (format: GPUTextureFormat): Built {
+    return onDemand(composites, format, compositeModule, () => device.createRenderPipelineAsync({
+      layout: compositeLayout,
+      vertex: { module: compositeModule, entryPoint: 'wholeVertex' },
+      fragment: { module: compositeModule, entryPoint: 'main', targets: [{ format }] },
+      primitive: { topology: 'triangle-strip' },
+    }));
+  }
+
+  // Built on first use beside the lens pipelines; a failure takes build()'s path and throws once
+  function onDemand (map: Map<GPUTextureFormat, Built>, format: GPUTextureFormat, module: GPUShaderModule, make: () => Promise<GPURenderPipeline>): Built {
+    const have = map.get(format);
+
+    if (have) return have;
+
+    map.set(format, 'pending');
+    make().then((pipeline) => {
       if (!live()) return;
-      composites.set(format, { composite, edge });
+      map.set(format, pipeline);
       options.request?.();
-    }, () => {
-      if (live()) composites.set(format, 'failed');
+    }, async (error: unknown) => {
+      await building;
+
+      const found = failure ? null : await shaderError(error, [module]);
+
+      if (!live()) return;
+      map.set(format, 'failed');
+      if (!found || failure) return;
+      failure = found;
+      options.request?.();
     });
 
     return 'pending';

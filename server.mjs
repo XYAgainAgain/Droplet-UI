@@ -59,10 +59,6 @@ function resolvePath (url) {
     return join(ROOT, 'docs', 'migration', 'index.html');
   }
 
-  if (path === '/docs/lottie/lottie_light.min.js') {
-    return join(ROOT, 'node_modules', 'lottie-web', 'build', 'player', 'lottie_light.min.js');
-  }
-
   if (path.endsWith('/')) {
     path += 'index.html';
   }
