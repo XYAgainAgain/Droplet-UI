@@ -1,5 +1,5 @@
 import type { RGB } from '../../utilities/color.js';
-import { INK_HYSTERESIS, shadeAlpha } from './fill.js';
+import { GLOW_AIM_MARGIN, shadeAlpha } from './fill.js';
 import { GLOW, GLOW_SPREAD, HALO_COLOR, HALO_INK_PROPERTY, HALO_PROPERTY, INK_COLOR, INK_RGB, TEXT_SHADE_ATTRIBUTE } from './ink.js';
 import type { Outline } from './outline.js';
 import { lensDrawn, outlineBacked, textBehind } from './registry.js';
@@ -293,7 +293,7 @@ export class TextInks {
 
     for (let c = 0; c < 3; c++) back[c] = back[c]! * (1 - floor) + tone[c]! * floor;
 
-    return shadeAlpha(ink, INK_RGB[ink === 'light' ? 'dark' : 'light'], back, large, INK_HYSTERESIS);
+    return shadeAlpha(ink, INK_RGB[ink === 'light' ? 'dark' : 'light'], back, large, GLOW_AIM_MARGIN);
   }
 
   /* Eases toward `need`, which carries the margin; true while the glow moves. A new ink starts from none, and a null ink drops

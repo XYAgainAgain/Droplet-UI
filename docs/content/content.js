@@ -62,7 +62,7 @@ const GLASS_ROWS = [
     "name": "contrast",
     "type": "\"none\" | \"halo\"",
     "default": "unset (protected)",
-    "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it."
+    "description": "On glass, the fill thickens when it must to keep the label readable. The label takes the theme's ink: light in the dark theme, and dark in the light theme. A soft glow of the other ink around the letters grows and fades slowly with the need. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The label keeps the theme's ink for both values. An author text color wins over the theme's ink. Matte and gloss ignore it."
   }
 ];
 

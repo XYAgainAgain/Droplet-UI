@@ -834,20 +834,6 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
       expect(lumOf(at(img, 89 - TEXT_FAR, 80))).toBeGreaterThan(LIGHT_CEILING + 0.02);
       expect(lumOf(at(img, 90 - TEXT_NEAR, 80)), 'held inside TEXT_NEAR').toBeLessThanOrEqual(LIGHT_CEILING + 0.002);
       expect(lumOf(at(img, 89 - TEXT_FAR, 80)), 'free past TEXT_FAR').toBeCloseTo(lumOf(at(img, 80 - TEXT_FAR, 80)), 2);
-
-      // Text that took the other ink holds that ink's limit instead
-      outline.setTextInk(outline.textEls[0]!, -1);
-      const flipped = await r.render(hot, [lens]);
-      const dark = await r.render(() => [20, 20, 20], [lens]);
-      let low = 1, high = 0;
-
-      for (let y = 61; y <= 98; y++) for (let x = 91; x <= 148; x++) {
-        low = Math.min(low, lumOf(at(dark, x, y)));
-        high = Math.max(high, lumOf(at(flipped, x, y)));
-      }
-
-      expect(low).toBeGreaterThanOrEqual(DARK_FLOOR - 0.002);
-      expect(high).toBeGreaterThan(LIGHT_CEILING + 0.02);
     }, '20px 30px'),
   },
 

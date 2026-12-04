@@ -128,7 +128,7 @@ export class Outline {
   // Frame px of the last written samples, for the write threshold
   private written = new Float64Array(0);
   // The lens's text table after the outline's row, as RG pairs: the box count (-1 before a measure, which reads as none),
-  // then per box min x and y, max x and y in body px, 1 for large text, and its ink as setTextInk() takes it
+  // then per box min x and y, max x and y in body px, then 1 for large text beside a pad nothing reads
   readonly texts = new Float32Array(2 + 6 * TEXT_CAP).fill(0);
   textTexels = 1;
   textVersion = 0;
@@ -139,7 +139,6 @@ export class Outline {
   // By box: the element whose color its text takes, null for a merged box; then its font size, CSS px
   readonly textEls: (Element | null)[] = [];
   readonly textPx: number[] = [];
-  private inks = new Map<Element, number>();
 
   private range: Range | null = null;
   // Frame px, as measured
@@ -502,7 +501,6 @@ export class Outline {
       this.textEls[i] = x.el;
       this.textPx[i] = x.px;
       t[at + 4] = x.large ? 1 : 0;
-      t[at + 5] = (x.el && this.inks.get(x.el)) || 0;
       bounds ??= [Infinity, Infinity, -Infinity, -Infinity];
       bounds[0] = Math.min(bounds[0], t[at]!);
       bounds[1] = Math.min(bounds[1], t[at + 1]!);
@@ -513,19 +511,6 @@ export class Outline {
     this.textBounds = bounds;
     this.textTexels = 1 + 3 * n;
     this.textVersion += 1;
-  }
-
-  /* An element's text ink for the lens: 1 light, −1 dark, 0 the body's. True on a change, which bumps textVersion */
-  setTextInk (el: Element, ink: number): boolean {
-    if ((this.inks.get(el) ?? 0) === ink) return false;
-
-    if (ink) this.inks.set(el, ink);
-    else this.inks.delete(el);
-
-    for (let i = 0; i < this.textEls.length; i++) if (this.textEls[i] === el) this.texts[2 + 6 * i + 5] = ink;
-
-    this.textVersion += 1;
-    return true;
   }
 
   private bodyBox (l: number, t: number, r: number, b: number, out: Float32Array | number[], at: number): void {
@@ -705,7 +690,7 @@ function mergeNearest (boxes: Box[]): void {
   for (let i = 0; i < boxes.length; i++) {
     for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i]!, c = boxes[j]!;
-      // Two elements' boxes merge last, since a merged box takes one ink
+      // Two elements' boxes merge last, since a merged box names no element
       const grow = (Math.max(a.r, c.r) - Math.min(a.l, c.l)) * (Math.max(a.b, c.b) - Math.min(a.t, c.t)) - area(a) - area(c) + (a.el === c.el ? 0 : 1e12);
 
       if (grow < best) {

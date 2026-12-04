@@ -136,8 +136,8 @@ export interface GlassInkState {
   fill: number;
 }
 
-// Per channel: a glow aims as if the backdrop sat this far toward the ink's failing side
-export const INK_HYSTERESIS = 4 / 255;
+// Per channel: a text glow aims as if the backdrop sat this far toward the ink's failing side
+export const GLOW_AIM_MARGIN = 4 / 255;
 
 const scratchShift: [number, number, number] = [0, 0, 0];
 

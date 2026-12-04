@@ -620,10 +620,6 @@ function drawHelp (target: CanvasRenderingContext2D, path: Path2D, fill: string,
     // One path per ring, so boxes that overlap fill once
     for (let i = 0; i < n; i++) {
       const at = 2 + 6 * i;
-
-      // Text on the other ink passes with no help, and this fill's tone suits the host's ink only
-      if (help.texts[at + 5]) continue;
-
       const l = help.texts[at]! - grow;
       const t = help.texts[at + 1]! - grow;
 

@@ -1,7 +1,7 @@
 // GLSL ES 3.00 sources for the WebGL2 lens pass; pack.ts writes every uniform they read. Mirrored by wgsl.ts
 // The shading in refractedAt() and finish() is adapted from Liquid Glass Studio (MIT, Charles Yin): fragment-main.glsl and lib/color.glsl
 
-import { DARK_FLOOR, DARK_FLOOR_LARGE, LIGHT_CEILING, LIGHT_CEILING_LARGE } from '../fill.js';
+import { DARK_FLOOR_LARGE, LIGHT_CEILING_LARGE } from '../fill.js';
 import { NORMAL_GAIN, REFERENCE_HEIGHT } from './reference.js';
 
 export { NORMAL_GAIN, REFERENCE_HEIGHT };
@@ -338,10 +338,9 @@ vec2 textAt(int i, Shape sh, vec2 p) {
     if (float(k) >= count) break;
     int t = at + 1 + 3 * k;
     vec4 box = vec4(texelFetch(uTable, ivec2(t, sh.row), 0).rg, texelFetch(uTable, ivec2(t + 1, sh.row), 0).rg);
-    vec2 kind = texelFetch(uTable, ivec2(t + 2, sh.row), 0).rg;
-    if (kind.y != 0.0) continue;
+    float large = texelFetch(uTable, ivec2(t + 2, sh.row), 0).r;
     float w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
-    if (kind.x > 0.5) s.y = max(s.y, w); else s.x = max(s.x, w);
+    if (large > 0.5) s.y = max(s.y, w); else s.x = max(s.x, w);
   }
   return s;
 }
@@ -354,25 +353,6 @@ vec4 addGuard(vec4 g, float limit, float share) {
   if (share <= 0.0 || limit == 0.0) return g;
   if (limit > 0.0 && (share > g.z || (share == g.z && limit < g.x))) { g.x = limit; g.z = share; }
   if (limit < 0.0 && (share > g.w || (share == g.w && -limit > g.y))) { g.y = -limit; g.w = share; }
-  return g;
-}
-
-// The guard of member i's boxes whose text took the other ink: 1 light, -1 dark beside the large flag
-vec4 textGuard(int i, Shape sh, vec2 p) {
-  vec4 g = vec4(0.0);
-  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) return g;
-  int at = int(sh.n);
-  float count = texelFetch(uTable, ivec2(at, sh.row), 0).r;
-  for (int k = 0; k < ${TEXT_CAP}; k++) {
-    if (float(k) >= count) break;
-    int t = at + 1 + 3 * k;
-    vec2 kind = texelFetch(uTable, ivec2(t + 2, sh.row), 0).rg;
-    if (kind.y == 0.0) continue;
-    vec4 box = vec4(texelFetch(uTable, ivec2(t, sh.row), 0).rg, texelFetch(uTable, ivec2(t + 1, sh.row), 0).rg);
-    float w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
-    float limit = kind.y > 0.0 ? (kind.x > 0.5 ? ${LIGHT_CEILING_LARGE.toFixed(6)} : ${LIGHT_CEILING.toFixed(6)}) : -(kind.x > 0.5 ? ${DARK_FLOOR_LARGE.toFixed(6)} : ${DARK_FLOOR.toFixed(6)});
-    g = addGuard(g, limit, w);
-  }
   return g;
 }
 
@@ -592,7 +572,6 @@ bool merged(vec2 uv, vec2 e, vec2 css, out Merged m) {
   vec2 g[${MATE_CAP + 1}];
   float id[${MATE_CAP + 1}];
   vec2 txt[${MATE_CAP + 1}];
-  vec4 flip[${MATE_CAP + 1}];
   // One call site for the lens and its mates, so every member's field is the same arithmetic in every owner's draw
   for (int i = 0; i <= ${MATE_CAP}; i++) {
     if (i > mates) break;
@@ -603,7 +582,6 @@ bool merged(vec2 uv, vec2 e, vec2 css, out Merged m) {
     id[i] = float(sh.row);
     vec2 at = bodyAt(sh, uv);
     txt[i] = textAt(i, sh, at);
-    flip[i] = textGuard(i, sh, at);
   }
   // A bridge (a negative count) keeps its shape inside itself, so a body it overlaps cannot swallow it
   if (count < 0.0 && f[0] < 0.0) mates = 0;
@@ -643,9 +621,7 @@ bool merged(vec2 uv, vec2 e, vec2 css, out Merged m) {
     float ij = kj > 1.0 ? 0.0 : kj;
     guard = addGuard(addGuard(guard, ij, sj.x), largeLimit(ij), sj.y);
     label = max(label, kj > 1.0 ? max(sj.x, sj.y) : 0.0);
-    vec4 fl = flip[j];
-    guard = addGuard(addGuard(guard, fl.x, fl.z), -fl.y, fl.w);
-    share = max(share, max(max(sj.x, sj.y), max(fl.z, fl.w)));
+    share = max(share, max(sj.x, sj.y));
     if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
     float h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
     dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);

@@ -1,6 +1,6 @@
 // WGSL sources for the WebGPU lens pass. They mirror glsl.ts function for function and constant for constant, in the same
 // order, so a change to one is a mechanical change to the other; only the bindings, the texture row order, and field()'s struct differ
-import { DARK_FLOOR, DARK_FLOOR_LARGE, LIGHT_CEILING, LIGHT_CEILING_LARGE } from '../fill.js';
+import { DARK_FLOOR_LARGE, LIGHT_CEILING_LARGE } from '../fill.js';
 import { CORNER_SLOT, FILL_SLOT, GROW, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NORMAL_GAIN, REACH, TEXT_CAP, TEXT_FAR, TEXT_NEAR } from './glsl.js';
 
 /** `uLens` is the pack's whole stride as `vec4f`s: the GLSL block, then the draw box at index `LENS_VEC4S`. */
@@ -293,10 +293,9 @@ fn textAt(i: i32, sh: Shape, p: vec2f) -> vec2f {
     if (f32(k) >= count) { break; }
     let t = at + 1 + 3 * k;
     let box = vec4f(textureLoad(uTable, vec2i(t, sh.row), 0).rg, textureLoad(uTable, vec2i(t + 1, sh.row), 0).rg);
-    let kind = textureLoad(uTable, vec2i(t + 2, sh.row), 0).rg;
-    if (kind.y != 0.0) { continue; }
+    let large = textureLoad(uTable, vec2i(t + 2, sh.row), 0).r;
     let w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
-    if (kind.x > 0.5) { s.y = max(s.y, w); } else { s.x = max(s.x, w); }
+    if (large > 0.5) { s.y = max(s.y, w); } else { s.x = max(s.x, w); }
   }
   return s;
 }
@@ -312,26 +311,6 @@ fn addGuard(g0: vec4f, limit: f32, share: f32) -> vec4f {
   if (share <= 0.0 || limit == 0.0) { return g; }
   if (limit > 0.0 && (share > g.z || (share == g.z && limit < g.x))) { g.x = limit; g.z = share; }
   if (limit < 0.0 && (share > g.w || (share == g.w && -limit > g.y))) { g.y = -limit; g.w = share; }
-  return g;
-}
-
-// Mirrors textGuard() in glsl.ts
-fn textGuard(i: i32, sh: Shape, p: vec2f) -> vec4f {
-  var g = vec4f(0.0);
-  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) { return g; }
-  let at = i32(sh.n);
-  let count = textureLoad(uTable, vec2i(at, sh.row), 0).r;
-  for (var k = 0; k < ${TEXT_CAP}; k++) {
-    if (f32(k) >= count) { break; }
-    let t = at + 1 + 3 * k;
-    let kind = textureLoad(uTable, vec2i(t + 2, sh.row), 0).rg;
-    if (kind.y == 0.0) { continue; }
-    let box = vec4f(textureLoad(uTable, vec2i(t, sh.row), 0).rg, textureLoad(uTable, vec2i(t + 1, sh.row), 0).rg);
-    let w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
-    var limit = -select(${DARK_FLOOR.toFixed(6)}, ${DARK_FLOOR_LARGE.toFixed(6)}, kind.x > 0.5);
-    if (kind.y > 0.0) { limit = select(${LIGHT_CEILING.toFixed(6)}, ${LIGHT_CEILING_LARGE.toFixed(6)}, kind.x > 0.5); }
-    g = addGuard(g, limit, w);
-  }
   return g;
 }
 
@@ -535,7 +514,6 @@ fn merged(uv: vec2f, e: vec2f, css: vec2f) -> Merged {
   var g: array<vec2f, ${MATE_CAP + 1}>;
   var id: array<f32, ${MATE_CAP + 1}>;
   var txt: array<vec2f, ${MATE_CAP + 1}>;
-  var flip: array<vec4f, ${MATE_CAP + 1}>;
   for (var i = 0; i <= ${MATE_CAP}; i++) {
     if (i > mates) { break; }
     let sh = shapeAt(i);
@@ -545,7 +523,6 @@ fn merged(uv: vec2f, e: vec2f, css: vec2f) -> Merged {
     id[i] = f32(sh.row);
     let at = bodyAt(sh, uv);
     txt[i] = textAt(i, sh, at);
-    flip[i] = textGuard(i, sh, at);
   }
   // As in glsl.ts, a bridge keeps its shape inside itself
   if (count < 0.0 && f[0] < 0.0) { mates = 0; }
@@ -580,9 +557,7 @@ fn merged(uv: vec2f, e: vec2f, css: vec2f) -> Merged {
     let ij = select(kj, 0.0, kj > 1.0);
     guard = addGuard(addGuard(guard, ij, sj.x), largeLimit(ij), sj.y);
     label = max(label, select(0.0, max(sj.x, sj.y), kj > 1.0));
-    let fl = flip[j];
-    guard = addGuard(addGuard(guard, fl.x, fl.z), -fl.y, fl.w);
-    share = max(share, max(max(sj.x, sj.y), max(fl.z, fl.w)));
+    share = max(share, max(sj.x, sj.y));
     if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
     let h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
     dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);
