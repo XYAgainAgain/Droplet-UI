@@ -136,12 +136,10 @@ export interface GlassInkState {
   fill: number;
 }
 
-// Per channel; the other ink takes over only if it wins with the backdrop this far toward its failing side
+// Per channel: a glow aims as if the backdrop sat this far toward the ink's failing side
 export const INK_HYSTERESIS = 4 / 255;
 
 const scratchShift: [number, number, number] = [0, 0, 0];
-
-const otherInk = (ink: GlassInk): GlassInk => (ink === 'light' ? 'dark' : 'light');
 
 // A composite is monotone per channel, so per-channel bounds cover every color between them, saturated ones included
 const backFor = (ink: GlassInk, darkest: RGB, brightest: RGB): RGB => (ink === 'light' ? brightest : darkest);
@@ -159,25 +157,12 @@ export function shadeAlpha (ink: GlassInk, halo: RGB, back: RGB, large: boolean,
   return Math.min(1, need(ink, 0, halo, shifted(back, ink === 'light' ? by : -by), large ? LARGE_LIMIT[ink] : LIMIT[ink]));
 }
 
-/** True when `ink` passes at the fill `fill` over `back`, with `back` moved `margin` toward that ink's failing side; 3:1 for `large` text, else 4.5:1. */
-export function passesBare (ink: GlassInk, fill: number, tone: RGB, back: RGB, margin = 0, large = false): boolean {
-  const floor = clamp01(fill);
-
-  return need(ink, floor, tone, shifted(back, ink === 'light' ? margin : -margin), large ? LARGE_LIMIT[ink] : LIMIT[ink]) <= floor;
-}
-
-/** True on the frame the ink flips, so the host writes INK_ATTRIBUTE then only. `darkest` and `brightest` bound what is behind the glass per channel; with nothing known, pass black and white. */
+/** Takes the record's ink, which never flips with the backdrop, and eases the fill; true on the frame the ink changes, as after a theme flip, so the host writes INK_ATTRIBUTE then only. `darkest` and `brightest` bound what is behind the glass per channel; with nothing known, pass black and white. */
 export function stepInk (glass: GlassFillRecord, tone: RGB, darkest: RGB, brightest: RGB, state: GlassInkState, dtSeconds: number, protect = true): boolean {
-  const floor = clamp01(glass.fill);
-  const held  = need(state.ink, floor, tone, backFor(state.ink, darkest, brightest));
-  const rival = otherInk(state.ink);
-  const rivalBack = backFor(rival, darkest, brightest);
-  const wins  = need(rival, floor, tone, shifted(rivalBack, rival === 'light' ? INK_HYSTERESIS : -INK_HYSTERESIS));
+  const floor   = clamp01(glass.fill);
+  const changed = state.ink !== glass.ink;
 
-  // Both inks passing at the floor takes inks 20.25:1 apart, and these are 18:1, so the preference clause guards a future ink
-  const flip = wins < held || (wins === floor && rival === glass.ink) || (held === Infinity && need(rival, floor, tone, rivalBack) < Infinity);
-
-  if (flip) state.ink = rival;
+  state.ink = glass.ink;
 
   const back = backFor(state.ink, darkest, brightest);
 
@@ -185,22 +170,19 @@ export function stepInk (glass: GlassFillRecord, tone: RGB, darkest: RGB, bright
   else {
     const target = Math.min(1, need(state.ink, floor, tone, back));
 
-    // The one step past FILL_RISE: the new ink passes on the frame it appears
-    state.fill = flip && !passesAt(state.ink, tone, back, state.fill) ? target : stepToward(state.ink, target, tone, back, state.fill, dtSeconds);
+    // The one step past FILL_RISE: a changed ink passes on the frame it appears
+    state.fill = changed && !passesAt(state.ink, tone, back, state.fill) ? target : stepToward(state.ink, target, tone, back, state.fill, dtSeconds);
   }
 
-  return flip;
+  return changed;
 }
 
-/** Seeds `state` for a host's first frame, with no easing and no bias toward the ink it holds. */
+/** Seeds `state` for a host's first frame, with no easing. */
 export function settleInk (glass: GlassFillRecord, tone: RGB, darkest: RGB, brightest: RGB, state: GlassInkState, protect = true): void {
   const floor = clamp01(glass.fill);
-  const alt   = otherInk(glass.ink);
-  const own   = need(glass.ink, floor, tone, backFor(glass.ink, darkest, brightest));
-  const other = need(alt, floor, tone, backFor(alt, darkest, brightest));
 
-  state.ink  = other < own ? alt : glass.ink;
-  state.fill = protect ? Math.min(1, own, other) : floor;
+  state.ink  = glass.ink;
+  state.fill = protect ? Math.min(1, need(glass.ink, floor, tone, backFor(glass.ink, darkest, brightest))) : floor;
 }
 
 // Inverse of linear() from utilities/color, for 0–1

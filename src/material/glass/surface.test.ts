@@ -11,7 +11,7 @@ import '../../testing/define-all.js';
 
 import { backdropProperty } from './capability.js';
 import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE } from './ink.js';
-import type { GlassInk } from './record.js';
+import type { GlassInk, GlassRecord } from './record.js';
 import { lensesDrawn, outlinesIn, registerBackdrop } from './registry.js';
 import type { BackdropFrame } from './registry.js';
 import type { Outline } from './outline.js';
@@ -225,6 +225,9 @@ describe('plain glass surfaces', () => {
   });
 
   test("the CSS rim draws the lens's glare, held under light ink's limit only where it reaches the label", async () => {
+    cleanup.push(() => setThemeMode('auto'));
+    setThemeMode('dark');
+
     const tight = 'style="--droplet-popover-padding-block: 0px; --droplet-popover-padding-inline: 0px"';
     const host = track(`<div style="background:#000">${POPOVER('material="tinted"')}${POPOVER('material="tinted" contrast="none"')}${POPOVER(`material="tinted" ${tight}`)}</div>`);
     const [held, free, flush] = [...host.firstElementChild!.querySelectorAll('droplet-popover')] as Overlay[];
@@ -457,15 +460,44 @@ describe('in-flow and stacked glass surfaces', () => {
     expect(calls).toBe(0);
   });
 
-  test('a collapsible moved from white to black solves for the new page', async () => {
+  test("a collapsible moved from white to black keeps the theme's ink and solves its fill for the new page", async () => {
+    cleanup.push(() => setThemeMode('auto'));
+    setThemeMode('light');
+
     const host = track(`<div style="background:#fff"><droplet-collapsible material="tinted"><span slot="header">Header</span></droplet-collapsible></div><div style="background:#000"></div>`);
     const collapsible = host.querySelector('droplet-collapsible') as DropletPlainElement;
+    const fill = (): number => fillAlpha(outlinesOf(collapsible)[0]!.frame as HTMLElement);
 
-    await until(() => collapsible.getAttribute(INK_ATTRIBUTE) === 'dark');
+    // Dark ink passes bare on white, so the fill settles to the floor once the page is read
+    await until(() => collapsible.getAttribute(INK_ATTRIBUTE) === 'dark' && fill() < 0.2);
 
     host.lastElementChild!.append(collapsible);
-    await until(() => collapsible.getAttribute(INK_ATTRIBUTE) === 'light', 500);
+    await until(() => fill() > 0.45, 1000);
+    expect(collapsible.getAttribute(INK_ATTRIBUTE)).toBe('dark');
     expect(collapsible.glassSurface).not.toBeNull();
+  });
+
+  test("a step that finds the ink stale takes the theme's ink and a tone bounded for it", async () => {
+    cleanup.push(() => setThemeMode('auto'));
+    setThemeMode('dark');
+
+    const host = track(`<div style="background:#fff"><droplet-collapsible material="tinted" color="white"><span slot="header">Header</span></droplet-collapsible></div>`);
+    const collapsible = host.querySelector('droplet-collapsible') as DropletPlainElement;
+    const surface = collapsible.glassSurface as unknown as { record: GlassRecord; tone: RGB | null; retone (): void; wake (): void };
+
+    await until(() => collapsible.getAttribute(INK_ATTRIBUTE) === 'light' && surface.tone !== null);
+
+    const bounded = [...surface.tone!];
+
+    // Stands in for a theme flip the document watcher missed
+    surface.record = { ...surface.record, ink: 'dark' };
+    surface.retone();
+    expect(surface.tone).not.toEqual(bounded);
+
+    surface.wake();
+    await until(() => surface.record.ink === 'light');
+    expect(surface.tone).toEqual(bounded);
+    expect(collapsible.getAttribute(INK_ATTRIBUTE)).toBe('light');
   });
 
   test('an accordion is one slab whose outline follows its items', async () => {

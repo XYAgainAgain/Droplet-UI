@@ -5,7 +5,7 @@ import type { DropletElement } from '../../element/index.js';
 import { mount, raf, settle } from '../../testing/index.js';
 import '../../testing/define-all.js';
 
-import { INK_ATTRIBUTE } from './ink.js';
+import { INK_ATTRIBUTE, themeInk } from './ink.js';
 import { Outline } from './outline.js';
 import { backdropBehind, chargeGpu, chargePass, glassStyleChanged, lensDrawn, lensesDrawn, outlineChanged, outlineCovered, outlinesIn, publishOutline, registerBackdrop, takeGlassCost, unpublishOutline } from './registry.js';
 import type { BackdropClip, BackdropFrame, BackdropHandle } from './registry.js';
@@ -132,24 +132,29 @@ describe('the backdrop registry', () => {
       lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length);
     });
 
-    await until(() => last(backdrop)?.flatten[0] === 0 && card.getAttribute(INK_ATTRIBUTE) === 'dark');
+    const ink = themeInk(document);
+
+    await until(() => last(backdrop)?.flatten[0] === 0 && card.getAttribute(INK_ATTRIBUTE) === ink);
     expect(card.renderingTier).toBe('lens');
     expect(last(backdrop)!.flatten).toEqual([0]);
-    expect(card.getAttribute(INK_ATTRIBUTE)).toBe('dark');
 
     darkest = [0, 0, 0];
     backdrop.handle.request();
     await until(() => last(backdrop)!.flatten[0] === 1);
     expect(last(backdrop)!.flatten).toEqual([1]);
 
+    // An even backdrop flattens nothing, so the lens goes back to 0 once the black bounds land, and the card paints with them
+    const reader = (card.glassHost as unknown as { reader: { brightest: readonly number[] } }).reader;
+
     brightest = [0, 0, 0];
     backdrop.handle.request();
-    await until(() => last(backdrop)!.flatten[0] === 0 && card.getAttribute(INK_ATTRIBUTE) === 'light');
-    expect(card.getAttribute(INK_ATTRIBUTE)).toBe('light');
+    await until(() => last(backdrop)!.flatten[0] === 0);
+    await until(() => reader.brightest.every((c) => c < 0.05));
+    expect(card.getAttribute(INK_ATTRIBUTE)).toBe(ink);
 
     backdrop.handle.reportBehind(null, [1, 1, 1], [1, 1, 1]);
     await settle(4);
-    expect(card.getAttribute(INK_ATTRIBUTE)).toBe('light');
+    expect(card.getAttribute(INK_ATTRIBUTE)).toBe(ink);
 
     await until(() => !engineState.running, 8000);
     expect(engineState.running).toBe(false);

@@ -7,7 +7,7 @@ import { foldLayerTier, GlassLayer, layerWanted } from '../material/glass/css.js
 import type { LayerTier } from '../material/glass/css.js';
 import { accentTone, boundTone, LIGHT_CEILING } from '../material/glass/fill.js';
 import type { GlassInkState } from '../material/glass/fill.js';
-import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, protects } from '../material/glass/ink.js';
+import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, protects, themeInk } from '../material/glass/ink.js';
 import { Outline } from '../material/glass/outline.js';
 import { capGain, GLASS_GRID, glassLevels, glassShade, NO_SHEEN, paintGlass, rimShows, ringBounds, shadeKey, sheenOf } from '../material/glass/paint.js';
 import type { Sheen, TextHelp } from '../material/glass/paint.js';
@@ -70,7 +70,7 @@ export interface GlassOwner extends HTMLElement {
   measureLight (): void;
 }
 
-// One surface: its tone, bounded for the preferred ink, and its ink and fill state
+// One surface: its ink and fill state, and its tone bounded for that ink
 interface Part {
   surface: string;
   ink: GlassInk;
@@ -102,14 +102,14 @@ export class GlassHost implements GlassMember {
 
   record: Readonly<GlassRecord>;
 
-  // contrast="none" and "halo" turn the glass's protection off; the ink still adapts
+  // contrast="none" and "halo" turn the glass's protection off; the ink stays the theme's
   protect = true;
   quality: Quality = 'medium';
   effective: Quality = 'medium';
   lensScale = 1;
 
   constructor (readonly host: GlassOwner, record: Readonly<GlassRecord>) {
-    this.record = record;
+    this.record = { ...record, ink: themeInk(host.ownerDocument) };
     this.reader = new GlassReader(host, () => host.requestFrame(), this.onMeasure);
     // The first event waits for the first paint, which resolves the layer and the lens
     flagTier(host, 'attribute');
@@ -123,10 +123,11 @@ export class GlassHost implements GlassMember {
   }
 
   /* The record with the element's knobs applied */
-  update (record: Readonly<GlassRecord>): void {
+  update (preset: Readonly<GlassRecord>): void {
+    const record  = { ...preset, ink: themeInk(this.host.ownerDocument) };
     const protect = protects(this.host);
     const quality = readQuality(this.host);
-    const key     = JSON.stringify(record);
+    const key     = JSON.stringify(preset);
 
     if (quality !== this.quality || key !== this.recordKey || protect !== this.protect) {
       if (this.painted) noticeTier(this.host, 'attribute');
@@ -164,8 +165,15 @@ export class GlassHost implements GlassMember {
     const reason = opaqueReason(doc);
     const timing = guardMeasures(doc);
     const begin  = timing ? performance.now() : 0;
+    const ink    = themeInk(doc);
 
     this.rimDrawn = false;
+
+    // A theme flip repaints every host, which picks up the new ink here
+    if (this.record.ink !== ink) {
+      this.record = { ...this.record, ink };
+      this.reader.epoch++;
+    }
 
     // A lens draws under the page, so it cannot show through to a body on a floating panel or in the top layer, such as
     // a select's open panel or a dialog's button; what lies under it is unknown, so the reader takes black to white
@@ -181,7 +189,7 @@ export class GlassHost implements GlassMember {
     const outline = this.outlines.get(input.body);
 
     if (reason === 'forced-colors') {
-      this.dropInks(input.body ?? input.points, outline);
+      this.dropInks(input.body ?? input.points);
       if (outline) dropLook(outline);
       this.layers.get(input.body)?.hold(false, this.record, false);
       this.showInk(null);
@@ -194,7 +202,7 @@ export class GlassHost implements GlassMember {
 
     // An accent part paints at full alpha through the lit and matte paths, which a glass host's record still drives
     if (input.opaque && !(label && ownInk)) {
-      this.dropInks(input.body ?? input.points, outline);
+      this.dropInks(input.body ?? input.points);
       if (outline) dropLook(outline);
       this.layers.get(input.body)?.hold(false, this.record, false);
       if (label) this.showInk(null);
@@ -214,8 +222,6 @@ export class GlassHost implements GlassMember {
     if (!thin) this.step(part, input.lights, outline, shield && (TEXT_HELP || !outline));
 
     this.holdLayer(input, outline, thin);
-
-    const ink = thin ? this.record.ink : part.state.ink;
 
     if (label) this.showInk(ink);
     else if (input.body && input.ctx.canvas !== owner.canvas) this.showPanelInk(input.body, input.ctx.canvas, ink);
@@ -287,7 +293,7 @@ export class GlassHost implements GlassMember {
 
       if (!inks) this.textInks.set(key, inks = new TextInks(owner as HTMLElement, label ? owner : canvas !== owner.canvas && 'parentElement' in canvas ? canvas.parentElement : null));
       if (inks.update(outline!, part.tone, part.state.ink, help.floor, this.reader, now)) owner.lightMoving = true;
-    } else this.dropInks(key, outline);
+    } else this.dropInks(key);
     help.version = outline?.textVersion ?? 0;
     if (outline?.look) lookLight(outline, light, gain, isDeclared(input.lights), false, part.state.ink);
     if (outline) this.handOver(outline, handed, part.tone, ctx.globalAlpha * (local ? help.floor : alpha));
@@ -314,8 +320,8 @@ export class GlassHost implements GlassMember {
   // By body, since each body's text sits on its own backdrop
   private textInks = new Map<object, TextInks>();
 
-  private dropInks (key: object, outline: Outline | undefined): void {
-    this.textInks.get(key)?.clear(outline ?? null);
+  private dropInks (key: object): void {
+    this.textInks.get(key)?.clear();
     this.textInks.delete(key);
   }
   private labelRect = { x: 0, y: 0, w: 0, h: 0 };
@@ -410,7 +416,7 @@ export class GlassHost implements GlassMember {
 
     if (part && part.surface === surface && part.ink === ink && part.accent === accent) return part;
 
-    // Easing an alpha moves the string, not the tone, and a tone change keeps the ink state's hysteresis
+    // Easing an alpha moves the string, not the tone
     const [r, g, b] = this.host.rgbaTuple(surface);
     const rgb = (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b);
 
@@ -756,7 +762,7 @@ export class GlassHost implements GlassMember {
     if (panel && this.panels.has(panel)) this.clearPanel(panel);
 
     this.dropLayer(body);
-    if (body) this.dropInks(body, outline);
+    if (body) this.dropInks(body);
 
     if (outline) {
       dropLook(outline);
@@ -804,7 +810,7 @@ export class GlassHost implements GlassMember {
 
   /* On disconnect and when the material stops being glass */
   detach (): void {
-    for (const inks of this.textInks.values()) inks.clear(null);
+    for (const inks of this.textInks.values()) inks.clear();
     this.textInks.clear();
     this.dropOutlines();
     this.unwatch();

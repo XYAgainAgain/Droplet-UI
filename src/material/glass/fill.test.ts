@@ -3,7 +3,7 @@ import { luminance, rgbOf } from '../../utilities/color.js';
 import type { RGB } from '../../utilities/color.js';
 import { FLOOR } from '../common.js';
 import { contrast } from '../shade.js';
-import { boundTone, easeFill, FILL_FALL, FILL_RISE, fillBlind, fillOver, fillOverLuminance, INK_HYSTERESIS, settleInk, shadeAlpha, stepFill, stepInk } from './fill.js';
+import { boundTone, easeFill, FILL_FALL, FILL_RISE, fillBlind, fillOver, fillOverLuminance, settleInk, shadeAlpha, stepFill, stepInk } from './fill.js';
 import type { GlassFillRecord, GlassInkState } from './fill.js';
 import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, INK_CSS, INK_LUMINANCE, INK_RGB } from './ink.js';
 import { GlassReader } from './reader.js';
@@ -183,17 +183,14 @@ describe('glass fill easing', () => {
 });
 
 const byte = (b: number): RGB => [b / 255, b / 255, b / 255];
-const backOf = (ink: GlassInk, darkest: RGB, brightest: RGB): RGB => (ink === 'light' ? brightest : darkest);
 
-interface Run { flips: number; under: number; maxFill: number }
+interface Run { flips: number }
 
 function run (glass: GlassFillRecord, tone: RGB, bytes: number[], state: GlassInkState, protect = true): Run {
-  const out: Run = { flips: 0, under: 0, maxFill: 0 };
+  const out: Run = { flips: 0 };
 
   for (const b of bytes) {
     if (stepInk(glass, tone, byte(b), byte(b), state, 1 / 60, protect)) out.flips++;
-    if (seen(state.ink, tone, byte(b), state.fill) < FLOOR) out.under++;
-    out.maxFill = Math.max(out.maxFill, state.fill);
   }
 
   return out;
@@ -210,7 +207,7 @@ const seeded = (glass: GlassFillRecord, tone: RGB, b: number): GlassInkState => 
 const UP   = Array.from({ length: 256 }, (_, i) => i);
 const DOWN = [...UP].reverse();
 
-describe('adaptive ink', () => {
+describe('glass ink fill', () => {
   it('holds AA over every sample inside per-channel bounds, a saturated one included', () => {
     const glass: GlassFillRecord = { ink: 'dark', fill: 0.1 };
     const tone: RGB = [0, 0.68, 0];
@@ -225,99 +222,42 @@ describe('adaptive ink', () => {
     for (const sample of samples) expect(seen(state.ink, tone, sample, state.fill)).toBeGreaterThanOrEqual(FLOOR);
   });
 
-  const clear = (glass: GlassFillRecord): GlassFillRecord => ({ ink: glass.ink, fill: 0 });
-
   for (const [name, preset] of Object.entries(PRESETS)) {
-    it(`${name} at a floor of 0 holds AA over every even backdrop, with fill only around the cut-offs`, () => {
-      const glass = clear(preset);
-      let largest = 0;
-
-      for (const tint of TINTS) {
-        const tone = boundTone(glass.ink, tint);
-        const filled = new Set<number>();
-
-        for (const b of UP) {
-          for (const start of ['light', 'dark'] as const) {
-            const state: GlassInkState = { ink: start, fill: 0 };
-
-            for (let f = 0; f < 6; f++) stepInk(glass, tone, byte(b), byte(b), state, 1 / 30);
-
-            expect(seen(state.ink, tone, byte(b), state.fill)).toBeGreaterThanOrEqual(FLOOR);
-            if (state.fill > 0) filled.add(b);
-            largest = Math.max(largest, state.fill);
-          }
-        }
-
-        const run = [...filled].sort((x, y) => x - y);
-
-        expect(run.length).toBeLessThanOrEqual(9 + INK_HYSTERESIS * 255);
-        if (run.length) expect(run.at(-1)! - run[0]!).toBe(run.length - 1);
-      }
-
-      expect(largest).toBeLessThan(name === 'tinted' ? 0.41 : 0.65);
-    });
-
-    it(`${name} flips once across the band each way, under AA for at most 3 frames, and never on a wobble`, () => {
+    it(`${name} keeps its ink over every even backdrop and settles at AA`, () => {
       for (const floor of [0, 0.1]) {
         const glass = { ink: preset.ink, fill: floor };
         const tone  = boundTone(glass.ink, PICK);
 
         for (const sweep of [UP, DOWN]) {
           const state = seeded(glass, tone, sweep[0]!);
-          const r     = run(glass, tone, sweep, state);
 
-          expect(r.flips).toBe(1);
-          expect(r.under).toBeLessThanOrEqual(3);
+          expect(run(glass, tone, sweep, state).flips).toBe(0);
+          expect(state.ink).toBe(preset.ink);
         }
 
-        for (const sweep of [UP, DOWN]) {
-          const state = seeded(glass, tone, sweep[0]!);
-          let cut = -1;
+        for (let b = 0; b < 256; b += 15) {
+          const state = seeded(glass, tone, b);
 
-          for (const b of sweep) {
-            if (stepInk(glass, tone, byte(b), byte(b), state, 1 / 60)) { cut = b; break; }
-          }
-
-          expect(cut).toBeGreaterThan(0);
-
-          const wobble = Array.from({ length: 120 }, (_, i) => cut + (i % 2 ? 1 : -1));
-
-          expect(run(glass, tone, wobble, state).flips).toBe(0);
+          run(glass, tone, Array(60).fill(b), state);
+          expect(seen(state.ink, tone, byte(b), state.fill)).toBeGreaterThanOrEqual(FLOOR);
         }
       }
     });
 
-    it(`${name} never flips on a wobble inside the band`, () => {
+    it(`${name} takes a changed ink, as after a theme flip, and passes on the frame it appears`, () => {
       const tone  = boundTone(preset.ink, PICK);
-      const state = seeded(preset, tone, 123);
 
-      expect(run(preset, tone, Array.from({ length: 120 }, (_, i) => 121 + (i % 4)), state).flips).toBe(0);
-    });
-
-    it(`${name} over a busy backdrop paints the fill the better ink needs and holds AA at both ends`, () => {
-      const darkest: RGB = [0.02, 0.03, 0.02];
-      const brightest: RGB = [0.97, 0.98, 0.96];
-
-      for (const tint of TINTS) {
-        const tone  = boundTone(preset.ink, tint);
+      for (const b of [15, 128, 240]) {
         const state: GlassInkState = { ink: preset.ink === 'light' ? 'dark' : 'light', fill: 0 };
 
-        for (let f = 0; f < 30; f++) {
-          stepInk(preset, tone, darkest, brightest, state, 1 / 60);
-          for (const back of [darkest, brightest]) expect(seen(state.ink, tone, back, state.fill)).toBeGreaterThanOrEqual(FLOOR);
-        }
-
-        const needs = (['light', 'dark'] as const).map((ink) => {
-          const a = fillOver({ ink, fill: preset.fill }, tone, backOf(ink, darkest, brightest));
-
-          return seen(ink, tone, backOf(ink, darkest, brightest), a) >= FLOOR ? a : Infinity;
-        });
-
-        expect(state.fill).toBe(Math.min(...needs));
+        expect(stepInk(preset, tone, byte(b), byte(b), state, 1 / 60)).toBe(true);
+        expect(state.ink).toBe(preset.ink);
+        expect(seen(state.ink, tone, byte(b), state.fill)).toBeGreaterThanOrEqual(FLOOR);
+        expect(stepInk(preset, tone, byte(b), byte(b), state, 1 / 60)).toBe(false);
       }
     });
 
-    it(`${name} with nothing known behind the glass keeps its preferred ink and the blind fill`, () => {
+    it(`${name} with nothing known behind the glass keeps its ink and the blind fill`, () => {
       for (const tint of TINTS) {
         const tone  = boundTone(preset.ink, tint);
         const state: GlassInkState = { ink: preset.ink === 'light' ? 'dark' : 'light', fill: 0 };
@@ -325,36 +265,21 @@ describe('adaptive ink', () => {
         settleInk(preset, tone, [0, 0, 0], [1, 1, 1], state);
         expect(state).toEqual({ ink: preset.ink, fill: fillBlind(preset, tone) });
 
-        state.ink = preset.ink === 'light' ? 'dark' : 'light';
         for (let f = 0; f < 30; f++) stepInk(preset, tone, [0, 0, 0], [1, 1, 1], state, 1 / 60);
         expect(state).toEqual({ ink: preset.ink, fill: fillBlind(preset, tone) });
       }
     });
 
-    it(`${name} returns to its preferred ink once the backdrop allows`, () => {
-      const tone    = boundTone(preset.ink, PICK);
-      const against = preset.ink === 'light' ? 240 : 15;
-      const home    = preset.ink === 'light' ? 15 : 240;
-      const state   = seeded(preset, tone, against);
-
-      expect(state.ink).not.toBe(preset.ink);
-      run(preset, tone, Array(10).fill(home), state);
-      expect(state.ink).toBe(preset.ink);
-    });
-
-    it(`${name} with protection off flips the ink and keeps the fill at the floor`, () => {
+    it(`${name} with protection off keeps its ink and the fill at the floor`, () => {
       const tone  = boundTone(preset.ink, PICK);
       const state: GlassInkState = { ink: preset.ink, fill: 0.5 };
-      let flips   = 0;
 
       settleInk(preset, tone, byte(0), byte(0), state, false);
 
       for (const b of [...UP, ...DOWN]) {
-        if (stepInk(preset, tone, byte(b), byte(b), state, 1 / 60, false)) flips++;
-        expect(state.fill).toBe(preset.fill);
+        expect(stepInk(preset, tone, byte(b), byte(b), state, 1 / 60, false)).toBe(false);
+        expect(state).toEqual({ ink: preset.ink, fill: preset.fill });
       }
-
-      expect(flips).toBe(2);
     });
   }
 

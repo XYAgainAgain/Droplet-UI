@@ -1,3 +1,4 @@
+import { isDarkMode } from '../../theme/runtime.js';
 import { luminance, rgbOf } from '../../utilities/color.js';
 import type { RGB } from '../../utilities/color.js';
 import type { GlassInk } from './record.js';
@@ -10,6 +11,9 @@ export const INK_RGB: Readonly<Record<GlassInk, RGB>> = Object.freeze({ light: r
 export const INK_LUMINANCE: Readonly<Record<GlassInk, number>> = Object.freeze({ light: luminance(INK_RGB.light), dark: luminance(INK_RGB.dark) });
 
 export const INK_ATTRIBUTE = 'data-droplet-glass';
+
+/** The ink of all glass text in a document: light in the dark theme and dark in the light theme, whatever the preset prefers. */
+export const themeInk = (doc: Document): GlassInk => (isDarkMode(doc) ? 'light' : 'dark');
 
 export const HALO_COLOR: Readonly<Record<GlassInk, string>> = Object.freeze({ light: INK_COLOR.dark, dark: INK_COLOR.light });
 

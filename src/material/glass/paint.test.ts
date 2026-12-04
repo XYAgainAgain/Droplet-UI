@@ -343,36 +343,41 @@ describe('ink against the real page', () => {
     host.remove();
   });
 
-  test("a select's rows take the panel's ink when it differs from the trigger's", async () => {
+  test("a select's trigger and rows keep the theme's ink over every page grey, and follow a theme flip", async () => {
     const host = mount(`<div style="background: #ffffff"><droplet-select material="seaglass" label="Plan" style="--droplet-color-background-surface: #000000">
       <droplet-option value="a">A</droplet-option><droplet-option value="b">B</droplet-option>
     </droplet-select></div>`);
     const page = host.firstElementChild as HTMLElement;
     const el   = page.firstElementChild as DropletElement & { openPanel (): void; panelBody: object };
-    const dim  = 0.05;
+    const root = document.documentElement;
+    const was  = root.getAttribute('data-droplet-mode');
 
-    setLights([{ kind: 'ambient', intensity: dim, id: 'dim' }], { scope: page });
-    el.openPanel();
-    await settle(30);
+    try {
+      setLights([{ kind: 'ambient', intensity: 0.05, id: 'dim' }], { scope: page });
+      el.openPanel();
 
-    // The open panel reads black to white wherever the page sits, so some page grey parts it from the trigger
-    const trigger = partOf(el, el.body!);
-    const panel   = partOf(el, el.panelBody);
-    let parted    = false;
+      for (const mode of ['dark', 'light'] as const) {
+        const ink = mode === 'dark' ? 'light' : 'dark';
 
-    for (const byte of [255, 224, 192, 160, 128, 96, 64, 32, 0]) {
-      page.style.background = `rgb(${byte}, ${byte}, ${byte})`;
-      window.dispatchEvent(new Event('droplet-theme-change'));
-      await settle(30);
-      if (trigger.state.ink !== panel.state.ink) { parted = true; break; }
+        root.setAttribute('data-droplet-mode', mode);
+        window.dispatchEvent(new Event('droplet-theme-change'));
+
+        for (const byte of [255, 128, 0]) {
+          page.style.background = `rgb(${byte}, ${byte}, ${byte})`;
+          window.dispatchEvent(new Event('droplet-theme-change'));
+          await settle(30);
+          expect(partOf(el, el.body!).state.ink).toBe(ink);
+          expect(partOf(el, el.panelBody).state.ink).toBe(ink);
+          expect(el.getAttribute(INK_ATTRIBUTE)).toBe(ink);
+          expect(getComputedStyle(el.shadowRoot!.querySelector('.row')!).color).toBe(colorOf(INK_COLOR[ink]));
+        }
+      }
+    } finally {
+      if (was === null) root.removeAttribute('data-droplet-mode');
+      else root.setAttribute('data-droplet-mode', was);
+      setLights(null, { scope: page });
+      host.remove();
     }
-
-    expect(parted).toBe(true);
-    expect(el.getAttribute(INK_ATTRIBUTE)).toBe(trigger.state.ink);
-    expect(getComputedStyle(el.shadowRoot!.querySelector('.row')!).color).toBe(colorOf(INK_COLOR[panel.state.ink!]));
-
-    setLights(null, { scope: page });
-    host.remove();
   });
 });
 

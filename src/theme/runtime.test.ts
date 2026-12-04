@@ -22,7 +22,7 @@ async function bodylessFrame (): Promise<HTMLIFrameElement> {
   return frame;
 }
 
-test('observes dir on a body that arrives after the tokens were installed', async () => {
+test("observes dir on a body that arrives after the tokens were installed, and tells the iframe's window of it and of a mode flip", async () => {
   const frame = await bodylessFrame();
   const doc = frame.contentDocument!;
 
@@ -32,14 +32,20 @@ test('observes dir on a body that arrives after the tokens were installed', asyn
   await flush();
 
   let fired = 0;
+  let inFrame = 0;
   const off = onThemeChange(() => { fired += 1; });
 
+  frame.contentWindow!.addEventListener('droplet-theme-change', () => { inFrame += 1; });
   doc.body.setAttribute('dir', 'rtl');
+  await flush();
+  expect([fired, inFrame]).toEqual([1, 1]);
+
+  doc.documentElement.setAttribute('data-droplet-mode', 'dark');
   await flush();
   off();
   frame.remove();
 
-  expect(fired).toBe(1);
+  expect([fired, inFrame]).toEqual([2, 2]);
 });
 
 test('a mode attribute written by hand notifies once per change, setThemeMode() once per call, and motion likewise', async () => {

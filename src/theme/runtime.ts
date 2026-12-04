@@ -128,7 +128,7 @@ function notifyIfModeChanged (doc: Document): void {
   }
 
   notifiedModes.set(doc, mode);
-  notifyThemeChange();
+  notifyThemeChange(doc.defaultView);
 }
 
 const notifiedMotions = new WeakMap<Document, string | null>();
@@ -207,7 +207,7 @@ function scheduleTokenCheck (doc: Document, notify: boolean): void {
     watch.signature = signature;
 
     if (changed && wanted) {
-      notifyThemeChange();
+      notifyThemeChange(live);
     }
   });
 }
@@ -274,7 +274,7 @@ function installThemeWatchers (doc: Document): void {
       queued = true;
       view.requestAnimationFrame(() => {
         queued = false;
-        notifyThemeChange();
+        notifyThemeChange(view);
         scheduleTokenCheck(doc, false);
       });
     };
@@ -285,7 +285,7 @@ function installThemeWatchers (doc: Document): void {
 
   if (typeof view.matchMedia === 'function') {
     view.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', () => {
-      notifyThemeChange();
+      notifyThemeChange(view);
       scheduleTokenCheck(doc, false);
     });
   }
@@ -331,7 +331,7 @@ function installThemeWatchers (doc: Document): void {
 
       if (names.includes(TRANSPARENCY_ATTRIBUTE)) view.dispatchEvent(new CustomEvent(TRANSPARENCY_CHANGE));
       if (names.includes('style') || names.includes('class')) scheduleTokenCheck(doc, true);
-      if (names.includes('dir')) notifyThemeChange();
+      if (names.includes('dir')) notifyThemeChange(view);
     });
 
     observer.observe(doc.documentElement, { attributes: true, attributeFilter: watched, childList: true });
@@ -405,9 +405,12 @@ export function isDarkMode (doc: Document | undefined = globalThis.document): bo
   return typeof view.matchMedia === 'function' && view.matchMedia('(prefers-color-scheme: dark)').matches;
 }
 
-export function notifyThemeChange (): void {
-  ensureEventBridge(window);
-  window.dispatchEvent(new CustomEvent('droplet-theme-change'));
+/* Fires on this window, where onThemeChange() listens, and on `view` when another document changed, such as an iframe's */
+export function notifyThemeChange (view: Window | null = window): void {
+  for (const each of view && view !== window ? [window, view] : [window]) {
+    ensureEventBridge(each);
+    each.dispatchEvent(new CustomEvent('droplet-theme-change'));
+  }
 }
 
 export function onThemeChange (callback: () => void): () => void {

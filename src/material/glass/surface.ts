@@ -14,7 +14,7 @@ import { scrimOver } from './behind.js';
 import { foldLayerTier, GlassLayer, layerWanted } from './css.js';
 import type { LayerTier } from './css.js';
 import { boundTone, LIGHT_CEILING } from './fill.js';
-import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, protects } from './ink.js';
+import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, protects, themeInk } from './ink.js';
 import { GLASS_KNOBS } from './knobs.js';
 import { Outline } from './outline.js';
 import { aimAt, bandsOf, capGain, glareAlpha, keyLight, NO_KEY, NO_SHEEN, reachAt, sheenLit, sheenMix, sheenOf } from './paint.js';
@@ -119,9 +119,10 @@ export class GlassSurface implements GlassMember {
   }
 
   /* The record with the host's knobs applied; also rereads the tone, which a theme or color change moves */
-  update (record: Readonly<GlassRecord>, defaultLight: boolean): void {
+  update (preset: Readonly<GlassRecord>, defaultLight: boolean): void {
+    const record  = { ...preset, ink: themeInk(this.doc) };
     const protect = protects(this.host);
-    const key     = JSON.stringify(record);
+    const key     = JSON.stringify(preset);
     const color   = this.host.getAttribute('color')?.trim() ?? '';
     const quality = readQuality(this.host);
 
@@ -402,6 +403,13 @@ export class GlassSurface implements GlassMember {
       return false;
     }
 
+    // Catches a theme flip the document watcher missed
+    if (this.record.ink !== themeInk(this.doc)) {
+      this.record = { ...this.record, ink: themeInk(this.doc) };
+      this.reader.epoch++;
+      this.retone();
+    }
+
     const record = this.record;
     const thin   = reason === 'reduced-transparency';
     const lights = this.lights();
@@ -622,7 +630,7 @@ export class GlassSurface implements GlassMember {
     return true;
   }
 
-  // The tone keeps the hue and takes the lightness where the preferred ink passes at full alpha
+  // The tone keeps the hue and takes the lightness where the ink passes at full alpha
   private retone (): void {
     if (!this.raw) return;
 
