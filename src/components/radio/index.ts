@@ -42,6 +42,7 @@ import radioStyles          from './radio.css?inline';
  * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
  *
  * @fires change - When selection changes through user interaction.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart wrap - The label wrapper.
  * @csspart control - The focusable radio control.
@@ -99,6 +100,10 @@ export class DropletRadio extends ScalePop(Checkable(DropletElement)) {
     const size = Math.min(width, height);
 
     return { width: size, height: size, radius: size / 2 };
+  }
+
+  override get accentFill (): boolean {
+    return this.checked;
   }
 
   override fill (): string {

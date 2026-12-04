@@ -65,6 +65,7 @@ const RANGE_SIZES = thumbSizes(220, 260, 320);
  *
  * @fires input - Continuously while a bound changes.
  * @fires change - When a bound is committed.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart wrap - The positioning wrapper.
  * @csspart track - The track surface.

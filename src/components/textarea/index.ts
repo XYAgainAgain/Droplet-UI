@@ -58,6 +58,7 @@ const MIRRORED_STYLES = [
  *
  * @fires change - When the value is committed. This is the native `change` event.
  * @fires input - On every keystroke. This is the native `input` event, which bubbles and is composed.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart textarea - The native textarea element.
  * @csspart ring - The forced-colors focus-ring fallback.

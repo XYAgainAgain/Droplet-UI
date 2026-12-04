@@ -41,6 +41,8 @@ const PROGRESS_SIZES: Record<string, ProgressSize> = {
  * @attrset physics
  * @attrset idle
  *
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ *
  * @cssprop [--droplet-accent] - Fill color.
  * @cssprop [--droplet-track] - Empty-track color.
  */

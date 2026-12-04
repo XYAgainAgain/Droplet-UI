@@ -55,6 +55,7 @@ const SWITCH_SIZES: Record<Size, SwitchSize> = {
  * @attrset idle
  *
  * @fires change - When the on/off state changes through user interaction.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart wrap - The label wrapper.
  * @csspart track - The capsule track drag surface.
@@ -351,14 +352,14 @@ export class DropletSwitch extends Checkable(DropletElement) {
 
     const slideSettled = Math.abs(this.thumbTarget - this.thumbX) < 0.2 && Math.abs(this.thumbXVelocity) < 0.5;
 
-    this.glassHost?.stir(thumb, !slideSettled || this.pointerId != null);
-
     this.clearCanvas();
-    this.paintBody(track, { fill: this.trackFill(), ring: this.focusRing(), easeKey: 'track', opaque: this.glassHost !== null && this.checked });
+    this.paintBody(track, { fill: this.trackFill(), ring: this.focusRing(), easeKey: 'track', accent: this.checked });
+    // Solid like Liquid Glass's resting thumb: a glass one vanishes over the checked track and over a lens
     this.paintBody(thumb, {
       fill:    this.thumbFill(),
       cx:      this.thumbX,
       easeKey: 'thumb',
+      opaque:  this.glassHost !== null,
     });
 
     return !(track.isResting() && thumb.isResting() && slideSettled) || this.pointerId != null;

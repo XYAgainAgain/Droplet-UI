@@ -2,7 +2,8 @@ import { emit }              from '../../utilities/index.js';
 
 import { DropletPlainElement } from '../../element/plain.js';
 import { DropletAnchoredOverlay } from '../../element/overlay.js';
-import { anyTag, defineStrict, TAGS } from '../../registry/index.js';
+import { copyLink, LINK_ATTRIBUTES, linksOut } from '../../element/link.js';
+import { anyTag, defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import menuStyles            from './menu.css?inline';
@@ -17,6 +18,7 @@ import menuStyles            from './menu.css?inline';
  * @attr {string} value - Value reported in the select event. Default: the text.
  * @attr {boolean} disabled - Whether this item cannot be picked.
  * @attr {boolean} danger - Styles the item as a destructive action.
+ * @attrset link
  */
 export class DropletMenuItem extends DropletPlainElement {
 
@@ -45,10 +47,13 @@ export class DropletMenuItem extends DropletPlainElement {
  * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
  * @attr {"small"|"medium"|"large"} size - Menu size.
  * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
+ * @attrset color
+ * @attrset glass
  *
  * @fires open - When the menu opens.
  * @fires close - When the menu closes.
  * @fires select - With `detail.value` and `detail.item` when an item is picked.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart menu - The floating menu surface.
  */
@@ -87,6 +92,10 @@ export class DropletMenu extends DropletAnchoredOverlay {
     this.menu.addEventListener('click', (event) => this.pick(this.rowFrom(event)));
     this.menu.addEventListener('pointermove', (event) => this.highlight(this.rowFrom(event)));
     this.menu.addEventListener('keydown', (event) => this.onKey(event as KeyboardEvent));
+
+    // A rendered row must never follow an address or state its item has dropped
+    new MutationObserver((records) => this.refreshRows(records))
+      .observe(this, { subtree: true, attributeFilter: [...LINK_ATTRIBUTES, 'disabled', 'danger'] });
   }
 
   rowFrom (event: Event): HTMLElement | null {
@@ -101,10 +110,46 @@ export class DropletMenu extends DropletAnchoredOverlay {
   protected override beforeOpen (): void {
     this.items = [...this.querySelectorAll<DropletMenuItem>(anyTag('menuItem'))];
 
-    this.menu.innerHTML = this.items
-      .map((item, i) => `<div class="item" role="menuitem" tabindex="-1" data-i="${i}"
-        ${item.disabled ? 'aria-disabled="true"' : ''} ${item.hasAttribute('danger') ? 'data-danger' : ''}>${item.innerHTML}</div>`)
-      .join('');
+    this.menu.replaceChildren(...this.items.map((item, i) => this.renderRow(item, i)));
+  }
+
+  renderRow (item: DropletMenuItem, i: number): HTMLElement {
+    const link = !isLegacy(this) && linksOut(item);
+    const row  = this.ownerDocument.createElement(link ? 'a' : 'div');
+
+    row.className = 'item';
+    row.setAttribute('role', 'menuitem');
+    row.tabIndex  = -1;
+    row.dataset.i = String(i);
+
+    if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    if (item.hasAttribute('danger')) row.setAttribute('data-danger', '');
+
+    if (link) {
+      copyLink(item, row as HTMLAnchorElement, item.disabled);
+      row.draggable = false;
+    }
+
+    row.innerHTML = item.innerHTML;
+
+    return row;
+  }
+
+  refreshRows (records: MutationRecord[]): void {
+    const rows = this.rows();
+
+    for (const target of new Set(records.map((record) => record.target))) {
+      const i   = this.items.indexOf(target as DropletMenuItem);
+      const old = rows[i];
+
+      if (i < 0 || !old) continue;
+
+      const row     = this.renderRow(this.items[i]!, i);
+      const focused = this.shadowRoot!.activeElement === old;
+
+      old.replaceWith(row);
+      if (focused) row.focus({ preventScroll: true });
+    }
   }
 
   protected focusOpened (): void {
@@ -171,10 +216,22 @@ export class DropletMenu extends DropletAnchoredOverlay {
         break;
 
       case 'Enter':
-      case ' ':
+      case ' ': {
+        const row = rows[this.active] ?? null;
+
+        // Enter's native click on a link row navigates, and the click listener picks it
+        if (row?.hasAttribute('href')) {
+          if (event.key === ' ') {
+            event.preventDefault();
+            row.click();
+          }
+          break;
+        }
+
         event.preventDefault();
-        this.pick(rows[this.active] ?? null);
+        this.pick(row);
         break;
+      }
     }
   }
 

@@ -5,12 +5,17 @@ import { RIPPLE_N } from './ripple.js';
 import { BLUE_NOISE, BLUE_SIZE } from './bluenoise.js';
 
 const ema = (prev, x) => (prev ? prev * 0.9 + x * 0.1 : x);
-// showScene() draws rather than blits: Chromium reads a canvas filled only by a blit as black
+// showScene() draws rather than blits: Chromium reads a canvas filled only by a blit as black. The uv arithmetic is the
+// glass pass's composite, so the water around a lens matches byte for byte whichever of the two put it there
 const COPY_FS = `#version 300 es
 precision highp float;
 uniform sampler2D scene;
+uniform vec2 size;
 out vec4 color;
-void main() { color = vec4(texelFetch(scene, ivec2(gl_FragCoord.xy), 0).rgb, 1.0); }
+void main() {
+  vec2 uv = vec2(gl_FragCoord.x / size.x, 1.0 - gl_FragCoord.y / size.y);
+  color = vec4(texture(scene, vec2(uv.x, 1.0 - uv.y)).rgb, 1.0);
+}
 `;
 const SAMPLERS = ['vol', 'rip', 'blue', 'curtainTex', 'history', 'causticMap', 'causticFresh', 'causticPrev', 'causticFrom'];
 const own = (d, out) => {
@@ -134,7 +139,7 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
     for (const [p, key] of [[main, 'main'], [curtain, 'curtain'], [caustic, 'caustic'], [acc, 'acc']]) {
       loc[key] = { p, U: gl.getUniformLocation(p, 'U'), samplers: SAMPLERS.map((u) => gl.getUniformLocation(p, u)) };
     }
-    loc.copy = { p: copy, scene: gl.getUniformLocation(copy, 'scene') };
+    loc.copy = { p: copy, scene: gl.getUniformLocation(copy, 'scene'), size: gl.getUniformLocation(copy, 'size') };
     vao = gl.createVertexArray();
     // The caustic grid's index buffer is element-array state, so it lives on a second vertex array
     gridVao = gl.createVertexArray();
@@ -170,6 +175,8 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
   const mapLimit = 2 ** Math.floor(Math.log2(maxSize));
   let scene = null;
   let refusedScene = '';
+  // The size sceneTarget() was last asked for; the drawing buffer's until then
+  let sceneSize = null;
   const caps = [gl.BLEND, gl.SCISSOR_TEST, gl.DEPTH_TEST, gl.STENCIL_TEST, gl.CULL_FACE];
   const freeUnits = [3, 5, 6, 7, 8];
   const causticUnits = [6, 7, 8];
@@ -272,9 +279,9 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
         spare.push(q);
       }
     },
-    /* An RGBA8 texture and framebuffer at the drawing buffer's size, row 0 at the bottom; null when the driver refuses that size */
-    sceneTarget () {
-      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    /* An RGBA8 texture and framebuffer at w × h, or the size last asked for, row 0 at the bottom; null when the driver refuses that size */
+    sceneTarget (w = sceneSize?.[0] ?? gl.drawingBufferWidth, h = sceneSize?.[1] ?? gl.drawingBufferHeight) {
+      sceneSize = [w, h];
       if (self.lost) return null;
       if (scene?.width === w && scene?.height === h) return scene;
       if (refusedScene === `${w}x${h}`) return null;
@@ -300,15 +307,17 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
       scene = { texture, framebuffer, width: w, height: h };
       return scene;
     },
-    /* Copies the scene target onto the canvas; false when there is none at the canvas's size */
+    /* Draws the scene target onto the whole canvas, filtered; false when there is none */
     showScene () {
-      if (self.lost || !scene || scene.width !== gl.drawingBufferWidth || scene.height !== gl.drawingBufferHeight) return false;
+      if (self.lost || !scene) return false;
+      const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
       for (const cap of caps) gl.disable(cap);
       gl.colorMask(true, true, true, true);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.viewport(0, 0, scene.width, scene.height);
+      gl.viewport(0, 0, w, h);
       gl.useProgram(loc.copy.p);
       gl.uniform1i(loc.copy.scene, 0);
+      gl.uniform2f(loc.copy.size, w, h);
       bindUnit(0, scene.texture);
       gl.bindVertexArray(vao);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -407,7 +416,8 @@ export function createWebGL2 (canvas, volume, { onLost, onRestored } = {}) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, target);
       bindUnit(5, causticTex[turn]);
       bindUnit(3, curtainTex[turn]);
-      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      if (target && target === scene?.framebuffer) gl.viewport(0, 0, scene.width, scene.height);
+      else gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       draw(loc.main, data);
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.activeTexture(gl.TEXTURE0);

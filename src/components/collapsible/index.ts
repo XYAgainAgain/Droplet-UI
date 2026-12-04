@@ -30,9 +30,11 @@ const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
  *
  * @attr {boolean} open - Whether the panel is expanded.
  * @attr {"small"|"medium"|"large"} size - Padding and typography scale.
- * @attr {"low"|"medium"|"high"} quality - Rendering budget. Inherits from a `data-droplet-quality` scope.
+ * @attrset color
+ * @attrset glass
  *
  * @fires toggle - Each time the panel's open state changes.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart header - The header button.
  */

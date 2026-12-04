@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { CLEAR, GLASS_FIELDS, LAGOON, SMOKED } from './record.js';
+import { CLEAR, FROSTED, GLASS_FIELDS, SEAGLASS, TINTED } from './record.js';
 import type { GlassField } from './record.js';
 import { GLASS_KNOBS, applyGlassKnobs, glossSharpness, readGlassKnobs } from './knobs.js';
 import type { GlassKnob } from './knobs.js';
@@ -16,14 +16,14 @@ const MOVES: Record<GlassKnob, GlassField[]> = {
 
 describe('glass knobs', () => {
   it('leaves the preset exactly as it is at 0.5 or unset', () => {
-    for (const look of [CLEAR, SMOKED, LAGOON]) {
+    for (const look of [CLEAR, TINTED, FROSTED, SEAGLASS]) {
       expect(applyGlassKnobs(look, {})).toEqual(look);
       expect(applyGlassKnobs(look, { gloss: 0.5, clarity: null, frost: 0.5 })).toEqual(look);
     }
   });
 
-  it('moves each knob\'s fields on both sides of 0.5 and nothing else, for both presets', () => {
-    for (const look of [CLEAR, SMOKED, LAGOON]) {
+  it('moves each knob\'s fields on both sides of 0.5 and nothing else, for every preset', () => {
+    for (const look of [CLEAR, TINTED, FROSTED, SEAGLASS]) {
       for (const [knob, fields] of Object.entries(MOVES) as Array<[GlassKnob, GlassField[]]>) {
         const low  = applyGlassKnobs(look, { [knob]: 0.25 });
         const high = applyGlassKnobs(look, { [knob]: 1 });
@@ -47,15 +47,15 @@ describe('glass knobs', () => {
 
   it('is monotonic and falls to almost none at 0', () => {
     const steps = Array.from({ length: 11 }, (_, i) => i / 10);
-    const blur  = steps.map((frost) => applyGlassKnobs(SMOKED, { frost }).blur);
-    const fill  = steps.map((clarity) => applyGlassKnobs(SMOKED, { clarity }).fill);
+    const blur  = steps.map((frost) => applyGlassKnobs(TINTED, { frost }).blur);
+    const fill  = steps.map((clarity) => applyGlassKnobs(TINTED, { clarity }).fill);
 
     for (let i = 1; i < steps.length; i += 1) {
       expect(blur[i]).toBeGreaterThan(blur[i - 1]!);
       expect(fill[i]).toBeLessThan(fill[i - 1]!);
     }
-    expect(blur[0]).toBeLessThan(SMOKED.blur * 0.05);
-    expect(fill[10]).toBeLessThan(SMOKED.fill * 0.05);
+    expect(blur[0]).toBeLessThan(TINTED.blur * 0.05);
+    expect(fill[10]).toBeLessThan(TINTED.fill * 0.05);
   });
 
   it('reads knob attributes through readKnob', () => {

@@ -59,6 +59,7 @@ const DIR_SELECTOR = (): boolean => (dirSelector ??= typeof CSS !== 'undefined' 
  * @prop {boolean} multiline - Reflects `multiline`.
  *
  * @fires copied - After a successful copy. `detail.text` is the copied text. The event bubbles, is composed, and is not cancelable.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart text - The scrolling text area.
  * @csspart button - The inner native copy <button>.

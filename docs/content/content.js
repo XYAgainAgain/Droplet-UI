@@ -15,6 +15,117 @@ export const SETTINGS = [
   { "name": "idleDriftTurnMin, idleDriftTurnMax", "unit": "s", "default": "4, 10", "description": "The range each interval between the drift's heading changes is drawn from. Bounded 0.5–60 and 0.5–120." }
 ];
 
+const GLASS_ROWS = [
+  {
+    "name": "material",
+    "type": "string (a registered material preset; \"matte\", \"gloss\", \"clear\", \"tinted\", \"frosted\", and \"seaglass\" are built in, and \"glass\" names \"clear\")",
+    "default": "matte, or the nearest data-droplet-material scope",
+    "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, tinted, frosted, and seaglass are glass. clear bends the light at its edge and does not blur. frosted has the bend of clear and blurs what is behind it. tinted bends more over a wider edge, blurs, and tints the glass. seaglass bends and blurs less than tinted, and tints the glass. Each glass preset takes its hue from color, the variant, or the palette accent. glass is another name for clear. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Glass bends a canvas given to registerBackdrop() in every browser. Glass in one data-droplet-glass-group container merges with near glass at the same depth over that canvas, and nowhere else. Over the rest of the page, tinted, frosted, and seaglass blur. Glass bends the page only after an opt-in: setGlassRefraction(true) in Chromium, or data-droplet-glass-source on each element in Firefox. Safari does not bend the page. quality sets when the blur and the bend run. The migration guide lists what each browser does."
+  },
+  {
+    "name": "gloss",
+    "type": "number (0–1)",
+    "default": "unset (the material preset's setting)",
+    "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the glare and of the Fresnel glow at the edge, and 1 doubles both. 0.5 keeps the material preset's setting, and 1 is the sharpest."
+  },
+  {
+    "name": "clarity",
+    "type": "number (0–1)",
+    "default": "unset (the material preset's setting)",
+    "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the tint color in the glass body. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it."
+  },
+  {
+    "name": "refraction",
+    "type": "number (0–1)",
+    "default": "unset (the material preset's setting)",
+    "description": "Glass knob. How far the glass bends what is behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it."
+  },
+  {
+    "name": "frost",
+    "type": "number (0–1)",
+    "default": "unset (the material preset's setting)",
+    "description": "Glass knob. How much the glass blurs what is behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it."
+  },
+  {
+    "name": "tint-strength",
+    "type": "number (0–1)",
+    "default": "unset (the material preset's setting)",
+    "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color, the variant, or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it."
+  },
+  {
+    "name": "bezel",
+    "type": "number (0–1)",
+    "default": "unset (the material preset's setting)",
+    "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it."
+  },
+  {
+    "name": "contrast",
+    "type": "\"none\" | \"halo\"",
+    "default": "unset (protected)",
+    "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it."
+  }
+];
+
+const RENDERING_EVENT = {
+  "name": "droplet-renderingchange",
+  "description": "When the rendering tier, the effective quality, or the lens scale of the glass changes. It bubbles, crosses shadow roots, and cannot be canceled. It fires at most once per frame, after the paints. The glass guard can lower the quality and the lens scale. The renderingTier property describes the tiers, and the migration guide lists the reasons.",
+  "detail": "{ tier, quality, lensScale, reason }"
+};
+
+const LINK_ROWS = [
+  {
+    "name": "href",
+    "type": "string",
+    "default": "unset",
+    "description": "The address that the control opens. When you set it, the control is a link. A link does not submit a form. It has no effect on jelly-* tags."
+  },
+  {
+    "name": "target",
+    "type": "string",
+    "default": "unset",
+    "description": "The browsing context that opens the address, for example _blank. It has an effect only when href is set."
+  },
+  {
+    "name": "rel",
+    "type": "string",
+    "default": "unset",
+    "description": "The relationship between this page and the address. It has an effect only when href is set."
+  },
+  {
+    "name": "download",
+    "type": "string",
+    "default": "unset",
+    "description": "Tells the browser to download the address. The value is the suggested file name. It has an effect only when href is set."
+  }
+];
+
+const PANEL_COLOR = {
+  "name": "color",
+  "type": "string (any CSS color)",
+  "default": "unset (the surface token)",
+  "description": "On glass, the hue of the panel's tint. Matte ignores it."
+};
+
+const FLOATING_QUALITY = {
+  "name": "quality",
+  "type": "\"low\" | \"medium\" | \"high\"",
+  "default": "medium, or the nearest data-droplet-quality scope",
+  "description": "Caps the cost of glass. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, the glass panel blurs and bends the page at high and medium while it is open. At low, it never does."
+};
+
+const IN_FLOW_QUALITY = {
+  "name": "quality",
+  "type": "\"low\" | \"medium\" | \"high\"",
+  "default": "medium, or the nearest data-droplet-quality scope",
+  "description": "Caps the cost of glass. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, the glass panel blurs and bends the page at high at all times. At medium, it does so only while it changes size. At low, it never does."
+};
+
+const RENDERING_TIER = {
+  "name": "renderingTier",
+  "type": "\"lens\" | \"refract\" | \"mirror\" | \"blur\" | \"tint\" | \"opaque\" | null",
+  "description": "Read-only. How the glass renders. lens: the shader of a canvas given to registerBackdrop() draws the glass, which bends that canvas. refract: Chromium bends the page behind the glass. mirror: Firefox bends the marked elements behind the glass. blur: the glass blurs the page behind it and does not bend it. tinted, frosted, and seaglass also blur under lens, refract, and mirror. tint: the glass paints its fill, rim, and glare, and does not blur or bend what is behind it. opaque: forced colors or reduced transparency is on, so the page behind the glass does not show. null: the material is not glass, or the tag is jelly-*. Each change fires droplet-renderingchange. Its detail holds tier, quality, lensScale, and reason. The migration guide lists the reasons."
+};
+
 export const COMPONENTS = [
   {
     "tag": "droplet-theme",
@@ -89,6 +200,7 @@ export const COMPONENTS = [
     "summary": "A capsule-shaped soft-body button with a real native <button> inside for keyboard and screen-reader support.",
     "description": "The soft-body membrane is painted on a canvas behind a shadow-DOM <button>, so activation, focus and ARIA semantics are fully native. Pointer presses dent the membrane under the finger and follow it; Enter/Space squish it from the center. click events bubble out composed and type=\"submit\"/\"reset\" drive the owner <form> (the nearest ancestor, or the one named by form=), submitting with this button's name, value, and form* overrides. The host is form-associated, so :disabled matches it and a disabled <fieldset> disables it.",
     "attributes": [
+      ...LINK_ROWS,
       {
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
@@ -99,56 +211,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -282,6 +347,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "click",
         "description": "The native activation event from the inner button, re-targeted to the host (composed, bubbles). Fires on pointer tap or Enter/Space.",
@@ -289,10 +355,11 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "button",
         "type": "HTMLButtonElement",
-        "description": "The inner native shadow-DOM button (available after first connect)."
+        "description": "The inner native shadow-DOM button (available after first connect). While href is set, an <a> takes its place in the shadow root."
       }
     ],
     "methods": [
@@ -314,7 +381,7 @@ export const COMPONENTS = [
     "parts": [
       {
         "name": "button",
-        "description": "The inner native <button> element."
+        "description": "The inner native <button>, or the <a> that replaces it while href is set."
       },
       {
         "name": "droplet",
@@ -404,6 +471,7 @@ export const COMPONENTS = [
     "summary": "A compact square or round soft-body button sized for a single icon, named for screen readers via its label attribute.",
     "description": "A real <button> in the shadow DOM carries keyboard and ARIA semantics while the membrane is painted behind it. shape=\"circle\" reshapes the membrane into a full circle (radius = size / 2) in place — the box size is unchanged, so the canvas never flickers. Give every icon-only button a label so assistive technology has an accessible name.",
     "attributes": [
+      ...LINK_ROWS,
       {
         "name": "feel",
         "type": "string (a registered feel preset name; \"gel\", \"solid\", \"liquid\", \"goo\", \"plasma\", and \"gas\" are built in)",
@@ -414,56 +482,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -551,6 +572,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "click",
         "description": "The native activation event from the inner button, re-targeted to the host (composed, bubbles). Fires on pointer tap or Enter/Space.",
@@ -558,10 +580,11 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "button",
         "type": "HTMLButtonElement",
-        "description": "The inner native shadow-DOM button (available after first connect)."
+        "description": "The inner native shadow-DOM button (available after first connect). While href is set, an <a> takes its place in the shadow root."
       }
     ],
     "methods": [
@@ -583,7 +606,7 @@ export const COMPONENTS = [
     "parts": [
       {
         "name": "button",
-        "description": "The inner native <button> element."
+        "description": "The inner native <button>, or the <a> that replaces it while href is set."
       },
       {
         "name": "droplet",
@@ -679,56 +702,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -829,6 +805,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "checked",
         "type": "boolean",
@@ -856,6 +833,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "detail": "null",
@@ -980,56 +958,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -1175,6 +1106,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "input",
         "detail": "null",
@@ -1188,6 +1120,7 @@ export const COMPONENTS = [
     ],
     "slots": [],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "string",
@@ -1592,56 +1525,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -1736,6 +1622,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "checked",
         "type": "boolean",
@@ -1758,6 +1645,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "detail": "null",
@@ -1976,56 +1864,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -2153,6 +1994,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "input",
         "description": "Fired continuously as either bound changes from dragging or keyboard stepping. Composed and bubbling; read element.value for the \"low,high\" string.",
@@ -2165,6 +2007,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "string (read-only)",
@@ -2350,56 +2193,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -2476,6 +2272,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "string",
@@ -2493,6 +2290,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "detail": "{ value }",
@@ -2598,56 +2396,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -2748,6 +2499,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "description": "Fired when the user commits a selection (pointer click or Enter/Space on the active option). Composed and bubbling; read the new value from the element's value property.",
@@ -2755,6 +2507,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "description": "Gets the selected option's value ('' when nothing is selected); setting it selects the matching option or clears the selection when empty.",
@@ -2928,56 +2681,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -3095,6 +2801,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "input",
         "description": "Fired continuously while the value changes from dragging or keyboard stepping. Composed and bubbling; read element.value for the current value.",
@@ -3107,6 +2814,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "string",
@@ -3238,56 +2946,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -3382,6 +3043,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "checked",
         "type": "boolean",
@@ -3404,6 +3066,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "detail": "null",
@@ -3532,56 +3195,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -3706,6 +3322,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "input",
         "detail": "null",
@@ -3719,6 +3336,7 @@ export const COMPONENTS = [
     ],
     "slots": [],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "string",
@@ -3850,56 +3468,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -3960,7 +3531,7 @@ export const COMPONENTS = [
         "description": "Density scale."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "shake()",
@@ -3976,6 +3547,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "dismiss",
         "detail": "-",
@@ -4073,56 +3645,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -4214,14 +3739,14 @@ export const COMPONENTS = [
         "description": "Springs on a pointer press like droplet-button, and on Enter or Space while the badge has focus (give it a tabindex); Space never scrolls the page and a held key doesn't retrigger. It adds no role and fires no click, since a badge isn't a button: a press on a slotted link or button still reaches it. Also a squish property."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
         "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
-    "events": [],
+    "events": [RENDERING_EVENT],
     "slots": [
       {
         "name": "(default)",
@@ -4281,56 +3806,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -4418,6 +3896,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "number",
@@ -4435,7 +3914,7 @@ export const COMPONENTS = [
         "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
-    "events": [],
+    "events": [RENDERING_EVENT],
     "slots": [],
     "parts": [
       {
@@ -4476,56 +3955,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -4575,14 +4007,14 @@ export const COMPONENTS = [
         "description": "Preset sizes; any width/height set inline wins."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
         "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion."
       }
     ],
-    "events": [],
+    "events": [RENDERING_EVENT],
     "slots": [],
     "parts": [
       {
@@ -4618,56 +4050,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -4745,14 +4130,14 @@ export const COMPONENTS = [
         "description": "Accessible name (role=\"status\")."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
         "description": "Sends a wave both ways around the rim from at. at is an angle in radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. The fronts meet on the opposite side and rebound, and the feel’s bounce, viscosity, and spread carry them. A press or keyboard activation on a liquid, plasma, or gas control launches one. With no strength, a feel that launches no wave (gel, solid, goo) does not move. Pass a strength to ripple it, as in ripple(undefined, 1). A strength that is not a positive number does nothing. The call does nothing under reduced motion. It does nothing with type=\"dots\", which renders as SVG."
       }
     ],
-    "events": [],
+    "events": [RENDERING_EVENT],
     "slots": [],
     "parts": [
       {
@@ -4779,11 +4164,13 @@ export const COMPONENTS = [
     "summary": "Bubbly toast notifications that pop in from the inline-end and drift away — usually driven through the dropletToast() helper.",
     "description": "dropletToast(message, { tone, duration }) creates a shared <droplet-toaster> on <body> automatically; place one yourself to control stacking. The rail is an aria-live region and every toast carries a spoken tone prefix, so tone is never color-only. Each toast has a keyboard-reachable dismiss button and also dismisses on click or after its duration.",
     "attributes": [
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Rendering budget read from the element or the closest data-droplet-quality scope. Reported in Phase 1; nothing acts on it in this component yet."
+        "description": "Caps the cost of glass. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, a glass toast blurs and bends the page at high and medium while it shows. At low, it never does."
       },
       {
         "name": "position",
@@ -4792,14 +4179,14 @@ export const COMPONENTS = [
         "description": "Which edge the stack grows from (logical inline-end side; mirrors in RTL)."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "push(message, { tone = \"info\", duration = 3500 })",
         "description": "Adds a toast; returns its element. duration 0 keeps it until dismissed. Also available globally as dropletToast(message, options)."
       }
     ],
-    "events": [],
+    "events": [RENDERING_EVENT],
     "slots": [],
     "parts": [
       {
@@ -4845,6 +4232,9 @@ export const COMPONENTS = [
     "group": "Surfaces",
     "summary": "Groups <droplet-collapsible> items; `single` mode bounces the others closed when one opens.",
     "attributes": [
+      IN_FLOW_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "single",
         "type": "boolean",
@@ -4856,7 +4246,7 @@ export const COMPONENTS = [
         "description": "Propagates to child collapsibles that haven't set their own."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "focus(options?)",
@@ -4864,6 +4254,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "toggle",
         "detail": "-",
@@ -4911,56 +4302,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -5015,7 +4359,7 @@ export const COMPONENTS = [
         "description": "Padding / radius / type scale."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "focus(options?)",
@@ -5027,6 +4371,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "click",
         "detail": "-",
@@ -5107,56 +4452,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -5249,6 +4547,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "selected",
         "type": "boolean",
@@ -5266,6 +4565,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "detail": "-",
@@ -5347,11 +4647,13 @@ export const COMPONENTS = [
     "summary": "A bouncy disclosure section: a header button springs its panel open and closed.",
     "description": "Proper disclosure semantics (aria-expanded, aria-controls, a named region) and exactly one `toggle` event per real state change. The chevron mirrors in RTL.",
     "attributes": [
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Rendering budget read from the element or the closest data-droplet-quality scope. Reported in Phase 1; nothing acts on it in this component yet."
+        "description": "Caps the cost of glass. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, the glass panel blurs and bends the page at high at all times. At medium, it does so only while it changes size. At low, it never does."
       },
       {
         "name": "open",
@@ -5366,6 +4668,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "open",
         "type": "boolean",
@@ -5383,6 +4686,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "toggle",
         "detail": "-",
@@ -5525,56 +4829,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -5639,7 +4896,7 @@ export const COMPONENTS = [
         "description": "Cap scale (24 / 28 / 34px tall)."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "ripple(at?, strength?)",
@@ -5647,6 +4904,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "click",
         "description": "Fires when a non-decorative keycap is activated from the keyboard: Enter on keydown, Space on keyup. A pointer click on the host is the ordinary native event.",
@@ -5781,56 +5039,9 @@ export const COMPONENTS = [
         "name": "quality",
         "type": "\"low\" | \"medium\" | \"high\" (accepts \"lo\" | \"med\" | \"md\" | \"hi\", canonicalized on connect)",
         "default": "medium, or the nearest data-droplet-quality scope",
-        "description": "Caps the cost of the physics. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins."
+        "description": "Caps the cost of the physics and of glass. low limits the membrane to 120 samples and 2 normal-blend passes. Inherits from the closest ancestor that carries data-droplet-quality, and the element attribute wins. With no registered backdrop under it, glass blurs and bends the page at high at all times. At medium, it does so only while the surface moves. At low, it never does."
       },
-      {
-        "name": "material",
-        "type": "string (a registered material preset; \"matte\", \"gloss\", \"smoked\", and \"lagoon\" are built in, and \"glass\" names one of the last two)",
-        "default": "matte, or the nearest data-droplet-material scope",
-        "description": "Sets how the surface takes light. matte is the default: it paints its fill unchanged until the page sets lights, then shades softly toward them. gloss adds a wet sheen and a rim on the lit edge, and it lights itself from above when the page sets no lights. clear, smoked, and lagoon are glass: clear bends the light at its edge and has no frost, smoked is dark frosted glass with light text, and lagoon is light frosted glass with dark text. glass is clear in both modes. Lights come from setLights() in the root import or from a data-droplet-light direction. An unknown name paints as matte with one console warning per name. Over a registered backdrop, glass in the same data-droplet-glass-group container merges with near glass at the same depth. Glass on the CSS path does not merge. Glass with no registered backdrop does not bend the page behind it, and smoked and lagoon blur it. In Firefox, add data-droplet-glass-source to each element that the glass must bend. In Chromium, call setGlassRefraction(true) from droplet-ui/backdrop. Safari does not bend the page."
-      },
-      {
-        "name": "gloss",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Material knob. How sharp the sheen of a lit material is. A low value is a broad wet glow, and a high value is a tighter highlight. On glass, it also sets the strength of the rim, the specular highlight, and the glow at the edge. 0.5 keeps the material preset's setting, and 1 is the sharpest. A jelly-* tag ignores it."
-      },
-      {
-        "name": "clarity",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How clear the glass is. It sets the density of the fill and of the glow from within. 0 is the densest fill, 0.5 keeps the preset's setting, and 1 is the clearest. With the default contrast, the fill never thins below the density that keeps text readable. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "refraction",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How far the glass bends the page behind it. 0 barely bends it, 0.5 keeps the preset's setting, and 1 bends it twice as far. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "frost",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How much the glass blurs the page behind it. 0 is almost clear, 0.5 keeps the preset's setting, and 1 blurs it four times as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "tint-strength",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. How strongly the fill color tints the glass. The hue comes from color or the palette accent. 0 is almost no tint, 0.5 keeps the preset's setting, and 1 tints it twice as much. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "bezel",
-        "type": "number (0–1)",
-        "default": "unset (the material preset's setting)",
-        "description": "Glass knob. The width of the curved edge that bends the light. 0 is almost no edge, 0.5 keeps the preset's setting, and 1 is twice as wide. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
-      {
-        "name": "contrast",
-        "type": "\"none\" | \"halo\"",
-        "default": "unset (protected)",
-        "description": "On glass, the fill thickens when it must to keep the label readable. The label ink changes between light and dark with what is behind the glass. \"halo\" keeps the glass as the look sets it. A ring of the other ink around each letter and icon keeps the label readable. A placeholder mixes the ink with the ring color. \"none\" stops the protection for this control. The ink changes for both values. Matte and gloss ignore it, and so does a jelly-* tag."
-      },
+      ...GLASS_ROWS,
       {
         "name": "softness",
         "type": "number (0–1)",
@@ -5875,6 +5086,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "value",
         "type": "string",
@@ -5911,6 +5123,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "copied",
         "detail": "{ text: string }",
@@ -6242,6 +5455,9 @@ export const COMPONENTS = [
     "summary": "Tabbed views: a sliding soft-body pill tab bar with real tablist semantics and panels that bounce in.",
     "description": "The tab bar is a <droplet-segmented roles=\"tablist\">, so tabs are announced as tabs with aria-selected. Panels are light-DOM <droplet-tab-panel> children; each panel is named after its tab label.",
     "attributes": [
+      IN_FLOW_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "value",
         "type": "string",
@@ -6255,6 +5471,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      { ...RENDERING_TIER, "description": RENDERING_TIER.description + " The inner tab bar has a separate tier. Its droplet-renderingchange event reaches a listener on the tabs element with the tabs element as its target. event.composedPath()[0] tells the two events apart." },
       {
         "name": "value",
         "type": "string",
@@ -6268,6 +5485,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "change",
         "detail": "{ value }",
@@ -6309,6 +5527,9 @@ export const COMPONENTS = [
     "summary": "A modal dialog that springs in with a jello pop, locks the page and returns focus on close.",
     "description": "While open it portals itself to <body>, freezes background scroll, inerts everything behind it (a true focus trap for keyboard and screen readers) and restores it all on close — even if removed mid-open. Modals stack: one opened from another is the only live one, and closing it restores the one beneath. Named by its label attribute or its first heading.",
     "attributes": [
+      FLOATING_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "intensity",
         "type": "number (0–1)",
@@ -6327,6 +5548,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "open",
         "type": "boolean",
@@ -6344,6 +5566,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "open",
         "detail": "-",
@@ -6410,6 +5633,9 @@ export const COMPONENTS = [
     "summary": "A floating slide-in sheet with a springy overshoot, from the inline-end, inline-start, or bottom.",
     "description": "side accepts logical end (default) / start — which mirror in RTL — plus physical right / left / bottom. Same modal plumbing as the dialog: portal, scroll lock, inert background, focus restore.",
     "attributes": [
+      FLOATING_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "intensity",
         "type": "number (0–1)",
@@ -6434,6 +5660,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "open",
         "type": "boolean",
@@ -6447,6 +5674,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "open",
         "detail": "-",
@@ -6508,6 +5736,9 @@ export const COMPONENTS = [
     "summary": "A dropdown action menu with roving focus and declarative light-DOM items.",
     "description": "Items are <droplet-menu-item> children, re-read on every open so dynamic additions always appear. Focus roves between rows (arrows wrap and skip disabled items); Escape or Tab closes and returns focus to the trigger.",
     "attributes": [
+      FLOATING_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "intensity",
         "type": "number (0–1)",
@@ -6528,6 +5759,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "trigger",
         "type": "Element",
@@ -6549,6 +5781,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "select",
         "detail": "{ value, item }",
@@ -6647,6 +5880,7 @@ export const COMPONENTS = [
     "group": "Overlays",
     "summary": "One entry inside <droplet-menu>: declarative value, disabled and danger states.",
     "attributes": [
+      ...LINK_ROWS,
       {
         "name": "value",
         "type": "string",
@@ -6699,6 +5933,9 @@ export const COMPONENTS = [
     "summary": "A click-triggered floating panel: non-modal, anchored to its trigger, dismissed by Escape or clicking outside.",
     "description": "On open, focus moves to the first focusable control in the content, or to the panel. On close, focus returns to the trigger, except when the trigger scrolled out of view. The trigger is resolved live from its slot, so swapping it never leaves a stale reference.",
     "attributes": [
+      FLOATING_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "intensity",
         "type": "number (0–1)",
@@ -6724,6 +5961,7 @@ export const COMPONENTS = [
       }
     ],
     "properties": [
+      RENDERING_TIER,
       {
         "name": "trigger",
         "type": "Element",
@@ -6745,6 +5983,7 @@ export const COMPONENTS = [
       }
     ],
     "events": [
+      RENDERING_EVENT,
       {
         "name": "open",
         "detail": "-",
@@ -6802,6 +6041,9 @@ export const COMPONENTS = [
     "summary": "A lightweight tooltip that anchors a themed bubble over its trigger on hover or keyboard focus.",
     "description": "The tooltip text is exposed as the trigger's accessible description via ARIA reflection (idrefs can't cross shadow roots). Escape dismisses without moving the pointer, and the bubble is hoverable (WCAG 1.4.13): it takes pointer events while shown and closes 200 ms after the pointer leaves both trigger and bubble (at once for touch). Opening another tooltip, by hover or focus, closes the open one at once, unless keyboard focus is holding it open. The bubble inverts with the theme and stays AA in both modes.",
     "attributes": [
+      FLOATING_QUALITY,
+      PANEL_COLOR,
+      ...GLASS_ROWS,
       {
         "name": "intensity",
         "type": "number (0–1)",
@@ -6826,7 +6068,7 @@ export const COMPONENTS = [
         "description": "Bubble scale."
       }
     ],
-    "properties": [],
+    "properties": [RENDERING_TIER],
     "methods": [
       {
         "signature": "show()",
@@ -6837,7 +6079,7 @@ export const COMPONENTS = [
         "description": "Hides the bubble and stops tracking."
       }
     ],
-    "events": [],
+    "events": [RENDERING_EVENT],
     "slots": [
       {
         "name": "(default)",

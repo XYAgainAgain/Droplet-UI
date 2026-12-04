@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { defineCompat } from '../../compat/index.js';
+import { GlassHost } from '../../element/glass.js';
 import { mount, settle } from '../../testing/index.js';
 
 import type { DropletCheckbox } from './index.js';
@@ -103,5 +104,27 @@ test('a jelly-* tag gets no held cue, even under a feel scope', async () => {
 
   expect(plain.pressKey).toBeNull();
   expect(scoped.pressKey).toBeNull();
+  host.remove();
+});
+
+test('on glass, a checked box or radio takes an accent tint under its mark and an unchecked one takes plain glass', async () => {
+  const accent = new Map<HTMLElement, boolean>();
+  const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation(function (this: GlassHost, input) {
+    accent.set(this.host, input.accent);
+    return false;
+  });
+  const host = mount(`
+    <droplet-checkbox material="glass" checked>A</droplet-checkbox>
+    <droplet-checkbox material="glass" indeterminate>B</droplet-checkbox>
+    <droplet-checkbox material="glass">C</droplet-checkbox>
+    <droplet-radio material="glass" checked>D</droplet-radio>
+    <droplet-radio material="glass">E</droplet-radio>
+  `);
+
+  await settle(16);
+
+  expect([...host.children].map((el) => accent.get(el as HTMLElement))).toEqual([true, true, false, true, false]);
+
+  paint.mockRestore();
   host.remove();
 });

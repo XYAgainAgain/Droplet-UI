@@ -76,6 +76,7 @@
   touch-action:   manipulation;
   user-select:    none;
   outline:        none;
+  text-decoration: none;
 }
 
 .item:hover,

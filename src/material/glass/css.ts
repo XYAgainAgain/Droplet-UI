@@ -1,6 +1,7 @@
 import type { RenderingTier } from '../../element/glass.js';
 import { prefersReducedMotion } from '../../utilities/motion.js';
 import { backdropProperty, engineOf } from './capability.js';
+import { claimSlot, filteredLayers, releaseSlot, trackFilter } from './guard.js';
 import { MAP_MAX_PX, maxPush, MIN_PUSH, takeMap } from './map.js';
 import type { MapShape, MapTicket } from './map.js';
 import { Mirror } from './mirror.js';
@@ -185,12 +186,10 @@ export function foldLayerTier (a: LayerTier | null, b: LayerTier | null): LayerT
   return RANK[a] >= RANK[b] ? a : b;
 }
 
-/** The seam for the cap on moving blurred layers: one claim per layer, released once when its filter leaves. Every claim holds until the cap lands. */
+/** The cap on moving blurred layers: a moving layer claims a slot, and gives it up when it rests or its filter leaves. */
 export const filterCap = {
-  claim (_layer: GlassLayer): boolean {
-    return true;
-  },
-  release (_layer: GlassLayer): void {},
+  claim: (layer: GlassLayer): boolean => claimSlot(layer),
+  release: (layer: GlassLayer): void => releaseSlot(layer),
 };
 
 const scratch: MapShape = { width: 0, height: 0, cx: 0, cy: 0, halfW: 0, halfH: 0, radius: 0, smoothing: 0, strength: 0, bezel: 0, ior: 1 };
@@ -199,13 +198,13 @@ const half = (v: number): number => Math.round(2 * v) / 2;
 
 const bendsAt = (glass: Readonly<GlassRecord>): boolean => half(glass.strength) > 0 && half(glass.bezel) > 0 && maxPush(half(glass.strength), Math.round(100 * glass.ior) / 100) > MIN_PUSH;
 
-/** True when a glass surface on the CSS path keeps a layer: it blurs, or its engine may bend the page through it. */
-export function layerWanted (glass: Readonly<GlassRecord>, doc: Document): boolean {
+/** True when a glass surface on the CSS path keeps a layer: it blurs, or its engine may bend the page through it. Gecko bends through its mirror, which a `floating` panel never builds. */
+export function layerWanted (glass: Readonly<GlassRecord>, doc: Document, floating = false): boolean {
   if (glass.blur > 0) return true;
 
   const engine = engineOf(doc);
 
-  return (engine === 'gecko' || refractEngine.of(doc) === 'blink') && bendsAt(glass);
+  return ((engine === 'gecko' && !floating) || refractEngine.of(doc) === 'blink') && bendsAt(glass);
 }
 
 const sameShape = (a: Readonly<MapShape>, b: Readonly<MapShape>): boolean => a.width === b.width && a.height === b.height && a.cx === b.cx && a.cy === b.cy && a.halfW === b.halfW && a.halfH === b.halfH && a.radius === b.radius && a.smoothing === b.smoothing && a.strength === b.strength && a.bezel === b.bezel && a.ior === b.ior;
@@ -214,10 +213,78 @@ const sameShape = (a: Readonly<MapShape>, b: Readonly<MapShape>): boolean => a.w
 export const refractEngine = { of: engineOf };
 
 const refracting = new WeakSet<Document>();
-// Each document's layers with the filter on, which the switch below reaches
-const filteredIn = new WeakMap<Document, Set<GlassLayer>>();
+const filteredIn = (doc: Document): ReadonlySet<GlassLayer> => filteredLayers(doc) as ReadonlySet<GlassLayer>;
 
-/** Turns refraction on or off for the glass layers in one document. Refraction works in Chromium only. The default is off, because refraction costs much more frame time than the blur. */
+// ms of no scroll before a layer bends again: longer than the gap between a wheel's or a fling's scroll events
+const SCROLL_SETTLE = 150;
+
+interface ScrollWatch {
+  scrolling: boolean;
+  last: number;
+  timer: number;
+  clock: Performance;
+  onScroll: () => void;
+}
+
+const scrollWatches = new WeakMap<Document, ScrollWatch>();
+
+/** Whether bending layers drop to the blur while their document scrolls; tests and benches turn it off. */
+export const scrollFallback = { on: true };
+
+/* True while a scroll holds the document's bending layers at the blur */
+export const scrollPaused = (doc: Document): boolean => scrollWatches.get(doc)?.scrolling === true;
+
+// Resting cards under a scroll run no engine tick, so the guard never sees what bending costs there
+function watchScroll (doc: Document): void {
+  if (scrollWatches.has(doc)) return;
+
+  // The watched window's clock, since an iframe's time origin is not the page's
+  const clock = doc.defaultView?.performance ?? performance;
+  const watch: ScrollWatch = { scrolling: false, last: 0, timer: 0, clock, onScroll: () => {
+    watch.last = clock.now();
+
+    if (watch.scrolling || !scrollFallback.on) return;
+
+    watch.scrolling = true;
+    relinkAll(doc);
+    settleLater(doc, watch, SCROLL_SETTLE);
+  } };
+
+  doc.addEventListener('scroll', watch.onScroll, { capture: true, passive: true });
+  scrollWatches.set(doc, watch);
+}
+
+function settleLater (doc: Document, watch: ScrollWatch, ms: number): void {
+  watch.timer = doc.defaultView?.setTimeout(() => {
+    const still = watch.clock.now() - watch.last;
+
+    if (still < SCROLL_SETTLE && scrollWatches.get(doc) === watch) {
+      settleLater(doc, watch, SCROLL_SETTLE - still);
+      return;
+    }
+
+    watch.scrolling = false;
+    relinkAll(doc);
+  }, ms) ?? 0;
+}
+
+function unwatchScroll (doc: Document): void {
+  const watch = scrollWatches.get(doc);
+
+  if (!watch) return;
+
+  doc.removeEventListener('scroll', watch.onScroll, { capture: true });
+  doc.defaultView?.clearTimeout(watch.timer);
+  scrollWatches.delete(doc);
+}
+
+function relinkAll (doc: Document): void {
+  causeTier('motion', () => {
+    for (const layer of [...filteredIn(doc)]) layer.relink();
+  });
+}
+
+/** Turns refraction on or off for the glass layers in one document. Only Chromium refracts. The default is off, because refraction costs much more frame time than the blur. A layer refracts only while its blur runs, as `quality` sets. While the document scrolls, a layer does not bend, and it bends again about 150 ms after the scroll stops. */
 export function setGlassRefraction (on: boolean, options: { document?: Document } = {}): void {
   const doc = options.document ?? (typeof document === 'undefined' ? null : document);
 
@@ -227,7 +294,7 @@ export function setGlassRefraction (on: boolean, options: { document?: Document 
   else refracting.delete(doc);
 
   // A resting host paints nothing, so each layer takes or drops its term here
-  for (const layer of [...filteredIn.get(doc) ?? []]) layer.relink();
+  for (const layer of [...filteredIn(doc)]) layer.relink();
 }
 
 /* A pinned layer's scrollport: client size and the paddings, CSS px */
@@ -243,17 +310,28 @@ interface Pane {
 export class GlassLayer {
 
   readonly el: HTMLDivElement;
+  readonly doc: Document;
   // True from hold(true) through a fade-out, until the layer strips
   filtered = false;
   // Called when a map's promise changes `tier`, which no paint sees
   onTier: (() => void) | null = null;
+  // Asks the host for the paint that claims a freed slot
+  wake: (() => void) | null = null;
+  // The host treats the surface as moving, so only a low cap stops its filter
+  moving = false;
   // The panel scrolls, so the layer is sticky at its scrollport
   readonly pinned: boolean;
 
   /* The panel's first child, painted under its content; a panel that is a stacking context and a containing block until remove() */
-  static inPanel (panel: HTMLElement): GlassLayer {
-    return new GlassLayer(panel, null);
+  /* A `floating` panel sits over the page, so it blurs what is under it and never mirrors a backdrop's canvas */
+  static inPanel (panel: HTMLElement, floating = false): GlassLayer {
+    const layer = new GlassLayer(panel, null);
+
+    layer.floating = floating;
+    return layer;
   }
+
+  private floating = false;
 
   /* place() sets the box */
   static before (anchor: Element): GlassLayer {
@@ -296,8 +374,10 @@ export class GlassLayer {
     }
   }
 
-  /* Turns the filter on or off; `fade` false strips at once, as a hidden panel or forced colors need */
-  hold (on: boolean, glass: Readonly<GlassRecord>, fade = true): void {
+  /* Turns the filter on or off; `fade` false strips at once, as a hidden panel or forced colors need. `slot`: the surface really moves, so its filter needs a slot */
+  hold (on: boolean, glass: Readonly<GlassRecord>, fade = true, moving = false, slot = moving): void {
+    if (!on || !slot) this.unqueue();
+
     if (!on) {
       this.off(fade);
       return;
@@ -307,6 +387,7 @@ export class GlassLayer {
     const blur  = `${layerBlur(glass)}px`;
 
     this.glass = glass;
+    this.moving = moving;
 
     if (blur !== this.blur) {
       this.blur = blur;
@@ -316,13 +397,17 @@ export class GlassLayer {
 
     this.chain();
 
-    if (!this.claimed) {
+    if (slot && !this.claimed) {
       this.claimed = filterCap.claim(this);
+      this.queued = !this.claimed;
 
       if (!this.claimed) {
         this.off(fade);
         return;
       }
+    } else if (!slot && this.claimed) {
+      this.claimed = false;
+      filterCap.release(this);
     }
 
     if (this.filtered && !this.out) {
@@ -339,13 +424,10 @@ export class GlassLayer {
     if (!this.filtered) {
       this.filtered = true;
 
-      let live = filteredIn.get(this.doc);
+      trackFilter(this, true);
+      watchScroll(this.doc);
 
-      if (!live) filteredIn.set(this.doc, live = new Set());
-
-      live.add(this);
-
-      if (engineOf(this.doc) === 'gecko') {
+      if (engineOf(this.doc) === 'gecko' && !this.floating) {
         this.mirror = new Mirror(this, this.doc);
         this.mirror.setBlur(this.blur);
       }
@@ -478,6 +560,7 @@ export class GlassLayer {
   }
 
   remove (): void {
+    this.unqueue();
     this.strip();
     this.el.remove();
 
@@ -493,12 +576,13 @@ export class GlassLayer {
     this.sized = null;
   }
 
-  private readonly doc: Document;
   private fade: Animation | null = null;
   // The running fade goes toward 0
   private out = false;
   private fadeFrom = 0;
   private claimed = false;
+  // Refused a slot, so the cap wakes it when one frees
+  private queued = false;
   // The filter is on at opacity 0 until the panel's entrance stops animating its opacity
   private waiting = false;
   // Rises on each strip, so a stale entrance wait does nothing
@@ -523,8 +607,9 @@ export class GlassLayer {
   private sized: ResizeObserver | null = null;
   private ticket: MapTicket | null = null;
   private want: MapShape | null = null;
-  // The url() term in the chain, '' for none
+  // The url() term in the chain, '' for none; the landed map's term, which a scroll holds back
   private term = '';
+  private landed = '';
   private clipVersion = -1;
   private store = new ClipStore();
   // Gecko's picture of the marked sources under the layer, alive while the filter is on
@@ -558,26 +643,34 @@ export class GlassLayer {
 
     const last = this.want;
 
-    if (last && sameShape(last, next)) return;
+    // The ticket stays through a scroll, so the map is not baked again when the scroll stops
+    if (last && sameShape(last, next)) {
+      this.show(scrollPaused(this.doc) ? '' : this.landed);
+      return;
+    }
 
     // A stretched map stays close while the shape sits the same way in the box; a moved one bends the wrong place
     const keep = !!last && next.cx - next.width / 2 === last.cx - last.width / 2 && next.cy - next.height / 2 === last.cy - last.height / 2;
     const ticket = takeMap(next, (term) => {
       if (this.ticket !== ticket) return;
       if (term === null) return this.fail();
-      if (term === this.term) return;
 
-      this.show(term);
-      this.onTier?.();
+      const before = this.term;
+
+      this.landed = term;
+      this.show(scrollPaused(this.doc) ? '' : term);
+      if (this.term !== before) this.onTier?.();
     });
 
     this.ticket?.release();
     this.ticket = ticket;
     this.want = { ...next };
 
-    if (ticket.failed) this.fail();
-    else if (ticket.term) this.show(ticket.term);
-    else if (!keep) this.show('');
+    if (ticket.failed) return this.fail();
+    if (ticket.term) this.landed = ticket.term;
+    else if (!keep) this.landed = '';
+
+    this.show(scrollPaused(this.doc) ? '' : this.landed);
   }
 
   // `want` stays, so the same shape is not asked for again
@@ -586,6 +679,7 @@ export class GlassLayer {
 
     this.ticket?.release();
     this.ticket = null;
+    this.landed = '';
     this.show('');
     if (had) this.onTier?.();
   }
@@ -594,7 +688,15 @@ export class GlassLayer {
     this.ticket?.release();
     this.ticket = null;
     this.want = null;
+    this.landed = '';
     this.show('');
+  }
+
+  private unqueue (): void {
+    if (!this.queued) return;
+
+    this.queued = false;
+    filterCap.release(this);
   }
 
   private show (term: string): void {
@@ -792,7 +894,9 @@ export class GlassLayer {
     if (!this.filtered) return;
 
     this.filtered = false;
-    filteredIn.get(this.doc)?.delete(this);
+
+    if (trackFilter(this, false) === 0) unwatchScroll(this.doc);
+
     this.unrefract();
     this.mirror?.dispose();
     this.mirror = null;

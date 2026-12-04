@@ -11,6 +11,8 @@ export interface GlassFillRecord {
 
 // Half a byte against the ink per channel, so an 8-bit composite still passes
 const ROUNDING = 0.5 / 255;
+// A saturated pixel rounds each channel, which can move its luminance past half a grey step
+const HEADROOM = 1 / 255;
 
 // A tone near FLOOR swings the fill from its floor toward 1 across a few bytes of backdrop
 const TONE_TARGET = 6;
@@ -37,13 +39,23 @@ function limitOf (ink: GlassInk, target: number): number {
   return ink === 'light' ? (li + 0.05) / target - 0.05 : target * (li + 0.05) - 0.05;
 }
 
+/** WCAG's contrast floor for large text: 24 px and up, or 18.66 px bold. */
+export const LARGE_FLOOR = 3;
+
 const LIMIT: Readonly<Record<GlassInk, number>> = { light: limitOf('light', FLOOR), dark: limitOf('dark', FLOOR) };
+const LARGE_LIMIT: Readonly<Record<GlassInk, number>> = { light: limitOf('light', LARGE_FLOOR), dark: limitOf('dark', LARGE_FLOOR) };
 
 /** The highest relative luminance under light ink that still passes once the composite rounds to 8 bits. */
-export const LIGHT_CEILING = linear(encode(LIMIT.light) - ROUNDING);
+export const LIGHT_CEILING = linear(encode(LIMIT.light) - HEADROOM);
 
 /** The lowest relative luminance under dark ink that still passes once the composite rounds to 8 bits. */
-export const DARK_FLOOR = linear(encode(LIMIT.dark) + ROUNDING);
+export const DARK_FLOOR = linear(encode(LIMIT.dark) + HEADROOM);
+
+/** LIGHT_CEILING for large text. */
+export const LIGHT_CEILING_LARGE = linear(encode(LARGE_LIMIT.light) - HEADROOM);
+
+/** DARK_FLOOR for large text. */
+export const DARK_FLOOR_LARGE = linear(encode(LARGE_LIMIT.dark) + HEADROOM);
 
 // sRGB-encoded blending, as CSS and canvas 2D composite; the clamp at 0 keeps luminance convex in alpha
 function compositeLuminance (ink: GlassInk, tone: RGB, back: RGB, alpha: number): number {
@@ -54,16 +66,16 @@ function compositeLuminance (ink: GlassInk, tone: RGB, back: RGB, alpha: number)
   return luma(scratch);
 }
 
-const clears = (ink: GlassInk, lum: number): boolean => (ink === 'light' ? lum <= LIMIT[ink] : lum >= LIMIT[ink]);
+const clears = (ink: GlassInk, lum: number, limit = LIMIT[ink]): boolean => (ink === 'light' ? lum <= limit : lum >= limit);
 
-const passesAt = (ink: GlassInk, tone: RGB, back: RGB, alpha: number): boolean => clears(ink, compositeLuminance(ink, tone, back, alpha));
+const passesAt = (ink: GlassInk, tone: RGB, back: RGB, alpha: number, limit = LIMIT[ink]): boolean => clears(ink, compositeLuminance(ink, tone, back, alpha), limit);
 
 // Infinity when no alpha passes
-function need (ink: GlassInk, floor: number, tone: RGB, backdrop: RGB): number {
+function need (ink: GlassInk, floor: number, tone: RGB, backdrop: RGB, limit = LIMIT[ink]): number {
   let lo = clamp01(floor);
 
-  if (passesAt(ink, tone, backdrop, lo)) return lo;
-  if (!passesAt(ink, tone, backdrop, 1)) return Infinity;
+  if (passesAt(ink, tone, backdrop, lo, limit)) return lo;
+  if (!passesAt(ink, tone, backdrop, 1, limit)) return Infinity;
 
   // Composite luminance is convex in alpha, so past a failing floor the passing alphas form one interval ending at 1
   let hi = 1;
@@ -71,7 +83,7 @@ function need (ink: GlassInk, floor: number, tone: RGB, backdrop: RGB): number {
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
 
-    if (clears(ink, compositeLuminance(ink, tone, backdrop, mid))) hi = mid;
+    if (clears(ink, compositeLuminance(ink, tone, backdrop, mid), limit)) hi = mid;
     else lo = mid;
   }
 
@@ -138,6 +150,20 @@ function shifted (back: RGB, by: number): RGB {
   for (let i = 0; i < 3; i++) scratchShift[i] = clamp01(back[i]! + by);
 
   return scratchShift;
+}
+
+/** The least alpha of the shadow color `halo` over `back` that holds `ink` at 4.5:1, or at LARGE_FLOOR for large text; 1 when full strength falls short. `back` moves `margin` toward the ink's failing side, past a byte of headroom. */
+export function shadeAlpha (ink: GlassInk, halo: RGB, back: RGB, large: boolean, margin = 0): number {
+  const by = margin + HEADROOM;
+
+  return Math.min(1, need(ink, 0, halo, shifted(back, ink === 'light' ? by : -by), large ? LARGE_LIMIT[ink] : LIMIT[ink]));
+}
+
+/** True when `ink` passes at the fill `fill` over `back`, with `back` moved `margin` toward that ink's failing side; 3:1 for `large` text, else 4.5:1. */
+export function passesBare (ink: GlassInk, fill: number, tone: RGB, back: RGB, margin = 0, large = false): boolean {
+  const floor = clamp01(fill);
+
+  return need(ink, floor, tone, shifted(back, ink === 'light' ? margin : -margin), large ? LARGE_LIMIT[ink] : LIMIT[ink]) <= floor;
 }
 
 /** True on the frame the ink flips, so the host writes INK_ATTRIBUTE then only. `darkest` and `brightest` bound what is behind the glass per channel; with nothing known, pass black and white. */
@@ -239,6 +265,13 @@ const toneClears = (ink: GlassInk, tone: RGB): boolean => {
 
   return ink === 'light' ? lum <= limitOf('light', TONE_TARGET) : lum >= limitOf('dark', TONE_TARGET);
 };
+
+/** The tint itself when either ink passes on it at full alpha, so an accent keeps its color; otherwise `boundTone()`. */
+export function accentTone (ink: GlassInk, tint: RGB): RGB {
+  const start: RGB = [clamp01(tint[0]), clamp01(tint[1]), clamp01(tint[2])];
+
+  return toneClears('light', start) || toneClears('dark', start) ? start : boundTone(ink, start);
+}
 
 /** Nearest OKLab lightness on the tint's hue where the ink passes at full alpha; allocates, so call it on tint change only. */
 export function boundTone (ink: GlassInk, tint: RGB): RGB {

@@ -60,6 +60,29 @@ function landing (a: DOMRect, f: { width: number; height: number }, side: Physic
   return { resolved, left, top };
 }
 
+// CSS anchor positioning moves the float in layout, so a scroll runs no script; Firefox warns about a scroll handler that moves one
+export function canAnchor (view: (Window & typeof globalThis) | null): boolean {
+  return !!view && 'showPopover' in view.HTMLElement.prototype && view.CSS.supports('position-try-fallbacks', 'flip-block');
+}
+
+const PLACEMENTS: ReadonlySet<string> = new Set<Placement>(['top', 'bottom', 'left', 'right', 'start', 'end']);
+
+export function isPlacement (value: unknown): value is Placement {
+  return typeof value === 'string' && PLACEMENTS.has(value);
+}
+
+// Physical fallbacks: flip-block and flip-inline mirror the wrong axis under a vertical writing mode
+const OPPOSITE: Record<PhysicalPlacement, PhysicalPlacement> = { top: 'bottom', bottom: 'top', left: 'right', right: 'left' };
+
+/* For a top-layer float with `position-anchor` set: the side, then the opposite side, then `last`, a `@position-try` name */
+export function anchorFloat (anchorEl: HTMLElement, floatEl: HTMLElement, placement: Placement = 'bottom', last = ''): void {
+  const side = resolvePlacement(isPlacement(placement) ? placement : 'top', anchorEl);
+  const style = floatEl.style;
+
+  style.setProperty('position-area', side);
+  style.setProperty('position-try-fallbacks', last ? `${OPPOSITE[side]}, ${last}` : OPPOSITE[side]);
+}
+
 // For a `position: fixed` float: flips when the preferred side clips, then clamps to the viewport
 export function placeAnchored (
   anchorEl: HTMLElement,

@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import { defineCompat } from '../../compat/index.js';
+import { GlassHost } from '../../element/glass.js';
 import { mount, settle } from '../../testing/index.js';
 
 import type { DropletSegmented } from './index.js';
@@ -112,5 +113,22 @@ test('a jelly-* tag gets no held cue, even under a feel scope', async () => {
 
   expect(plain.pressAlpha).toBe(0);
   expect(scoped.pressAlpha).toBe(0);
+  host.remove();
+});
+
+test('on glass, the pill paints opaque under its on-accent label', async () => {
+  const opaque = new Map<unknown, boolean>();
+  const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation((input) => {
+    opaque.set(input.body, input.opaque);
+    return false;
+  });
+  const host = mount('<droplet-segmented material="glass" value="a"><droplet-segment value="a">A</droplet-segment><droplet-segment value="b">B</droplet-segment></droplet-segmented>');
+  const el = host.firstElementChild as DropletSegmented;
+
+  await settle(16);
+
+  expect(opaque.get(el.pill)).toBe(true);
+
+  paint.mockRestore();
   host.remove();
 });

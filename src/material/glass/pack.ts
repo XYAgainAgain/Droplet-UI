@@ -4,7 +4,7 @@ import { DARK_FLOOR, LIGHT_CEILING } from './fill.js';
 import { lightLevel } from './paint.js';
 import { backdropBehind } from './registry.js';
 import type { BackdropClip, BackdropFrame } from './registry.js';
-import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NO_INK } from './shader/glsl.js';
+import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NO_INK, TEXT_HELP } from './shader/glsl.js';
 
 /** Floats per packed lens: the `uLens` block, then the draw box in CSS uv. */
 export const LENS_STRIDE = LENS_VEC4S * 4 + 4;
@@ -27,6 +27,8 @@ for (let m = 1; m <= MATE_CAP; m++) NECK.push(NECK[m - 1]! + (JOIN - NECK[m - 1]
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
+const FAR: readonly number[] = [1e6, 1e6, 1e6, 1e6];
+
 const darkest: [number, number, number] = [0, 0, 0];
 const brightest: [number, number, number] = [1, 1, 1];
 
@@ -36,9 +38,16 @@ export class LensPack {
   data = new Float32Array(LENS_STRIDE * 4);
   outlines: Array<Outline | null> = [null, null, null, null];
   depths = new Int32Array(4);
+  // 1 where the packed lens is pinned (BackdropLens.pinned)
+  pinned = new Uint8Array(4);
   count = 0;
-  // Per packed lens: its group, its bounds in canvas uv, and its clip in canvas uv (NaN without one)
+  // Per packed lens: its group, whether it bridges, its bounds in canvas uv, and its clip in canvas uv (NaN without one)
   private groups = new Float64Array(4);
+  private bridges = new Uint8Array(4);
+  private bridged = false;
+  // Per packed lens: its chosen mates, MATE_CAP slots each
+  private chosen = new Int32Array(4 * MATE_CAP);
+  private counts = new Int32Array(4);
   private bounds = new Float64Array(16);
   private clips = new Float64Array(16);
   private near = new Int32Array(MATE_CAP);
@@ -55,7 +64,7 @@ export class LensPack {
       const outline = lens.outline;
 
       if (this.count >= limit) break;
-      if (!outline.look || !outline.owner.isConnected || !outline.rect || outline.frameW <= 0 || outline.frameH <= 0 || outline.count > limit) continue;
+      if (!outline.look || !outline.owner.isConnected || !outline.rect || outline.frameW <= 0 || outline.frameH <= 0 || outline.count + outline.textTexels > limit) continue;
 
       this.grow(this.count + 1);
 
@@ -63,11 +72,17 @@ export class LensPack {
         this.outlines[this.count] = outline;
         this.depths[this.count] = outline.depth;
         this.groups[this.count] = lens.group ?? 0;
+        this.bridges[this.count] = lens.bridge ? 1 : 0;
+        this.pinned[this.count] = lens.pinned ? 1 : 0;
         this.count += 1;
       }
     }
 
     for (let i = this.count; i < this.outlines.length && this.outlines[i]; i++) this.outlines[i] = null;
+    this.bridged = false;
+    for (let i = 0; i < this.count; i++) this.bridged ||= this.bridges[i] === 1;
+    for (let i = 0; i < this.count; i++) this.choose(i, view!);
+    for (let i = 0; i < this.count; i++) this.mutual(i);
     for (let i = 0; i < this.count; i++) this.mate(i, view!);
 
     return valid;
@@ -77,7 +92,7 @@ export class LensPack {
   tableWidth (): number {
     let width = 0;
 
-    for (let i = 0; i < this.count; i++) width = Math.max(width, this.outlines[i]!.count);
+    for (let i = 0; i < this.count; i++) width = Math.max(width, this.outlines[i]!.count + this.outlines[i]!.textTexels);
 
     return width;
   }
@@ -94,17 +109,29 @@ export class LensPack {
     const data = new Float32Array(LENS_STRIDE * size);
     const depths = new Int32Array(size);
     const groups = new Float64Array(size);
+    const bridges = new Uint8Array(size);
+    const pinned = new Uint8Array(size);
+    const chosen = new Int32Array(size * MATE_CAP);
+    const counts = new Int32Array(size);
     const bounds = new Float64Array(4 * size);
     const clips = new Float64Array(4 * size);
 
     data.set(this.data);
     depths.set(this.depths);
     groups.set(this.groups);
+    bridges.set(this.bridges);
+    pinned.set(this.pinned);
+    chosen.set(this.chosen);
+    counts.set(this.counts);
     bounds.set(this.bounds);
     clips.set(this.clips);
     this.data = data;
     this.depths = depths;
     this.groups = groups;
+    this.bridges = bridges;
+    this.pinned = pinned;
+    this.chosen = chosen;
+    this.counts = counts;
     this.bounds = bounds;
     this.clips = clips;
 
@@ -207,7 +234,7 @@ export class LensPack {
       return false;
     }
 
-    // The clamp and the light cap hold the ink's premise whenever it is protected; the flatten runs only while the ink needs more than the floor
+    // The clamp needs a report; the ink's limit holds per pixel without one
     const protect = look.protect && backdropBehind(o, darkest, brightest);
     const d = this.data;
     const at = index * LENS_STRIDE;
@@ -237,7 +264,8 @@ export class LensPack {
     d[at + 22] = glass.fresnel;
     d[at + 23] = glass.glare;
     d[at + 24] = 0;
-    d[at + 25] = look.guard ? clamp(flatten, 0, 1) || 0 : 0;
+    // The flatten follows text shares, which the shaders zero with TEXT_HELP off; 0 also skips the mean pass
+    d[at + 25] = TEXT_HELP && look.guard ? clamp(flatten, 0, 1) || 0 : 0;
     d[at + 26] = o.count;
     d[at + 27] = index;
     d[at + 28] = dirX;
@@ -270,19 +298,16 @@ export class LensPack {
     d[at + 54] = brightest[2];
     d[at + 55] = 0;
     d.fill(0, at + 4 * MATE_SLOT, at + 4 * LENS_VEC4S);
-    d[at + 4 * LIMIT_SLOT] = !protect ? 0 : !look.ink ? NO_INK : look.ink === 'light' ? LIGHT_CEILING : -DARK_FLOOR;
+    d[at + 4 * LIMIT_SLOT] = !look.protect || !TEXT_HELP ? 0 : !look.ink ? NO_INK : look.ink === 'light' ? LIGHT_CEILING : -DARK_FLOOR;
     d[at + 4 * CORNER_SLOT] = o.rest.top;
     d[at + 4 * CORNER_SLOT + 1] = o.rest.side;
     d[at + 4 * CORNER_SLOT + 2] = o.rest.lTop;
     d[at + 4 * CORNER_SLOT + 3] = o.rest.lSide;
 
-    // With no region known, the whole body is label, and no more: a mate in the join's reach keeps its own guard
-    const label = o.label;
+    // With no text, or none measured yet, a box far off, which no pixel is near
+    const bounds = o.textBounds ?? FAR;
 
-    d[at + 4 * LABEL_SLOT] = label ? label[0] : -o.halfW;
-    d[at + 4 * LABEL_SLOT + 1] = label ? label[1] : -o.halfH;
-    d[at + 4 * LABEL_SLOT + 2] = label ? label[2] : o.halfW;
-    d[at + 4 * LABEL_SLOT + 3] = label ? label[3] : o.halfH;
+    for (let c = 0; c < 4; c++) d[at + 4 * LABEL_SLOT + c] = bounds[c]!;
 
     // Only while the host leaves them to the lens; until then the canvas paints the fill and its own highlights
     if (o.handed) {
@@ -333,18 +358,18 @@ export class LensPack {
     return true;
   }
 
-  /* Copies the nearest members of the lens's group at its depth into its mate slots, nearest first and the lower index on a tie */
-  private mate (index: number, view: DOMRectReadOnly): void {
+  /* Picks the nearest members of the lens's group at its depth, nearest first and the lower index on a tie; a bridge pairs with every lens at its depth */
+  private choose (index: number, view: DOMRectReadOnly): void {
     const group = this.groups[index]!;
+    const bridge = this.bridges[index] === 1;
     let found = 0;
 
-    this.outlines[index]!.mates = 0;
-
-    if (group !== 0) {
+    if (group !== 0 || this.bridged) {
       const b = 4 * index;
 
       for (let j = 0; j < this.count; j++) {
-        if (j === index || this.groups[j] !== group || this.depths[j] !== this.depths[index]) continue;
+        if (j === index || this.depths[j] !== this.depths[index]) continue;
+        if (!(bridge || this.bridges[j] === 1 || (group !== 0 && this.groups[j] === group))) continue;
 
         const c = 4 * j;
         const gx = Math.max(0, this.bounds[c]! - this.bounds[b + 2]!, this.bounds[b]! - this.bounds[c + 2]!) * view.width;
@@ -368,6 +393,34 @@ export class LensPack {
       }
     }
 
+    this.counts[index] = found;
+    for (let m = 0; m < found; m++) this.chosen[index * MATE_CAP + m] = this.near[m]!;
+  }
+
+  /* Keeps a mate only when it picked this lens too: a member gives up the pixels a mate's field wins, so that mate must evaluate it there */
+  private mutual (index: number): void {
+    let kept = 0;
+
+    for (let m = 0; m < this.counts[index]!; m++) {
+      const j = this.chosen[index * MATE_CAP + m]!;
+      let back = false;
+
+      for (let n = 0; n < this.counts[j]! && !back; n++) back = this.chosen[j * MATE_CAP + n] === index;
+      if (back) this.chosen[index * MATE_CAP + kept++] = j;
+    }
+
+    this.counts[index] = kept;
+  }
+
+  /* Copies the chosen mates into the lens's mate slots and grows its draw box by the neck */
+  private mate (index: number, view: DOMRectReadOnly): void {
+    const bridge = this.bridges[index] === 1;
+    const found = this.counts[index]!;
+
+    this.outlines[index]!.mates = 0;
+
+    for (let m = 0; m < found; m++) this.near[m] = this.chosen[index * MATE_CAP + m]!;
+
     if (found === 0) {
       return;
     }
@@ -375,7 +428,8 @@ export class LensPack {
     const d = this.data;
     const at = index * LENS_STRIDE + 4 * MATE_SLOT;
 
-    d[at] = found;
+    // A negative count marks a bridge, which the shaders read as its sign
+    d[at] = bridge ? -found : found;
     this.outlines[index]!.mates = found;
 
     for (let m = 0; m < found; m++) {

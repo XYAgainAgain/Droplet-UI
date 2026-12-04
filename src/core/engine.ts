@@ -111,7 +111,7 @@ class DropletEngine {
     this.deferred.delete(component);
   }
 
-  // dt is capped so a background-tab pause never becomes one giant step
+  // dt is capped so a background-tab pause never becomes one giant step; mirrors isFrame() in material/glass/guard.ts
   loop (now: number): void {
     const elapsed = (now - this.lastTime) / 1000;
     const dt      = clamp(elapsed, 0, 0.033);

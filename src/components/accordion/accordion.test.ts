@@ -64,7 +64,7 @@ test('a glass slab gives its ink to an item on it, and a host with a fill betwee
   defineCompat({ strict: false });
 
   const host = mount(`
-    <droplet-accordion material="smoked">
+    <droplet-accordion material="tinted">
       <droplet-collapsible open id="slab"><span slot="header">On the slab</span>1</droplet-collapsible>
       <droplet-collapsible open>
         <span slot="header">Holds a card and a dialog</span>

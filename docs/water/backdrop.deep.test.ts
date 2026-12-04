@@ -4,7 +4,7 @@ import type { DropletElement } from 'droplet-ui';
 import { LIGHT_STEP, lightsMoved, lightsOf, mountWater } from './backdrop.js';
 
 type Mounted = Awaited<ReturnType<typeof mountWater>>;
-interface Entry { now: number; lenses: number; water: string; pass: string; renderer: { kind: string; canvas: HTMLCanvasElement } | null }
+interface Entry { now: number; lenses: number; water: string; pass: string; renderer: { kind: string; canvas: HTMLCanvasElement } | null; layers: HTMLCanvasElement[] | null }
 interface Shot { entry: Entry; data: Uint8ClampedArray; width: number; height: number; scale: number }
 interface Box { left: number; top: number; right: number; bottom: number }
 
@@ -31,15 +31,19 @@ const frames = (count: number): Promise<void> => new Promise((resolve) => {
   requestAnimationFrame(tick);
 });
 
-// Inside the render, since a later task can see a cleared WebGL drawing buffer
+// Inside the render, since a later task can see a cleared WebGL drawing buffer; the WebGPU lens layers go over the water
 function capture (entry: Entry): Shot {
   const canvas = entry.renderer!.canvas;
-  const copy = document.createElement('canvas');
-  copy.width = canvas.width;
-  copy.height = canvas.height;
-  const context = copy.getContext('2d', { willReadFrequently: true })!;
-  context.drawImage(canvas, 0, 0);
-  const { data, width, height } = context.getImageData(0, 0, copy.width, copy.height);
+  const sized = (opts?: CanvasRenderingContext2DSettings): CanvasRenderingContext2D => Object.assign(document.createElement('canvas'), { width: canvas.width, height: canvas.height }).getContext('2d', opts)!;
+  // A CPU-backed 2D canvas reads a premultiplied WebGPU canvas as empty in Chromium, so the layers meet on a GPU-backed one first
+  // A WebGPU canvas not drawn in this frame reads as empty, and the water canvas holds the scene target's upsample
+  if (entry.layers) (entry.renderer as unknown as { showScene(): boolean }).showScene();
+  const mix = sized();
+  mix.drawImage(canvas, 0, 0);
+  for (const layer of entry.layers ?? []) mix.drawImage(layer, 0, 0);
+  const context = sized({ willReadFrequently: true });
+  context.drawImage(mix.canvas, 0, 0);
+  const { data, width, height } = context.getImageData(0, 0, canvas.width, canvas.height);
   return { entry, data, width, height, scale: width / canvas.getBoundingClientRect().width };
 }
 
@@ -84,9 +88,11 @@ function meanLuma (s: Shot): number {
   return sum / (s.data.length / 4);
 }
 
-function throwOnce (target: Record<string, unknown>, name: string): () => void {
+// `only` picks the call to break; the rest pass through
+function throwOnce (target: Record<string, unknown>, name: string, only: () => boolean = () => true): () => void {
   const original = target[name] as (...args: unknown[]) => unknown;
-  target[name] = function (this: unknown) {
+  target[name] = function (this: unknown, ...args: unknown[]) {
+    if (!only()) return original.apply(this, args);
     target[name] = original;
     throw new Error('test: the lens pass breaks');
   };
@@ -233,7 +239,8 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       const report = window.reportError;
       window.reportError = (err: unknown) => { reported.push(err); };
       const undo = renderer.gl
-        ? throwOnce(renderer.gl as unknown as Record<string, unknown>, 'drawArrays')
+        // The scene bounds draw into a framebuffer of their own, so only the pass's draw onto the canvas breaks
+        ? throwOnce(renderer.gl as unknown as Record<string, unknown>, 'drawArrays', () => renderer.gl!.getParameter(renderer.gl!.DRAW_FRAMEBUFFER_BINDING) === null)
         : throwOnce(renderer.device as unknown as Record<string, unknown>, 'createCommandEncoder');
       try {
         const broken = await shoot(water!, (e) => e.pass !== 'skipped' && e.pass !== 'none', () => { card.style.left = '44px'; });

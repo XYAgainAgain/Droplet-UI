@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest';
 
+import { GlassHost } from '../../element/glass.js';
 import { mount, settle } from '../../testing/index.js';
 
 import type { DropletIconButton } from './index.js';
@@ -246,5 +247,27 @@ test('centers the icon on the button and the button on the canvas at every size,
     }
   }
 
+  host.remove();
+});
+
+test('on glass, an accent, intent, or picked fill takes an accent tint as on a button, and a neutral fill takes plain glass', async () => {
+  const accent = new Map<HTMLElement, boolean>();
+  const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation(function (this: GlassHost, input) {
+    accent.set(this.host, input.accent);
+    return false;
+  });
+  const host = mount(`
+    <droplet-icon-button material="glass" label="A">+</droplet-icon-button>
+    <droplet-icon-button material="glass" variant="platinum" label="B">+</droplet-icon-button>
+    <droplet-icon-button material="glass" variant="platinum" intent="danger" label="C">+</droplet-icon-button>
+    <droplet-icon-button material="glass" intent="neutral" label="D">+</droplet-icon-button>
+    <droplet-icon-button material="glass" variant="graphite" color="#d0f" label="E">+</droplet-icon-button>
+  `);
+
+  await settle(20);
+
+  expect([...host.children].map((el) => accent.get(el as HTMLElement))).toEqual([true, false, true, false, true]);
+
+  paint.mockRestore();
   host.remove();
 });

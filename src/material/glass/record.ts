@@ -60,12 +60,17 @@ export const CLEAR: Readonly<GlassRecord> = Object.freeze({
   ...LIGHT, glare: 0.9, ink: 'light',
 });
 
-export const SMOKED: Readonly<GlassRecord> = Object.freeze({
+export const TINTED: Readonly<GlassRecord> = Object.freeze({
   strength: 110, bezel: 70, ior: 1.5, dispersion: 4, blur: 8, blurEdge: 1, tint: 0.15, body: 0.1, fill: 0.1,
   ...LIGHT, glare: 0.6, ink: 'light',
 });
 
-export const LAGOON: Readonly<GlassRecord> = Object.freeze({
+export const FROSTED: Readonly<GlassRecord> = Object.freeze({
+  strength: 70.71, bezel: 20, ior: 1.4, dispersion: 4, blur: 7, blurEdge: 1, tint: 0, body: 0, fill: 0,
+  ...LIGHT, glare: 0.75, ink: 'dark',
+});
+
+export const SEAGLASS: Readonly<GlassRecord> = Object.freeze({
   strength: 60, bezel: 44, ior: 1.5, dispersion: 3.5, blur: 5, blurEdge: 1, tint: 0.15, body: 0.05, fill: 0.1,
   ...LIGHT, glare: 0.6, ink: 'dark',
 });

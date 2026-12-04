@@ -7,7 +7,7 @@ import '../../testing/define-all.js';
 
 import { INK_ATTRIBUTE } from './ink.js';
 import { Outline } from './outline.js';
-import { backdropBehind, glassStyleChanged, lensDrawn, lensesDrawn, outlineChanged, outlineCovered, outlinesIn, publishOutline, registerBackdrop, unpublishOutline } from './registry.js';
+import { backdropBehind, chargeGpu, chargePass, glassStyleChanged, lensDrawn, lensesDrawn, outlineChanged, outlineCovered, outlinesIn, publishOutline, registerBackdrop, takeGlassCost, unpublishOutline } from './registry.js';
 import type { BackdropClip, BackdropFrame, BackdropHandle } from './registry.js';
 
 const engineState = engine as unknown as { running: boolean };
@@ -72,6 +72,37 @@ const CANVAS = '<canvas style="position:fixed;left:0;top:0;width:400px;height:30
 const box = (style: string): string => `<div style="position:fixed;${style};width:80px;height:40px;border-radius:12px"></div>`;
 
 describe('the backdrop registry', () => {
+
+  test('each GPU time stays with its backdrop, and a sample sums the backdrops that drew', async () => {
+    const host = track(CANVAS + CANVAS);
+    const frames: BackdropFrame[] = [];
+    const a = record(host.children[0] as HTMLCanvasElement, undefined, (frame) => { frames[0] = frame; });
+
+    record(host.children[1] as HTMLCanvasElement, undefined, (frame) => { frames[1] = frame; });
+    await until(() => frames.length === 2 && !!frames[0]);
+
+    const cost = { mainMs: 0, drew: false, gpuMs: 0, untimed: false };
+    const take = (): number[] => {
+      takeGlassCost(document, performance.now(), cost);
+      return [cost.mainMs, cost.gpuMs, Number(cost.untimed)];
+    };
+
+    take();
+    chargePass(frames[1]!, 1, true);
+    chargeGpu(frames[1]!, 0.25);
+    chargePass(frames[0]!, 1, true);
+    chargeGpu(frames[0]!, 0.5);
+    expect(take()).toEqual([2, 0.75, 0]);
+
+    // A removed backdrop's time is not charged to another's draw
+    a.handle.unregister();
+    chargePass(frames[1]!, 1, true);
+    expect(take()).toEqual([1, 0.25, 0]);
+
+    // A drawing backdrop with no time leaves the sample untimed
+    chargePass(frames[1]!, 1, false);
+    expect(take()).toEqual([1, 0, 0]);
+  });
 
   test('a covered outline leaves the CSS path, and unregistering gives it back at once', async () => {
     const host = track(CANVAS + box('left:20px;top:20px') + box('left:20px;top:340px'));
@@ -299,7 +330,7 @@ describe('the backdrop registry', () => {
   });
 
   test('a lens follows a glass dialog panel that fades in inside its shadow root', async () => {
-    const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-dialog material="smoked"><p>Body</p></droplet-dialog>');
+    const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-dialog material="tinted"><p>Body</p></droplet-dialog>');
     const dialog = host.querySelector('droplet-dialog') as HTMLElement & { open: boolean };
     const seen: number[] = [];
 
@@ -563,6 +594,26 @@ describe('the backdrop registry', () => {
     await change(() => pair.setAttribute('data-droplet-glass-group', ''), ([ga, gb]) => ga !== 0 && ga === gb);
     await change(() => pair.removeAttribute('data-droplet-glass-group'), ([ga, gb]) => ga === 0 && gb === 0);
     await change(() => marked.append(pair.children[0]!), ([ga, gb, gc]) => ga !== 0 && ga === gc && gb === 0);
+  });
+
+  test('pins fixed glass and glass in a stuck sticky box, draws pinned lenses last at one depth, and hands over the scroll offset', async () => {
+    const host = track(CANVAS + '<div style="position:absolute;left:20px;top:60px;width:80px;height:40px"></div>' + box('left:110px;top:20px')
+      + '<div style="height:30px"></div><div style="position:sticky;top:0;height:50px"><div style="margin-left:220px;width:80px;height:40px"></div></div><div style="height:3000px"></div>');
+    const [scrolled, fixed, sticky] = [plain(host.children[1]!), plain(host.children[2]!), plain(host.children[4]!.firstElementChild!)];
+    const seen = { pinned: [] as boolean[], first: null as Outline | null, scrollY: NaN };
+
+    record(host.firstElementChild as HTMLCanvasElement, undefined, (frame) => {
+      seen.pinned = [scrolled, fixed, sticky].map((o) => frame.lenses.find((l) => l.outline === o)?.pinned ?? false);
+      seen.first = frame.lenses[0]?.outline ?? null;
+      seen.scrollY = frame.scrollY ?? NaN;
+    });
+    cleanup.push(() => scrollTo(0, 0));
+
+    scrollTo(0, 0);
+    await until(() => seen.pinned.join() === 'false,true,false' && seen.scrollY === 0);
+    scrollTo(0, 50);
+    await until(() => seen.pinned.join() === 'false,true,true' && seen.scrollY === scrollY && scrollY > 40);
+    expect(seen.first).toBe(scrolled);
   });
 
   test('grouped glass buttons with no backdrop take the same tier as ungrouped ones', async () => {

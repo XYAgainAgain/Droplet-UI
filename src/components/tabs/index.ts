@@ -89,8 +89,11 @@ export class DropletTabPanel extends DropletPlainElement {
  *
  * @attr {string} value - The active panel's value.
  * @attr {"small"|"medium"|"large"} size - Tab-bar size.
+ * @attrset color
+ * @attrset glass
  *
  * @fires change - With `detail.value` when the active tab changes.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart tabs - The inner segmented tab bar.
  */

@@ -75,6 +75,8 @@ export type PressMode = 'native' | 'uncaptured' | 'button';
 export interface PressOptions extends WirePressOptions {
   /* Overrides `native` */
   mode?: PressMode;
+  /* Link semantics: Enter presses, Space neither presses nor activates */
+  enterOnly?: boolean;
   // The rest apply in button mode only
   /* Runs on Enter keydown and on an uncanceled Space keyup */
   activate?: (key: 'Enter' | ' ') => void;
@@ -97,6 +99,7 @@ export interface PressOptions extends WirePressOptions {
 }
 
 const isPressKey = (event: KeyboardEvent): boolean => event.key === 'Enter' || event.key === ' ';
+const isEnter = (event: KeyboardEvent): boolean => event.key === 'Enter';
 
 // One pointer at a time; capture loss releases
 export class PressController {
@@ -135,7 +138,7 @@ export class PressController {
   }
 
   wire (element: HTMLElement, options: PressOptions = {}): void {
-    const { keyboard = true, disabled = () => this.host.hasAttribute('disabled'), native = true } = options;
+    const { keyboard = true, disabled = () => this.host.hasAttribute('disabled'), native = true, enterOnly = false } = options;
     const mode = options.mode ?? (native ? 'native' : 'uncaptured');
 
     // Runs while the old mode, element, and release are still set
@@ -154,29 +157,30 @@ export class PressController {
     if (mode === 'button') {
       this.wireButton(element, disabled, options, this.wiring.signal);
     } else {
-      this.wireNative(element, disabled, keyboard, mode === 'native', this.wiring.signal);
+      this.wireNative(element, disabled, keyboard, mode === 'native', this.wiring.signal, enterOnly ? isEnter : isPressKey);
     }
   }
 
-  // wire()'s capture lets a release outside the button click it, so that click is canceled
+  // wire()'s capture lets a release outside the button click it, so that click is canceled; a later call moves the guard
   guard (button: HTMLElement): void {
+    // The click is composed, so the host needs the guard too; one listener reference, so a repeat call adds nothing
+    if (!this.guarded) this.host.addEventListener('click', this.cancelOutsideRelease, { capture: true });
+
+    this.guarded?.removeEventListener('click', this.cancelOutsideRelease);
     this.guarded = button;
-
-    // detail is 0 on a keyboard or click() activation, and a click outside the button isn't the released one
-    const cancelOutsideRelease = (event: Event): void => {
-      if (!this.cancelClick || (event as MouseEvent).detail === 0 || !event.composedPath().includes(button)) {
-        return;
-      }
-
-      this.cancelClick = false;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    };
-
-    // The click is composed, so the host needs the guard too
-    button.addEventListener('click', cancelOutsideRelease);
-    this.host.addEventListener('click', cancelOutsideRelease, { capture: true });
+    button.addEventListener('click', this.cancelOutsideRelease);
   }
+
+  // detail is 0 on a keyboard or click() activation, and a click outside the button isn't the released one
+  private readonly cancelOutsideRelease = (event: Event): void => {
+    if (!this.cancelClick || (event as MouseEvent).detail === 0 || !this.guarded || !event.composedPath().includes(this.guarded)) {
+      return;
+    }
+
+    this.cancelClick = false;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
 
   cancel (keepGuard = false): void {
     const held = this.held;
@@ -255,7 +259,7 @@ export class PressController {
     this.fallback = undefined;
   }
 
-  private wireNative (element: HTMLElement, disabled: () => boolean, keyboard: boolean, native: boolean, signal: AbortSignal): void {
+  private wireNative (element: HTMLElement, disabled: () => boolean, keyboard: boolean, native: boolean, signal: AbortSignal, pressKey = isPressKey): void {
     const host = this.host;
 
     element.addEventListener('pointerdown', (event) => {
@@ -313,7 +317,7 @@ export class PressController {
     }
 
     element.addEventListener('keydown', (event) => {
-      if (!isPressKey(event)) {
+      if (!pressKey(event)) {
         return;
       }
 
@@ -337,7 +341,7 @@ export class PressController {
 
     // release() kicks the body, so a keyup with nothing held skips it
     element.addEventListener('keyup', (event) => {
-      if (!isPressKey(event) || !this.key) {
+      if (!pressKey(event) || !this.key) {
         return;
       }
 

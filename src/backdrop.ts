@@ -7,6 +7,7 @@ export { lensesDrawn, registerBackdrop } from './material/glass/registry.js';
 export type { BackdropApi, BackdropClip, BackdropFrame, BackdropHandle, BackdropLens, RegisterBackdropOptions } from './material/glass/registry.js';
 export type { Outline } from './material/glass/outline.js';
 export { setGlassRefraction } from './material/glass/css.js';
+export { setGlassGuard } from './material/glass/guard.js';
 
 export { createGlassPass } from './material/glass/pass-gl.js';
 export type { GlassPass, GlassPassInput, GlassPassResult } from './material/glass/pass-gl.js';

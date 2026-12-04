@@ -8,7 +8,7 @@ import { lightBehind } from './paint.js';
 import type { KeyLight } from './paint.js';
 import { GLASS_FIELDS } from './record.js';
 import type { GlassInk, GlassRecord } from './record.js';
-import { backdropBehind, lensDrawn, outlineChanged } from './registry.js';
+import { backdropBehind, lensDrawn, outlineChanged, outlineCovered } from './registry.js';
 import type { GlassLook, Outline } from './outline.js';
 
 const BLACK: RGB = [0, 0, 0];
@@ -53,7 +53,7 @@ function leaveInFlow (reader: GlassReader, doc: Document): void {
 }
 
 // Mirrors tinted() in shader/glsl.ts; sRGB-encoded, clamped as the lens's output is
-function tinted (look: GlassLook, c: number, ch: number): number {
+export function tinted (look: GlassLook, c: number, ch: number): number {
   const { glass, tint } = look;
   const w = Math.min(1, Math.max(0, glass.tint * 0.8 + glass.body));
   const v = c * (1 - w) + tint[ch]! * w;
@@ -151,10 +151,12 @@ export class GlassReader {
 
   darkest: RGB = BLACK;
   brightest: RGB = WHITE;
+  // Set per paint by a canvas host whose body floats over the page, which reads as floating
+  lifted = false;
   // The last bounds came from a backdrop's report
   reported = false;
 
-  /* `wake` asks the host for a step; `extra` runs first in each of the host's measure phases. A `floating` host never reads the page */
+  /* `wake` asks the host for a step; `extra` runs first in each of the host's measure phases. A `floating` host reads no page, report, or light: it takes black to white */
   constructor (readonly host: Element, private readonly wake: () => void, private readonly extra?: () => void, readonly floating = false) {
     this.doc = host.ownerDocument;
     this.measure = watchMeasure(this.doc, this.onMeasure);
@@ -184,7 +186,7 @@ export class GlassReader {
     this.measure.queue();
   }
 
-  /* A registered backdrop's report stands alone; otherwise every known source widens the bounds. `veil` composites over either */
+  /* A registered backdrop's report stands alone, and its absence is the widest spread; otherwise every known source widens the bounds. `veil` composites over either */
   behind (lights: readonly Light[] | null, outline: Outline | undefined, veil: Veil | null = null): void {
     if (lights !== this.lightsSeen) {
       this.lightsSeen = lights;
@@ -196,7 +198,8 @@ export class GlassReader {
     let darkest: RGB   = BLACK;
     let brightest: RGB = WHITE;
 
-    this.reported = outline !== undefined && backdropBehind(outline, this.drawnDark, this.drawnBright);
+    // A floating panel sits over page content that no backdrop report describes
+    this.reported = !this.floating && !this.lifted && outline !== undefined && backdropBehind(outline, this.drawnDark, this.drawnBright);
 
     if (this.reported) {
       const look = outline!.look;
@@ -211,19 +214,13 @@ export class GlassReader {
 
       darkest = this.drawnDark;
       brightest = this.drawnBright;
-    } else if (this.lit && this.paged) {
-      for (let c = 0; c < 3; c++) {
-        this.bothDark[c] = Math.min(this.litDark[c]!, this.page[c]!);
-        this.bothBright[c] = Math.max(this.litBright[c]!, this.page[c]!);
-      }
-
-      darkest = this.bothDark;
-      brightest = this.bothBright;
-    } else if (this.lit) {
-      darkest = this.litDark;
-      brightest = this.litBright;
-    } else if (this.paged) {
-      darkest = brightest = this.page;
+    } else if (outline !== undefined && outlineCovered(outline)) {
+      // As reflatten() in registry.ts: the page color says nothing about the canvas over it
+    } else if (this.floating || this.lifted) {
+      // Nor do lights
+    } else if (this.estimate()) {
+      darkest = this.estimated.darkest;
+      brightest = this.estimated.brightest;
     }
 
     // The scrim lies between the panel and any source, a backdrop's canvas included; sRGB-encoded source-over, as the browser blends it
@@ -278,6 +275,30 @@ export class GlassReader {
   private bothBright: [number, number, number] = [1, 1, 1];
   private veiledDark: [number, number, number] = [0, 0, 0];
   private veiledBright: [number, number, number] = [1, 1, 1];
+
+  /** The bounds the page and lights give, as for a host with no backdrop; false when neither is known. Fills `estimated` */
+  estimate (): boolean {
+    const out = this.estimated;
+
+    if (this.lit && this.paged) {
+      for (let c = 0; c < 3; c++) {
+        this.bothDark[c] = Math.min(this.litDark[c]!, this.page[c]!);
+        this.bothBright[c] = Math.max(this.litBright[c]!, this.page[c]!);
+      }
+
+      out.darkest = this.bothDark;
+      out.brightest = this.bothBright;
+    } else if (this.lit) {
+      out.darkest = this.litDark;
+      out.brightest = this.litBright;
+    } else if (this.paged) {
+      out.darkest = out.brightest = this.page;
+    } else return false;
+
+    return true;
+  }
+
+  readonly estimated: { darkest: RGB; brightest: RGB } = { darkest: BLACK, brightest: WHITE };
 
   // The flat page color behind the host, read in the measure phase
   private page: [number, number, number] = [0, 0, 0];

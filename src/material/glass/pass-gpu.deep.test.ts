@@ -6,6 +6,8 @@ import type { Lens, LensRenderer, Lit, RenderOptions, Scene } from '../../testin
 import { BUFFER, TEXTURE, createGlassPassGPU } from './pass-gpu.js';
 import type { GlassPassGPU, GlassPassGPUInput } from './pass-gpu.js';
 import type { GlassPassResult } from './pass-gl.js';
+import type { BackdropLens } from './registry.js';
+import { TEXT_HELP } from './shader/glsl.js';
 
 let device: GPUDevice | null = null;
 let reason = '';
@@ -59,23 +61,22 @@ async function drawSettled (gpu: GPUDevice, pass: GlassPassGPU, input: GlassPass
   return result;
 }
 
-async function gpuRender (gpu: GPUDevice, scene: Scene, lenses: Lens[], light: Lit | null = null, options: RenderOptions = {}): Promise<Uint8Array> {
+type Pin = 'none' | 'first' | 'last';
+
+/* `pin` pins one lens and orders the frame as the registry does; with `layered`, the page and view layers are composited over the scene on the CPU */
+async function gpuRender (gpu: GPUDevice, scene: Scene, lenses: Lens[], light: Lit | null = null, options: RenderOptions = {}, layered = false, pin: Pin = 'none'): Promise<Uint8Array> {
   const source = gpu.createTexture({ size: [W, H], format: 'rgba8unorm', usage: TEXTURE.TEXTURE_BINDING | TEXTURE.COPY_DST });
-  const target = gpu.createTexture({ size: [W, H], format: 'rgba8unorm', usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.COPY_SRC });
+  const targets = Array.from({ length: layered ? 2 : 1 }, () => gpu.createTexture({ size: [W, H], format: 'rgba8unorm', usage: TEXTURE.RENDER_ATTACHMENT | TEXTURE.COPY_SRC }));
   // copyTextureToBuffer needs rows a multiple of 256 bytes
   const row = Math.ceil((W * 4) / 256) * 256;
   const readback = gpu.createBuffer({ size: row * H, usage: BUFFER.COPY_DST | BUFFER.MAP_READ });
   let asked = 0;
   const pass = createGlassPassGPU(gpu, { format: 'rgba8unorm', request: () => { asked += 1; } });
   const { frame: lensesFrame, done } = lensFrame(lenses, light, options);
-
-  try {
-    gpu.queue.writeTexture({ texture: source }, sceneBytes(scene, false), { bytesPerRow: W * 4 }, [W, H]);
-    expect(await drawSettled(gpu, pass, { frame: lensesFrame, scene: source, target }, () => asked)).toBe('drawn');
-
+  const read = async (texture: GPUTexture): Promise<Uint8Array> => {
     const encoder = gpu.createCommandEncoder();
 
-    encoder.copyTextureToBuffer({ texture: target }, { buffer: readback, bytesPerRow: row }, [W, H]);
+    encoder.copyTextureToBuffer({ texture }, { buffer: readback, bytesPerRow: row }, [W, H]);
     gpu.queue.submit([encoder.finish()]);
     await readback.mapAsync(0x1); // GPUMapMode.READ
 
@@ -86,11 +87,41 @@ async function gpuRender (gpu: GPUDevice, scene: Scene, lenses: Lens[], light: L
     readback.unmap();
 
     return css;
+  };
+
+  try {
+    const bytes = sceneBytes(scene, false);
+
+    gpu.queue.writeTexture({ texture: source }, bytes, { bytesPerRow: W * 4 }, [W, H]);
+
+    const all = lensesFrame.lenses as BackdropLens[];
+
+    if (pin !== 'none' && all.length > 1) all[pin === 'first' ? 0 : all.length - 1]!.pinned = true;
+    all.sort((a, b) => Number(!!a.pinned) - Number(!!b.pinned) || a.outline.depth - b.outline.depth);
+
+    if (!layered) {
+      expect(await drawSettled(gpu, pass, { frame: lensesFrame, scene: source, target: targets[0] }, () => asked)).toBe('drawn');
+      return await read(targets[0]!);
+    }
+
+    expect(await drawSettled(gpu, pass, { frame: lensesFrame, scene: source, layers: { page: targets[0]!, view: targets[1]! } }, () => asked)).toBe('drawn');
+
+    const out = bytes.slice();
+
+    for (const layer of [await read(targets[0]!), await read(targets[1]!)]) {
+      for (let p = 0; p < W * H; p++) {
+        const keep = 1 - layer[p * 4 + 3]! / 255;
+
+        for (let c = 0; c < 3; c++) out[p * 4 + c] = Math.round(layer[p * 4 + c]! + keep * out[p * 4 + c]!);
+      }
+    }
+
+    return out;
   } finally {
     pass.dispose();
     done();
     readback.destroy();
-    target.destroy();
+    for (const t of targets) t.destroy();
     source.destroy();
   }
 }
@@ -124,7 +155,7 @@ function difference (a: Uint8Array, b: Uint8Array): { mean: number; p999: number
 }
 
 describe('the WebGPU lens', () => {
-  for (const fixture of LENS_FIXTURES) test(fixture.name, withGpu((gpu) => fixture.run(gpuRenderer(gpu))));
+  for (const fixture of LENS_FIXTURES) test.skipIf(!!fixture.help && !TEXT_HELP)(fixture.name, withGpu((gpu) => fixture.run(gpuRenderer(gpu))));
 
   test('answers still for an unchanged frame, and lost once the device is gone', withGpu(async () => {
     const own = await (await navigator.gpu.requestAdapter())!.requestDevice();
@@ -150,9 +181,45 @@ describe('the WebGPU lens', () => {
   }));
 });
 
+// The page and view layers over the water must show what one composited target shows
+describe('the WebGPU lens drawn into layers', () => {
+  const picked = ['draws a deeper lens over the one beneath it', 'joins two group members across a gap in a neck with no hole, and leaves an unmarked pair apart', 'draws the glare and Fresnel only while a host hands them over, under the host opacity'];
+
+  // Pinning the first lens puts a shallow pinned lens over a deeper unpinned one it overlaps
+  for (const fixture of LENS_FIXTURES.filter((f) => picked.includes(f.name))) {
+    test(fixture.name, withGpu(async (gpu) => {
+      const results: Array<{ mean: number; p999: number }> = [];
+      const both: LensRenderer = {
+        api: 'webgpu',
+        render: async (scene, lenses, light, options) => {
+          const whole = await gpuRender(gpu, scene, lenses, light, options);
+
+          for (const pin of ['last', 'first'] as const) {
+            results.push(difference(await gpuRender(gpu, scene, lenses, light, options, true, pin), await gpuRender(gpu, scene, lenses, light, options, false, pin)));
+          }
+
+          return whole;
+        },
+      };
+
+      await fixture.run(both);
+      expect(results.length).toBeGreaterThan(0);
+
+      for (const r of results) {
+        expect(r.mean).toBeLessThan(0.1);
+        expect(r.p999).toBeLessThanOrEqual(1);
+      }
+    }));
+  }
+
+  test('picks every named fixture', () => {
+    expect(LENS_FIXTURES.filter((f) => picked.includes(f.name)).length).toBe(picked.length);
+  });
+});
+
 describe('the WebGPU lens against the WebGL2 lens', () => {
   for (const fixture of LENS_FIXTURES) {
-    test(fixture.name, withGpu(async (gpu) => {
+    test.skipIf(!!fixture.help && !TEXT_HELP)(fixture.name, withGpu(async (gpu) => {
       const gl = glContext();
 
       expect(gl, 'WebGL2 in the same page').not.toBeNull();

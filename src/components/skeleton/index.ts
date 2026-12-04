@@ -14,6 +14,8 @@ import skeletonStyles    from './skeleton.css?inline';
  * @attrset physics
  * @attrset idle
  *
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ *
  * @cssprop [--droplet-fill] - Placeholder fill color.
  */
 export class DropletSkeleton extends DropletElement {

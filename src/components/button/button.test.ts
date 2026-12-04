@@ -83,10 +83,10 @@ test('variant="mint" paints the mint fill on the canvas', async () => {
   host.remove();
 });
 
-test('on glass, an accent or intent fill paints opaque and a neutral fill takes glass', async () => {
-  const opaque = new Map<HTMLElement, boolean>();
+test('on glass, an accent or intent fill takes an accent tint and a neutral fill takes plain glass', async () => {
+  const accent = new Map<HTMLElement, boolean>();
   const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation(function (this: GlassHost, input) {
-    opaque.set(this.host, input.opaque);
+    accent.set(this.host, input.accent);
     return false;
   });
   const host = mount(`
@@ -99,7 +99,7 @@ test('on glass, an accent or intent fill paints opaque and a neutral fill takes 
 
   await settle(20);
 
-  expect([...host.children].map((el) => opaque.get(el as HTMLElement))).toEqual([true, false, true, false, true]);
+  expect([...host.children].map((el) => accent.get(el as HTMLElement))).toEqual([true, false, true, false, true]);
 
   paint.mockRestore();
   host.remove();
@@ -1302,4 +1302,145 @@ test('a tap released before any frame still paints its dent for one step, and a 
   droplet!.releaseBody();
   host.remove();
   expect(droplet!.body!.state.targetClickDepth).toBe(0);
+});
+
+describe('href', () => {
+  const anchorOf = (el: HTMLElement): HTMLAnchorElement | null => el.shadowRoot!.querySelector('a');
+
+  test('renders a real anchor the same size as a button, and dropping href brings the button back', async () => {
+    const host = mount('<droplet-button href="#go" target="_blank" rel="noopener" download="x.txt">Go</droplet-button><droplet-button>Go</droplet-button>');
+    const [el, plain] = [...host.querySelectorAll('droplet-button')] as [DropletButton, DropletButton];
+
+    await settle(3);
+    const anchor = anchorOf(el)!;
+    expect(anchor.getAttribute('href')).toBe('#go');
+    expect(anchor.target).toBe('_blank');
+    expect(anchor.rel).toBe('noopener');
+    expect(anchor.download).toBe('x.txt');
+    expect(anchor.hasAttribute('type')).toBe(false);
+    expect(el.shadowRoot!.querySelector('button')).toBeNull();
+    expect(anchor.querySelector('slot')).not.toBeNull();
+
+    const a = anchor.getBoundingClientRect();
+    const b = plain.shadowRoot!.querySelector('button')!.getBoundingClientRect();
+    expect([a.width, a.height]).toEqual([b.width, b.height]);
+
+    el.focus();
+    expect(el.shadowRoot!.activeElement).toBe(anchor);
+
+    el.removeAttribute('href');
+    expect(anchorOf(el)).toBeNull();
+    expect(el.shadowRoot!.activeElement).toBe(el.button);
+    el.button.blur();
+    el.focus();
+    expect(el.shadowRoot!.activeElement).toBe(el.button);
+    expect(el.button.tabIndex).toBe(0);
+
+    host.remove();
+  });
+
+  test('disabled takes the address away and reports aria-disabled', async () => {
+    const host = mount('<droplet-button href="#go" disabled>Go</droplet-button>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+    const onClick = vi.fn();
+
+    el.addEventListener('click', onClick);
+    await settle(3);
+    const anchor = anchorOf(el)!;
+    expect(anchor.hasAttribute('href')).toBe(false);
+    expect(anchor.getAttribute('aria-disabled')).toBe('true');
+    expect(anchor.getAttribute('role')).toBe('link');
+    expect(anchor.hasAttribute('tabindex')).toBe(false);
+    el.click();
+    expect(onClick).not.toHaveBeenCalled();
+
+    el.disabled = false;
+    expect(anchor.getAttribute('href')).toBe('#go');
+    expect(anchor.hasAttribute('aria-disabled')).toBe(false);
+    expect(anchor.hasAttribute('role')).toBe(false);
+
+    host.remove();
+  });
+
+  test('never submits its form, even with type="submit"', async () => {
+    const host = mount('<form><droplet-button type="submit" href="#go">Save</droplet-button></form>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+    const onSubmit = vi.fn((event: Event) => event.preventDefault());
+
+    host.querySelector('form')!.addEventListener('submit', onSubmit);
+    el.addEventListener('click', (event) => event.preventDefault());
+    await settle(3);
+    el.click();
+    await settle(3);
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    host.remove();
+  });
+
+  test('Enter follows the link and Space does not', async () => {
+    const host = mount('<droplet-button href="#go">Go</droplet-button>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+    const onClick = vi.fn((event: Event) => event.preventDefault());
+
+    el.addEventListener('click', onClick);
+    await settle(3);
+    el.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(onClick).toHaveBeenCalledTimes(1);
+    await userEvent.keyboard(' ');
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    host.remove();
+  });
+
+  test('a swap keeps keyboard focus both ways, clears a held press, and the swapped-in control is live', async () => {
+    const host = mount('<droplet-button disabled>Go</droplet-button>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+    const onClick = vi.fn((event: Event) => event.preventDefault());
+
+    el.addEventListener('click', onClick);
+    await settle(3);
+    el.disabled = false;
+    el.focus();
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, composed: true, pointerId: 1, isPrimary: true }));
+    expect(el.matches(':state(pressed)')).toBe(true);
+
+    el.setAttribute('href', '#go');
+    expect(el.matches(':state(pressed)')).toBe(false);
+    expect(el.shadowRoot!.activeElement).toBe(anchorOf(el));
+    await userEvent.keyboard('{Enter}');
+    expect(onClick).toHaveBeenCalledTimes(1);
+
+    el.setAttribute('disabled', '');
+    el.removeAttribute('disabled');
+    el.focus();
+    el.removeAttribute('href');
+    expect(el.button.disabled).toBe(false);
+    expect(el.shadowRoot!.activeElement).toBe(el.button);
+
+    host.remove();
+  });
+
+  test('a disabled link keeps aria-disabled="true" over a forwarded aria-disabled', async () => {
+    const host = mount('<droplet-button href="#go" disabled aria-disabled="false">Go</droplet-button>');
+    const el = host.querySelector('droplet-button') as DropletButton;
+
+    await settle(3);
+    el.dispatchEvent(new FocusEvent('focusin'));
+    expect(anchorOf(el)!.getAttribute('aria-disabled')).toBe('true');
+
+    host.remove();
+  });
+
+  test('does nothing on a jelly-button', async () => {
+    defineCompat({ strict: false });
+    const host = mount('<jelly-button href="#go">Go</jelly-button>');
+    const el = host.querySelector('jelly-button') as DropletButton;
+
+    await settle(3);
+    expect(anchorOf(el)).toBeNull();
+    expect(el.shadowRoot!.querySelector('button')).not.toBeNull();
+
+    host.remove();
+  });
 });

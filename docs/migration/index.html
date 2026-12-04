@@ -17,6 +17,11 @@
       if (savedMotion === 'reduce' || savedMotion === 'no-preference') {
         document.documentElement.setAttribute('data-droplet-motion', savedMotion);
       }
+      if (localStorage.getItem('droplet-docs-font') === 'readable') {
+        document.documentElement.setAttribute('data-font', 'readable');
+        const font = Object.assign(document.createElement('link'), { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: '', href: '../docs/shared/fonts/Atkinson-Hyperlegible-Next.woff2' });
+        document.head.append(font);
+      }
     </script>
 
     <!-- Paths assume the deployed URL, /migration/ -->
@@ -210,7 +215,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
 
         <h3 id="diff-legacy">A <code>jelly-*</code> Tag Behaves Like Jelly UI 1.1.0</h3>
         <p>
-          A <code>jelly-*</code> tag moves and paints exactly as it did in Jelly UI 1.1.0. It ignores the motion and color attributes that Droplet UI added: <code>feel</code>, <code>quality</code>, <code>material</code>, <code>color</code>, <code>intent</code>, the feel knobs, <code>intensity</code> on a dialog, drawer, popover, menu, or tooltip, <code>squish</code> on a badge, and <code>origin</code> on a slider. Feel presets, <code>data-droplet-*</code> scopes, and scene lights do not reach it. A raw <code>config</code> object applies only the keys that Jelly UI 1.1.0 had. <code>variant</code> works on both names.
+          A <code>jelly-*</code> tag moves and paints exactly as it did in Jelly UI 1.1.0. It ignores the motion and color attributes that Droplet UI added: <code>feel</code>, <code>quality</code>, <code>material</code>, <code>color</code>, <code>intent</code>, the feel knobs, the material knobs, <code>contrast</code>, <code>intensity</code> on a dialog, drawer, popover, menu, or tooltip, <code>squish</code> on a badge, and <code>origin</code> on a slider. Feel presets, <code>data-droplet-*</code> scopes, and scene lights do not reach it. A raw <code>config</code> object applies only the keys that Jelly UI 1.1.0 had. <code>variant</code> works on both names.
         </p>
         <p>
           A <code>jelly-*</code> tag also keeps Jelly UI's stepping, which follows the display's frame rate, and it shows no held cue on a checkbox, a segmented control, or tabs. On <code>droplet-*</code> tags, a press sinks the surface and tips it toward the pointer, gel has a looser jiggle, the liquid, plasma, and gas feels ripple at rest and send a wave around the rim, press reach grows with the body (a short side over 64 px deforms more under a press), and a bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat. Two more fixes are for <code>droplet-*</code> tags only: an authored <code>tabindex</code> on the host is honored instead of discarded, and a named, empty file field submits an empty file entry like a native input. Renaming the tag to <code>droplet-*</code> opts it in to all of these.
@@ -365,7 +370,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt>Feel, material, and color attributes</dt>
             <dd>
-              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code>, <code>gloss</code>, <code>glass</code>, <code>clear</code>, <code>smoked</code>, or <code>lagoon</code>), <code>color</code>, and the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>), and the material knobs (<code>gloss</code>, <code>clarity</code>, <code>refraction</code>, <code>frost</code>, <code>tint-strength</code>, <code>bezel</code>, <code>contrast</code>). <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
+              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code>, <code>gloss</code>, <code>glass</code>, <code>clear</code>, <code>tinted</code>, <code>frosted</code>, or <code>seaglass</code>), <code>color</code>, the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>), the material knobs (<code>gloss</code>, <code>clarity</code>, <code>refraction</code>, <code>frost</code>, <code>tint-strength</code>, <code>bezel</code>), and <code>contrast</code>. The popover, menu, tooltip, dialog, drawer, toaster, collapsible, accordion, and tabs take <code>material</code>, <code>quality</code>, <code>color</code>, the material knobs, and <code>contrast</code> for their panels. <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
             </dd>
           </div>
           <div>
@@ -401,7 +406,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt>Glass</dt>
             <dd>
-              <code>material="glass"</code> is <code>clear</code> in both modes, and <code>smoked</code> and <code>lagoon</code> are frosted presets. Glass over a registered backdrop bends that backdrop in every browser, and glass in one <code>data-droplet-glass-group</code> container merges with near glass there. Forced colors and reduced transparency paint glass opaque. Glass with no registered backdrop does not bend the page behind it, and <code>smoked</code> and <code>lagoon</code> blur it. To bend the page in Firefox, add <code>data-droplet-glass-source</code> to each element that the glass must bend. Firefox blurs an element without the mark and does not bend it. To bend the page in Chromium, call <code>setGlassRefraction(true)</code> from <code>droplet-ui/backdrop</code>. Safari does not bend the page. The <code>renderingTier</code> property reports what a surface paints, and a <code>droplet-renderingchange</code> event reports each change.
+              <code>material="glass"</code> is another name for <code>clear</code>, which bends and does not blur. <code>frosted</code>, <code>tinted</code>, and <code>seaglass</code> also blur, and <code>tinted</code> and <code>seaglass</code> tint the glass. Each glass preset takes its hue from <code>color</code>, the variant, or the palette accent. Glass bends the page only after an opt-in: <code>setGlassRefraction(true)</code> in Chromium, or <code>data-droplet-glass-source</code> on each element in Firefox. <a href="#glass-h">Glass and the Page Behind It</a> below tells what glass does in each browser.
             </dd>
           </div>
         </dl>
@@ -417,6 +422,76 @@ defineButton();
 defineDialog();
 defineCompat(); // only if some markup still says &lt;jelly-*&gt;</code></pre>
         </div>
+
+        <h3 id="glass-h">Glass and the Page Behind It</h3>
+        <p>
+          Glass over a canvas given to <code>registerBackdrop()</code> bends that canvas in every browser, with no opt-in. <code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> also blur it. Glass in one <code>data-droplet-glass-group</code> container merges with near glass at the same depth over that canvas.
+        </p>
+        <p>
+          Over the rest of the page, each browser does something different. Chromium and Firefox bend the page only after the page opts in, and each one has a separate opt-in. A page can use both.
+        </p>
+        <div class="table-scroll">
+          <table>
+            <caption>What glass does to the page behind it in each browser</caption>
+            <thead>
+              <tr>
+                <th scope="col">Browser</th>
+                <th scope="col">To bend the page</th>
+                <th scope="col">Without the opt-in</th>
+                <th scope="col"><code>renderingTier</code> while it bends</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">Chromium</th>
+                <td>Call <code>setGlassRefraction(true)</code> from <code>droplet-ui/backdrop</code>. It applies to one document, the current one unless you pass <code>{ document }</code>. Glass then bends all the content behind it.</td>
+                <td><code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> blur the page. <code>clear</code> paints its fill, rim, and glare, and the page shows through unchanged.</td>
+                <td><code>refract</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Firefox</th>
+                <td>Add <code>data-droplet-glass-source</code> to each element that the glass must bend. The attribute takes no value. Glass bends a copy of each marked element under it.</td>
+                <td><code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> blur an unmarked element and do not bend it. <code>clear</code> leaves it unchanged. This is the expected result, not a fault.</td>
+                <td><code>mirror</code></td>
+              </tr>
+              <tr>
+                <th scope="row">Safari</th>
+                <td>There is no opt-in. Safari does not bend the page.</td>
+                <td><code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> blur the page. <code>clear</code> leaves it unchanged.</td>
+                <td>Not used</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p>
+          <code>quality</code> sets when the blur and the bend over the page run. At <code>high</code>, they run at all times. At <code>medium</code>, the default, they run only while the surface moves or a floating panel is open. At <code>low</code>, they do not run. A card at rest at the default quality does not blur or bend the page, and its <code>renderingTier</code> is <code>tint</code>. Glass over a registered backdrop bends at every quality.
+        </p>
+        <p>
+          Refraction in Chromium costs much more frame time than the blur. For this reason, it stays off until the page calls <code>setGlassRefraction(true)</code>. <code>setGlassRefraction(false)</code> turns it off again. A glass surface larger than 1,500,000 CSS px² does not bend the page. While the document scrolls, glass does not bend the page, and it bends again about 150 ms after the scroll stops.
+        </p>
+        <p>
+          The glass guard watches the frame time that glass costs in each document, and it is on by default. When glass costs too much, the guard first makes lenses refract at 0.75 and then 0.5 of the scene resolution. The edge, fill, and light of each lens always draw at the full resolution of the canvas. Then it caps the quality of all glass at <code>medium</code>, and then at <code>low</code>. When the cost falls, it steps back up after a wait. <code>setGlassGuard(false)</code> from <code>droplet-ui/backdrop</code> turns it off for one document. Glass then goes back to full resolution and full quality at once, and the guard stops its judgments. In every case, at most 12 glass layers per document blur while they move. A 13th moving layer shows its tint and rim until another layer stops.
+        </p>
+        <p>
+          In Firefox, one glass surface bends at most 2 marked elements. If more are under it, it bends the 2 that are last in document order. A marked element must be in the document tree, and glass does not find one inside a shadow root. Glass ignores a marked element that contains it. Give each marked element a background, or the bent copy shows on top of the blurred original. Many glass surfaces that scroll over one marked element cost much frame time in Firefox.
+        </p>
+        <p>
+          A glass panel that can blur or bend the page is a stacking context from its first show at <code>medium</code> or <code>high</code> quality. It is also the containing block of positioned content inside it. A glass panel, such as a popover or a dialog, around a <code>droplet-collapsible</code> sets <code>--droplet-glass-ink</code> and <code>--droplet-glass-highlight</code> for its text. A page element with an opaque background between the two must set both properties to <code>initial</code>, as it sets <code>color</code>.
+        </p>
+        <p>
+          Forced colors and reduced transparency make glass opaque, and its <code>renderingTier</code> is <code>opaque</code>. With reduced transparency, the glass fill is fully opaque and the label keeps a readable ink. With forced colors, the component paints in the system colors, as it does without glass. The root attribute <code>data-droplet-transparency</code> overrides the <code>prefers-reduced-transparency</code> media query: <code>reduce</code> turns reduced transparency on, and <code>no-preference</code> turns it off. In a browser without the media query, the attribute works. Forced colors always wins. A change to the attribute or to either OS setting applies while the page runs.
+        </p>
+        <p>
+          Each element that can take glass has a read-only <code>renderingTier</code> property, and the API reference lists its values. When the tier, the effective quality, or the lens scale changes, the element fires <code>droplet-renderingchange</code>. The event bubbles, crosses shadow roots, and cannot be canceled. An element fires at most one per frame, after the paints, with its final state. <code>event.detail</code> holds <code>tier</code>, <code>quality</code>, <code>lensScale</code>, and <code>reason</code>. <code>tier</code> is <code>null</code> when the material stops being glass, and <code>lensScale</code> (1, 0.75, or 0.5) is the fraction of the scene resolution that the lens refracts at. The edge, fill, and light of the lens draw at the full resolution of the canvas. A <code>jelly-*</code> tag and an element out of the document fire nothing. <code>reason</code> is the first of these that applies:
+        </p>
+        <ul>
+          <li><code>preference</code>: forced colors or reduced transparency turned on or off.</li>
+          <li><code>attribute</code>: the material, <code>quality</code>, <code>contrast</code>, a material knob, or <code>disabled</code> changed.</li>
+          <li><code>guard</code>: the glass guard changed the effective quality or the lens scale.</li>
+          <li><code>backdrop</code>: a registered backdrop started or stopped drawing the glass, or a <code>data-droplet-glass-source</code> mark changed what Firefox bends.</li>
+          <li><code>motion</code>: the surface started or stopped moving, or a panel opened or closed, so the blur turned on or off. A scroll that pauses the bend, and its end, also give <code>motion</code>.</li>
+          <li><code>ready</code>: the bend's displacement map finished or failed, so the glass started or stopped bending the page.</li>
+        </ul>
       </section>
 
       <footer>

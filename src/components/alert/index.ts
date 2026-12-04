@@ -34,6 +34,7 @@ const TONE_ICONS: Record<string, IconName> = {
  * @attrset idle
  *
  * @fires dismiss - When the alert is dismissed.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart box - The banner surface.
  * @csspart close - The dismiss button.

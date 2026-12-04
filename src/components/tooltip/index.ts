@@ -1,4 +1,7 @@
+import { anchorFloat }       from '../../anchor/index.js';
+import { canAnchor }         from '../../anchor/index.js';
 import { followAnchor }      from '../../anchor/index.js';
+import { isPlacement }       from '../../anchor/index.js';
 import { springIn }          from '../../anchor/index.js';
 import type { Placement }    from '../../anchor/index.js';
 
@@ -6,10 +9,20 @@ import { uniqueId }          from '../../utilities/index.js';
 import { canonicalizeSize }  from '../../utilities/index.js';
 
 import { DropletIntensityElement } from '../../element/plain.js';
-import { defineStrict, TAGS } from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS } from '../../registry/index.js';
 import type { DefineOptions, DefineResult } from '../../registry/index.js';
 
 import tooltipStyles         from './tooltip.css?inline';
+
+// The top layer escapes a transformed or clipping ancestor; inset is both the 8 px gap and the viewport margin
+const ANCHORED_CSS = `
+  :host { anchor-name: --droplet-tooltip; }
+  .bubble[popover] { position-anchor: --droplet-tooltip; inset: 8px; margin: 0; border: 0; overflow: visible; }
+  @position-try --droplet-tooltip-clamp { position-area: span-all; justify-self: anchor-center; align-self: anchor-center; }
+  @media (forced-colors: active) {
+    .bubble[popover] { border: 1px solid CanvasText; }
+  }
+`;
 
 // ms; bridges the trigger-to-bubble gap for a pointer (WCAG 2.2 SC 1.4.13)
 const HOVER_CLOSE_DELAY = 200;
@@ -67,6 +80,10 @@ function pointerFocused (tooltip: Element): boolean {
  * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
  * @attr {"small"|"medium"|"large"} size - Bubble size.
  * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
+ * @attrset color
+ * @attrset glass
+ *
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  */
 export class DropletTooltip extends DropletIntensityElement {
 
@@ -75,6 +92,9 @@ export class DropletTooltip extends DropletIntensityElement {
   }
 
   built = false;
+  // A jelly-tooltip keeps Jelly UI's scripted placement
+  anchored = false;
+  anchoredSheet: HTMLStyleElement | null = null;
 
   bubble!: HTMLElement;
   contentSlot!: HTMLSlotElement;
@@ -108,6 +128,7 @@ export class DropletTooltip extends DropletIntensityElement {
     watchModality(this.ownerDocument);
 
     if (this.built) {
+      this.syncPlacementMode();
       this.syncGlass();
       return;
     }
@@ -125,6 +146,8 @@ export class DropletTooltip extends DropletIntensityElement {
 
     this.bubble      = this.shadowRoot!.querySelector('.bubble')!;
     this.contentSlot = this.shadowRoot!.querySelector('slot[name="content"]')!;
+
+    this.syncPlacementMode();
 
     this.syncText();
 
@@ -179,13 +202,46 @@ export class DropletTooltip extends DropletIntensityElement {
     }
   }
 
+  // Runs on every connect, while hidden, so an adopted tooltip takes the mode of its new document
+  syncPlacementMode (): void {
+    const anchored = !isLegacy(this) && canAnchor(this.ownerDocument.defaultView);
+
+    if (anchored === this.anchored) return;
+
+    this.anchored = anchored;
+    this.anchoredSheet?.remove();
+    this.anchoredSheet = null;
+
+    if (anchored) {
+      this.anchoredSheet = this.ownerDocument.createElement('style');
+      this.anchoredSheet.textContent = ANCHORED_CSS;
+      this.shadowRoot!.append(this.anchoredSheet);
+      this.bubble.setAttribute('popover', 'manual');
+    } else {
+      this.bubble.removeAttribute('popover');
+    }
+  }
+
+  // An unknown value is top; a jelly-tooltip passes it through as Jelly UI did
+  get placement (): Placement {
+    const value = this.getAttribute('placement');
+
+    return isPlacement(value) ? value : isLegacy(this) ? (value as Placement | null) || 'top' : 'top';
+  }
+
   reposition (): void {
     if (!this.bubble?.hasAttribute('data-show')) {
       return;
     }
 
+    const placement = this.placement;
+
     this.untrack?.();
-    this.untrack = followAnchor(this, this.bubble, (this.getAttribute('placement') as Placement | null) || 'top', 8, this.entrance);
+    this.untrack = null;
+
+    if (this.anchored) anchorFloat(this, this.bubble, placement, '--droplet-tooltip-clamp');
+    else this.untrack = followAnchor(this, this.bubble, placement, 8, this.entrance);
+
     this.glassSurface?.remeasure();
   }
 
@@ -205,7 +261,7 @@ export class DropletTooltip extends DropletIntensityElement {
 
     const bubble = this.bubble;
 
-    if (bubble.hasAttribute('data-show')) {
+    if (bubble.hasAttribute('data-show') || this.anchored && !this.openPopover()) {
       return;
     }
 
@@ -228,6 +284,21 @@ export class DropletTooltip extends DropletIntensityElement {
     this.registeredIn.addEventListener('keydown', this.onDocumentKey);
   }
 
+  // False when a beforetoggle listener cancels the opening or the document is not fully active
+  private openPopover (): boolean {
+    const bubble = this.bubble;
+
+    if (!bubble.matches(':popover-open')) {
+      try {
+        bubble.showPopover();
+      } catch {
+        return false;
+      }
+    }
+
+    return bubble.matches(':popover-open');
+  }
+
   hide (): void {
     clearTimeout(this.closeTimer);
 
@@ -237,6 +308,7 @@ export class DropletTooltip extends DropletIntensityElement {
     this.entrance?.cancel();
     this.entrance = undefined;
     this.bubble?.removeAttribute('data-show');
+    if (this.anchored && this.bubble?.matches(':popover-open')) this.bubble.hidePopover();
     this.showGlass();
 
     if (this.registeredIn) {

@@ -27,6 +27,8 @@ import variantStyles    from '../../styles/variants.css?inline';
  * @attrset physics
  * @attrset idle
  *
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ *
  * @csspart badge - The inner pill.
  *
  * @cssprop [--droplet-badge-radius=999px] - Corner radius of the painted pill.

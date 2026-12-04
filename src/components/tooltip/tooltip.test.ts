@@ -1,10 +1,20 @@
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
+import { defineCompat } from '../../compat/index.js';
 import { mount } from '../../testing/index.js';
 
 import type { DropletTooltip } from './index.js';
 import '../../testing/define-all.js';
+
+// An engine without CSS anchor positioning places the bubble from script
+function scripted (view: Window & typeof globalThis = window): void {
+  const supports = view.CSS.supports.bind(view.CSS) as (property: string, value?: string) => boolean;
+  const spy = vi.spyOn(view.CSS, 'supports').mockImplementation(((property: string, value?: string) =>
+    property === 'position-try-fallbacks' ? false : value === undefined ? supports(property) : supports(property, value)) as typeof CSS.supports);
+
+  onTestFinished(() => spy.mockRestore());
+}
 
 test('mirrors text into the bubble and describes the trigger', () => {
   const detached = document.createElement('droplet-tooltip');
@@ -86,6 +96,7 @@ test('hovering the next trigger in a row closes the previous bubble at once, unl
 });
 
 test('follows a scrolling container by translate, leaving left and top alone, and inside a transformed block at the origin', async () => {
+  scripted();
   const content = '<div style="height: 100px"></div><droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip><div style="height: 600px"></div>';
   const markups = [
     `<div style="height: 200px; overflow: auto">${content}</div>`,
@@ -120,6 +131,7 @@ test('follows a scrolling container by translate, leaving left and top alone, an
 });
 
 test('repositions an open tooltip when its text changes', () => {
+  scripted();
   const host = mount('<droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip>');
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;
   const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
@@ -134,6 +146,7 @@ test('repositions an open tooltip when its text changes', () => {
 });
 
 test('places at fractional sizes from the rects, before and during the entrance scale', () => {
+  scripted();
   const host = mount('<div dir="rtl" style="position: fixed; left: 120.625px; top: 100px"><droplet-tooltip text="Info" placement="end"><button style="width: 30.5px">T</button></droplet-tooltip></div>');
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;
   const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
@@ -159,6 +172,7 @@ test('places at fractional sizes from the rects, before and during the entrance 
 });
 
 test('an authored scale with no entrance running flips on the rendered size and remeasures after a scale animation', async () => {
+  scripted();
   const host = mount('<div style="position: fixed; left: 200px; top: 300px"><droplet-tooltip text="Info"><button>T</button></droplet-tooltip></div>');
   const box = host.firstElementChild as HTMLElement;
   const el = host.querySelector('droplet-tooltip') as DropletTooltip;
@@ -203,6 +217,7 @@ test('an authored scale with no entrance running flips on the rendered size and 
 });
 
 test('an authored scale mid-entrance flips on the rendered size', () => {
+  scripted();
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
   const host = mount('<div style="position: fixed; left: 200px; top: 300px"><droplet-tooltip text="Info"><button>T</button></droplet-tooltip></div>');
@@ -224,6 +239,7 @@ test('an authored scale mid-entrance flips on the rendered size', () => {
 });
 
 test('Escape dismisses the visible tooltip in its own document, and placement follows that viewport', () => {
+  scripted();
   const host = mount('<droplet-tooltip text="Info" placement="right" style="position:fixed;left:110px;top:35px"><button>Trigger</button></droplet-tooltip>');
   const el = host.querySelector('droplet-tooltip')!;
   const bubble = el.shadowRoot!.querySelector<HTMLElement>('.bubble')!;
@@ -235,6 +251,7 @@ test('Escape dismisses the visible tooltip in its own document, and placement fo
     el.show();
     expect(bubble.hasAttribute('data-show')).toBe(true);
     document.body.append(frame);
+    scripted(frame.contentWindow as Window & typeof globalThis);
     const doc = frame.contentDocument!;
     doc.body.append(host);
     expect(bubble.hasAttribute('data-show')).toBe(false);
@@ -253,4 +270,78 @@ test('Escape dismisses the visible tooltip in its own document, and placement fo
     host.remove();
     frame.remove();
   }
+});
+
+test('with CSS anchor positioning, the bubble rides the top layer and follows a scroll with no script', async () => {
+  defineCompat();
+
+  const host = mount('<div style="height: 200px; overflow: auto"><div style="height: 100px"></div><droplet-tooltip text="Info"><button>Trigger</button></droplet-tooltip><div style="height: 600px"></div></div><jelly-tooltip text="Legacy"><button>J</button></jelly-tooltip>');
+  const scroller = host.firstElementChild as HTMLElement;
+  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+  const frame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+  const gap = (): number => el.getBoundingClientRect().top - bubble.getBoundingClientRect().bottom;
+
+  expect(host.querySelector('jelly-tooltip')!.shadowRoot!.querySelector('.bubble')!.hasAttribute('popover')).toBe(false);
+
+  el.show();
+  bubble.getAnimations().forEach((animation) => animation.finish());
+  expect(bubble.matches(':popover-open')).toBe(true);
+  expect(Math.abs(gap() - 8)).toBeLessThan(1.5);
+
+  scroller.scrollTop = 30;
+  await frame();
+  await frame();
+
+  expect(Math.abs(gap() - 8)).toBeLessThan(1.5);
+  expect([bubble.style.left, bubble.style.top, bubble.style.translate]).toEqual(['', '', '']);
+
+  el.setAttribute('placement', 'bottom');
+  el.reposition();
+  expect(Math.abs(bubble.getBoundingClientRect().top - el.getBoundingClientRect().bottom - 8)).toBeLessThan(1.5);
+
+  el.hide();
+  expect(bubble.matches(':popover-open')).toBe(false);
+
+  host.remove();
+});
+
+test('with CSS anchor positioning, a canceled opening commits nothing and an unknown placement is top', () => {
+  const host = mount('<droplet-tooltip text="Info" placement="Top" style="position: fixed; left: 150px; top: 200px"><button>Trigger</button></droplet-tooltip>');
+  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+
+  bubble.addEventListener('beforetoggle', (event) => event.preventDefault(), { once: true });
+  el.show();
+  expect([bubble.hasAttribute('data-show'), bubble.matches(':popover-open')]).toEqual([false, false]);
+
+  el.show();
+  bubble.getAnimations().forEach((animation) => animation.finish());
+  expect(bubble.matches(':popover-open')).toBe(true);
+  expect(bubble.getBoundingClientRect().bottom).toBeLessThanOrEqual(el.getBoundingClientRect().top);
+
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect([bubble.hasAttribute('data-show'), bubble.matches(':popover-open')]).toEqual([false, false]);
+
+  document.implementation.createHTMLDocument().body.append(host);
+  expect(() => el.show()).not.toThrow();
+
+  el.hide();
+});
+
+test('with CSS anchor positioning, a bubble that fits on neither side keeps the 8 px viewport margin', () => {
+  const host = mount(`<droplet-tooltip placement="left" style="position: fixed; left: ${innerWidth / 2 - 30}px; top: 200px" text="A long tooltip that is wide enough to fill most of a narrow viewport"><button style="width: 60px">T</button></droplet-tooltip>`);
+  const el = host.querySelector('droplet-tooltip') as DropletTooltip;
+  const bubble = el.shadowRoot!.querySelector('.bubble') as HTMLElement;
+
+  bubble.style.width = `${innerWidth / 2}px`;
+  el.show();
+  bubble.getAnimations().forEach((animation) => animation.finish());
+
+  const box = bubble.getBoundingClientRect();
+  expect(box.left).toBeGreaterThanOrEqual(7.5);
+  expect(innerWidth - box.right).toBeGreaterThanOrEqual(7.5);
+
+  el.hide();
+  host.remove();
 });

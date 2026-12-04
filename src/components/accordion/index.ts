@@ -18,8 +18,11 @@ import accordionStyles         from './accordion.css?inline';
  *
  * @attr {boolean} single - Opening one item closes the others.
  * @attr {"small"|"medium"|"large"} size - Size propagated to the items.
+ * @attrset color
+ * @attrset glass
  *
  * @fires toggle - When a child collapsible opens or closes. The event bubbles from the child.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  */
 export class DropletAccordion extends DropletPlainElement {
 

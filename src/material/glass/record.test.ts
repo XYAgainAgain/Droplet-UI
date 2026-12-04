@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { PresetError, getPreset, registerPreset } from '../../presets/index.js';
 import { materialRecord, resolveMaterialName } from '../index.js';
 import type { MaterialRecord } from '../common.js';
-import { CLEAR, GLASS_BOUNDS, GLASS_FIELDS, LAGOON, SMOKED } from './record.js';
+import { CLEAR, FROSTED, GLASS_BOUNDS, GLASS_FIELDS, SEAGLASS, TINTED } from './record.js';
 
 function themed (mode: 'light' | 'dark'): Document {
   const doc = document.implementation.createHTMLDocument('');
@@ -12,16 +12,20 @@ function themed (mode: 'light' | 'dark'): Document {
 }
 
 describe('glass record', () => {
-  it('registers clear, smoked, and lagoon with their inks', () => {
-    expect(getPreset<MaterialRecord>('material', 'clear')!.glass).toEqual(CLEAR);
-    expect(getPreset<MaterialRecord>('material', 'smoked')!.glass).toEqual(SMOKED);
-    expect(getPreset<MaterialRecord>('material', 'lagoon')!.glass).toEqual(LAGOON);
-    expect(SMOKED.ink).toBe('light');
-    expect(LAGOON.ink).toBe('dark');
+  it('resolves the four presets by name and drops smoked and lagoon', () => {
+    const presets = { clear: CLEAR, tinted: TINTED, frosted: FROSTED, seaglass: SEAGLASS };
+
+    for (const [name, look] of Object.entries(presets)) {
+      expect(getPreset<MaterialRecord>('material', name)!.glass).toEqual(look);
+      expect(materialRecord(name)!.glass).toEqual(look);
+    }
+
+    expect(materialRecord('smoked')).toBeNull();
+    expect(materialRecord('lagoon')).toBeNull();
   });
 
   it('keeps every preset inside the bounds', () => {
-    for (const look of [CLEAR, SMOKED, LAGOON]) {
+    for (const look of [CLEAR, TINTED, FROSTED, SEAGLASS]) {
       for (const field of GLASS_FIELDS) {
         const [min, max] = GLASS_BOUNDS[field];
         expect(look[field]).toBeGreaterThanOrEqual(min);

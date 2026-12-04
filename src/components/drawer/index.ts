@@ -24,9 +24,12 @@ interface SlideFrames {
  * @attr {"end"|"start"|"right"|"left"|"bottom"} side - Which edge it slides from.
  * @attr {string} label - Accessible name. When unset, the control uses the first heading.
  * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
+ * @attrset color
+ * @attrset glass
  *
  * @fires open - When the drawer opens.
  * @fires close - When the drawer closes.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart backdrop - The dimmed backdrop.
  * @csspart sheet - The drawer surface.

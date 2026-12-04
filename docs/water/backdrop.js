@@ -1,5 +1,6 @@
 import { createGlassPass, createGlassPassGPU, getLights, lensesDrawn, registerBackdrop, setLights } from 'droplet-ui';
 import { createSceneBounds } from './bounds.js';
+import { createLensLayers } from './layers.js';
 import { createWater } from './water.js';
 
 const NONE = Object.freeze([]);
@@ -11,6 +12,8 @@ export const LIGHT_STEP = { angle: 1, color: 2 / 255, intensity: 0.01 };
 const SUN_ELEVATION = 55;
 // Flash safety eases a dark key in from a share of all light, so a key this dim is 0
 const KEY_FLOOR = 0.02;
+// ms without a scroll before WebGL2 lenses return
+const SCROLL_SETTLE = 150;
 // The mount that fed each light scope last, so one mount never clears another's lights
 const feeders = new WeakMap();
 
@@ -40,7 +43,7 @@ export async function mountWater (host, options = {}) {
   const doc = host.ownerDocument;
   const view = doc.defaultView;
   const lightScope = scope ? { scope } : {};
-  const job = { toScene: false, force: false, drew: false, scene: null };
+  const job = { toScene: false, force: false, drew: false, scene: null, shown: false };
   const listeners = new Set();
   let lensOn = options.lens !== false;
   let boundsOn = options.bounds !== false;
@@ -73,6 +76,14 @@ export async function mountWater (host, options = {}) {
       last: '',
       passAsked: false,
       bounds: null,
+      // WebGPU draws lenses into layers over the water canvas, so they scroll with their content
+      layers: null,
+      layersDrawn: false,
+      // The scroll offset WebGL2 last saw, and when its lenses may return
+      scrollX: NaN,
+      scrollY: NaN,
+      settle: 0,
+      seen: -Infinity,
     };
     held = reg;
     reg.handle = registerBackdrop({ canvas: renderer.canvas, scope, api: renderer.kind, render: (frame) => render(reg, frame) });
@@ -85,6 +96,13 @@ export async function mountWater (host, options = {}) {
           reg.handle.request();
         },
       });
+    if (renderer.kind === 'webgpu') {
+      try {
+        reg.layers = createLensLayers(host, renderer);
+      } catch (err) {
+        view.reportError(err);
+      }
+    }
     if (boundsOn) reg.bounds = createSceneBounds(renderer.kind === 'webgl2' ? { handle: reg.handle, gl: renderer.gl } : { handle: reg.handle, device: renderer.device });
   }
 
@@ -94,6 +112,7 @@ export async function mountWater (host, options = {}) {
     if (!reg) return;
     reg.handle.unregister();
     reg.bounds?.dispose(!!reg.renderer.lost);
+    reg.layers?.dispose();
     // A pass on a lost context or device is dropped, never restored
     if (!reg.renderer.lost) reg.pass?.dispose();
   }
@@ -104,15 +123,15 @@ export async function mountWater (host, options = {}) {
     const wants = draw(frame.now, job);
     if (job.drew) {
       reg.sceneHeld = job.scene;
-      if (!job.scene) reg.canvas = 'water';
+      if (job.shown) reg.canvas = 'water';
     }
     return wants;
   }
 
-  // Puts the current water on the canvas with no lens: a copy of the scene target when it holds it, else a draw
+  // The water alone on the canvas: an upsample of the scene target when it holds it, else a draw
   function showWater (reg, frame) {
     if (reg.canvas === 'water') return false;
-    if (reg.sceneHeld && reg.renderer.showScene()) {
+    if (reg.sceneHeld && reg.sceneHeld === reg.renderer.sceneTarget() && reg.renderer.showScene()) {
       reg.canvas = 'water';
       return false;
     }
@@ -125,13 +144,17 @@ export async function mountWater (host, options = {}) {
     let pass = 'none';
     // The water cannot draw: destroyed, lost, or a hidden tab
     if (destroyed || !draw || renderer.lost || doc.visibilityState === 'hidden') {
+      clearLayers(reg);
       lensesDrawn(frame, NONE, 0);
       return trace(frame, 'none', pass);
     }
     syncQuality(frame.quality === 'low');
-    const lenses = lensOn && !reg.broken && frame.lenses.length > 0;
+    const yielding = scrolling(reg, frame);
+    const lenses = lensOn && !reg.broken && frame.lenses.length > 0 && !yielding;
+    if (yielding && lensOn && !reg.broken && frame.lenses.length > 0) handle.request();
     // No lens: the water draws straight to the canvas when a frame is due or it moves
     if (!lenses) {
+      clearLayers(reg);
       reg.bounds?.forget();
       wants = step(reg, frame, false, false);
       if (gone(reg)) return;
@@ -139,7 +162,7 @@ export async function mountWater (host, options = {}) {
       if (gone(reg)) return;
       lensesDrawn(frame, NONE, 0);
       if (wants) handle.request();
-      return trace(frame, job.drew ? (job.scene ? 'scene' : 'canvas') : 'none', pass);
+      return trace(frame, job.drew ? (job.shown ? 'canvas' : 'scene') : 'none', pass);
     }
     // Lenses: the water draws into the scene target when due, when it moves, or when the target lacks the current water
     wants = step(reg, frame, true, false);
@@ -154,6 +177,7 @@ export async function mountWater (host, options = {}) {
     }
     // No scene target (a lost context, or a size the driver refuses): the water goes to the canvas as with no lens
     if (!scene) {
+      clearLayers(reg);
       wants = showWater(reg, frame) || wants;
       if (gone(reg)) return;
       lensesDrawn(frame, NONE, 0);
@@ -161,6 +185,7 @@ export async function mountWater (host, options = {}) {
       return trace(frame, drew ? 'canvas' : 'none', pass);
     }
     sceneSeam(reg, frame, scene, drew);
+    if (reg.layers) return layered(reg, frame, scene, drew, wants);
     // Frozen water under a moved lens runs the pass over the old scene; a canvas showing anything else counts as a new scene
     const changed = drew || reg.canvas !== 'pass';
     if (renderer.kind === 'webgl2') {
@@ -174,12 +199,46 @@ export async function mountWater (host, options = {}) {
     if (pass === 'threw') lensesDrawn(frame, NONE, 0);
     if (pass === 'drawn') reg.canvas = 'pass';
     else if (pass !== 'skipped' && !(pass === 'still' && renderer.kind === 'webgl2')) {
-      // The pass drew nothing, so the scene target goes onto the canvas in the same frame: one copy on the GPU
+      // The pass drew nothing, so the scene target goes onto the canvas in the same frame: one upsample on the GPU
       reg.canvas = renderer.showScene() ? 'water' : 'unknown';
     }
     if (pass !== 'skipped') reg.last = pass;
     if (wants) handle.request();
     return trace(frame, drew ? 'scene' : 'none', pass);
+  }
+
+  function layered (reg, frame, scene, drew, wants) {
+    const { renderer, handle } = reg;
+    if ((drew || reg.canvas !== 'water') && renderer.showScene()) reg.canvas = 'water';
+    let pass = 'skipped';
+    if (frame.dirty || drew || !reg.layersDrawn || reg.layers.stale || reg.passAsked || reg.last !== 'drawn') {
+      reg.passAsked = false;
+      pass = runPass(reg, () => reg.pass.draw({ frame, scene: scene.texture, sceneChanged: drew || !reg.layersDrawn, layers: reg.layers.textures(frame) }));
+      reg.layersDrawn = pass === 'drawn';
+      if (pass === 'threw') lensesDrawn(frame, NONE, 0);
+      reg.last = pass;
+    }
+    if (wants) handle.request();
+    return trace(frame, drew ? 'scene' : 'none', pass);
+  }
+
+  // WebGL2 has one canvas, which the page outruns while it scrolls, so its lenses give way to the hosts' tint until the scroll settles
+  function scrolling (reg, frame) {
+    if (reg.layers || reg.renderer.kind !== 'webgl2') return false;
+    const sx = frame.scrollX ?? 0;
+    const sy = frame.scrollY ?? 0;
+    // A move seen only after renders stopped for a while is no scroll in progress
+    if ((sx !== reg.scrollX || sy !== reg.scrollY) && frame.now - reg.seen < SCROLL_SETTLE) reg.settle = frame.now + SCROLL_SETTLE;
+    reg.scrollX = sx;
+    reg.scrollY = sy;
+    reg.seen = frame.now;
+    return frame.now < reg.settle;
+  }
+
+  function clearLayers (reg) {
+    if (!reg.layers || gone(reg)) return;
+    reg.layers.clear();
+    reg.layersDrawn = false;
   }
 
   function runPass (reg, call) {
@@ -211,7 +270,7 @@ export async function mountWater (host, options = {}) {
 
   function trace (frame, waterDrew, pass) {
     if (!listeners.size) return;
-    const entry = { now: frame.now, lenses: frame.lenses.length, water: waterDrew, pass, renderer: held?.renderer ?? null };
+    const entry = { now: frame.now, lenses: frame.lenses.length, water: waterDrew, pass, renderer: held?.renderer ?? null, layers: held?.layers?.canvases ?? null };
     for (const fn of [...listeners]) {
       try {
         fn(entry);
@@ -307,7 +366,7 @@ export async function mountWater (host, options = {}) {
       boundsOn = !!on;
       if (held) attach(held.renderer);
     },
-    /* fn({ now, lenses, water, pass, renderer }) after each frame; water is 'scene', 'canvas', or 'none', pass a pass result, 'skipped', 'threw', or 'none' */
+    /* fn({ now, lenses, water, pass, renderer, layers }) after each frame; water is 'scene', 'canvas', or 'none', pass a pass result, 'skipped', 'threw', or 'none', and layers the WebGPU lens canvases or null */
     onRender (fn) {
       if (destroyed) return () => false;
       listeners.add(fn);

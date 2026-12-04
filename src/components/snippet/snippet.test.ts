@@ -89,7 +89,9 @@ test('Enter on the focused button copies, and disabled stops copying but keeps t
   expect(el.button.disabled).toBe(true);
   expect(await el.copy()).toBe(false);
   expect(write).not.toHaveBeenCalled();
-  expect(getComputedStyle(el.shadowRoot!.querySelector('.text')!).userSelect).toBe('text');
+  const style = getComputedStyle(el.shadowRoot!.querySelector('.text')!);
+  // WebKit 26 computes only the prefixed property
+  expect(style.getPropertyValue('user-select') || style.getPropertyValue('-webkit-user-select')).toBe('text');
 
   host.remove();
 });

@@ -24,7 +24,7 @@ const NAME_PATTERN = /^[a-z][a-z0-9-]*$/;
 
 const BUILT_INS: Readonly<Record<PresetAxis, ReadonlySet<string>>> = Object.freeze({
   feel: new Set<string>(['gel', 'solid', 'liquid', 'goo', 'plasma', 'gas']),
-  material: new Set<string>(['matte', 'gloss', 'clear', 'smoked', 'lagoon']),
+  material: new Set<string>(['matte', 'gloss', 'clear', 'tinted', 'frosted', 'seaglass']),
   palette: new Set<string>(),
   substance: new Set<string>(),
 });

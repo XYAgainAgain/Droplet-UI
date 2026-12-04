@@ -6,6 +6,7 @@ import { materialRecord }    from '../material/index.js';
 import { applyGlassKnobs, readGlassKnobs } from '../material/glass/knobs.js';
 import { HALO_CSS } from '../material/glass/ink.js';
 import { enrollGlass, GlassSurface, unenrollGlass } from '../material/glass/surface.js';
+import { markFloating } from '../material/glass/top-layer.js';
 
 import { HTMLElementBase }   from './base.js';
 import { readNamedAxis, replayProperties } from './configure.js';
@@ -21,6 +22,7 @@ export abstract class DropletPlainElement extends HTMLElementBase {
   // The controller that renders glassTargets(); null while the material is not glass
   glassSurface: GlassSurface | null = null;
 
+  /** How the glass renders; null when the material is not glass. */
   get renderingTier (): RenderingTier | null {
     return this.glassSurface?.tier ?? null;
   }
@@ -68,6 +70,8 @@ export abstract class DropletPlainElement extends HTMLElementBase {
     if (panels.length > 0) enrollGlass(this);
     else unenrollGlass(this);
 
+    this.markFloating();
+
     if (this.glassSurface && (!record?.glass || this.glassSurface.doc !== this.ownerDocument)) {
       this.glassSurface.detach();
       this.glassSurface = null;
@@ -85,11 +89,17 @@ export abstract class DropletPlainElement extends HTMLElementBase {
 
   /* Publishes the open panels and withdraws the closed; a component calls it at each open and close */
   showGlass (): void {
+    this.markFloating();
     if (!this.glassSurface || !this.isConnected) return;
 
     // A portal move changes the host's root, and with it how the observer reaches the host
     enrollGlass(this);
     this.glassSurface.show(this.glassTargets().filter((panel) => this.glassShown(panel)));
+  }
+
+  // Glass or not, a floating panel lifts the glass bodies inside it off the page's lenses
+  private markFloating (): void {
+    if (this.glassFloats()) for (const panel of this.glassPanels()) markFloating(panel);
   }
 
   /* The registry wakes an owner through this when coverage or a backdrop's report changes */

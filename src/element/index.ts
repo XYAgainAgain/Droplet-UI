@@ -253,7 +253,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   glossKnob = MATTE.sharpness;
   glassHost: GlassHost | null = null;
 
-  // null on a surface that is not glass
+  /** How the glass renders; null when the material is not glass. */
   get renderingTier (): RenderingTier | null {
     return this.glassHost?.tier ?? null;
   }
@@ -1287,6 +1287,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       ease    = true,
       easeKey = 'body',
       opaque  = false,
+      accent  = false,
     } = options;
 
     // Ring and border stay exact
@@ -1339,7 +1340,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     ctx.fillStyle = surface;
 
     const lights = this.litLights();
-    const glass  = this.glassHost !== null && this.glassHost.paintBody(body, ctx, path, points, surface, opaque, lights, centerX, centerY, cssW, cssH, scaleX, scaleY);
+    const glass  = this.glassHost !== null && this.glassHost.paintBody(body, ctx, path, points, surface, opaque, accent, lights, centerX, centerY, cssW, cssH, scaleX, scaleY);
 
     // paintLit or the glass host paints a lit surface entirely, so the painter and matte fill sit out here
     const isolate = lights !== null || glass;
@@ -1590,12 +1591,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     body.update(dt);
 
     this.clearCanvas();
-    this.paintBody(body, { ring: this.focusRing(), border: this.surfaceBorder(), opaque: this.glassHost !== null && this.accentFill });
+    this.paintBody(body, { ring: this.focusRing(), border: this.surfaceBorder(), accent: this.accentFill });
 
     return !body.isResting();
   }
 
-  /* True when the body's fill is an accent color, which stays opaque on glass */
+  /* True when the body's fill is an accent color, which glass keeps tinted */
   get accentFill (): boolean {
     return false;
   }

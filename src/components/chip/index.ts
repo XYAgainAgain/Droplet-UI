@@ -33,6 +33,7 @@ import chipStyles        from './chip.css?inline';
  *
  * @fires change - When a selectable chip toggles.
  * @fires remove - Before a removable chip animates out. Cancelable.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart chip - The capsule.
  * @csspart main - The label or toggle button.
@@ -116,6 +117,10 @@ export class DropletChip extends DropletElement {
     return this.colorString(ring, { forceAlpha: true });
   }
 
+  override get accentFill (): boolean {
+    return this.hasAttribute('selected');
+  }
+
   override fill (): string {
     return this.mixFill(this.hasAttribute('selected') ? 1 : 0);
   }
@@ -138,6 +143,9 @@ export class DropletChip extends DropletElement {
       this.selectTarget = target;
     }
 
+    // On glass the accent tint flips at once, so the fill does too and the label's ink reads the final tone
+    if (this.glassHost !== null) this.selectTarget = target;
+
     this.selectTarget += (target - this.selectTarget) * Math.min(1, dt * 11);
 
     if (Math.abs(target - this.selectTarget) < 0.004) {
@@ -146,7 +154,7 @@ export class DropletChip extends DropletElement {
 
     body.update(dt);
     this.clearCanvas();
-    this.paintBody(body, { fill: this.mixFill(this.selectTarget), ring: this.focusRing() });
+    this.paintBody(body, { fill: this.mixFill(this.selectTarget), ring: this.focusRing(), accent: this.accentFill });
 
     return Math.abs(target - this.selectTarget) > 0.001 || !body.isResting();
   }

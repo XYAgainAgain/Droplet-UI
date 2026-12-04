@@ -8,6 +8,7 @@ import { glassShades, reuseShade } from '../lit/cache.js';
 import type { GlassShade, Reuse } from '../lit/cache.js';
 import { overlaps } from '../lit/region.js';
 import type { GlassRecord } from './record.js';
+import { TEXT_FAR, TEXT_HELP, TEXT_NEAR } from './shader/glsl.js';
 import { NORMAL_GAIN } from './shader/reference.js';
 
 let defaultLevel = 0;
@@ -129,7 +130,7 @@ export function glassShade (input: ShadeInput, now: number): Reuse {
     bounds: { ...bounds }, lights, glass, turn, spot, reach, rim: null, rimWidth: 0, spec: null, specX: 0, specY: 0, specR: 0,
     rimPeak: 0, rimRgb: [1, 1, 1], dirX: 0, dirY: 0, reachLen: 0, cx: 0, cy: 0, specPeak: 0, specRgb: [1, 1, 1],
     shadedW: input.layoutW, shadedH: input.layoutH, seenW: input.layoutW, seenH: input.layoutH, changedAt: entry?.changedAt ?? -Infinity, pendingAt: Infinity,
-    layer: entry?.layer ?? null, layerKey: new Float64Array(17).fill(NaN), layerFill: '', layerSpan: '', layerX: 0, layerY: 0,
+    layer: entry?.layer ?? null, layerKey: new Float64Array(19).fill(NaN), layerFill: '', layerSpan: '', layerX: 0, layerY: 0,
     lastX: entry?.lastX ?? new Float64Array(0), lastY: entry?.lastY ?? new Float64Array(0), lastLength: 0,
   };
 
@@ -583,14 +584,69 @@ function drawSheen (target: CanvasRenderingContext2D, path: Path2D, points: Poin
 
 const WHITE = Object.freeze([1, 1, 1]);
 
-function drawSurface (target: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, sheen: Readonly<Sheen> | null, tension: number, span: GlassSpan | undefined, bounds: Bounds, gain: number, base: number, handed: boolean, capped: number, label: Readonly<Bounds> | null): void {
+/** The body takes `floor`; while TEXT_HELP is on, the text boxes take the full fill. */
+export interface TextHelp {
+  floor: number;
+  /* Outline.texts: the count, then per box min x and y, max x and y in body px, the large flag, and a pad */
+  texts: Float32Array;
+  version: number;
+}
+
+// Nested rings between TEXT_NEAR and TEXT_FAR stand in for the lens's smoothstep, with no blur filter
+const RINGS = 4;
+
+function drawHelp (target: CanvasRenderingContext2D, path: Path2D, fill: string, alpha: number, base: number, help: Readonly<TextHelp>): void {
+  const n = help.texts[0]!;
+  const floor = Math.min(alpha, help.floor);
+
+  target.globalAlpha = base * floor;
+  target.fillStyle = fill;
+  if (floor > 0) target.fill(path);
+
+  if (!TEXT_HELP || !(n > 0) || alpha <= floor) return;
+
+  // The boxes add the rest of `alpha` over the floor, split evenly across the rings
+  const extra = (base * alpha - base * floor) / (1 - base * floor);
+  const step = 1 - (1 - extra) ** (1 / RINGS);
+
+  target.save();
+  target.clip(path);
+  target.globalAlpha = step;
+
+  for (let k = 0; k < RINGS; k++) {
+    const grow = TEXT_NEAR + (TEXT_FAR - TEXT_NEAR) * (k + 0.5) / RINGS;
+    const rings = new Path2D();
+
+    // One path per ring, so boxes that overlap fill once
+    for (let i = 0; i < n; i++) {
+      const at = 2 + 6 * i;
+
+      // Text on the other ink passes with no help, and this fill's tone suits the host's ink only
+      if (help.texts[at + 5]) continue;
+
+      const l = help.texts[at]! - grow;
+      const t = help.texts[at + 1]! - grow;
+
+      rings.rect(l, t, help.texts[at + 2]! + grow - l, help.texts[at + 3]! + grow - t);
+    }
+
+    target.fill(rings);
+  }
+
+  target.restore();
+}
+
+function drawSurface (target: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, sheen: Readonly<Sheen> | null, tension: number, span: GlassSpan | undefined, bounds: Bounds, gain: number, base: number, handed: boolean, capped: number, label: Readonly<Bounds> | null, help: Readonly<TextHelp> | null): void {
   target.save();
   target.globalCompositeOperation = 'source-over';
 
   if (alpha > 0 && !handed) {
-    target.globalAlpha = base * alpha;
-    target.fillStyle = fill;
-    target.fill(path);
+    if (help) drawHelp(target, path, fill, alpha, base, help);
+    else {
+      target.globalAlpha = base * alpha;
+      target.fillStyle = fill;
+      target.fill(path);
+    }
   }
 
   const lit = Math.max(gain, capped) > 0 && !handed && !!sheen && sheen.weight > 0 && (sheen.fresnel > 0 || sheen.glare > 0);
@@ -661,8 +717,8 @@ function unmoved (shade: GlassShade, { x, y, length }: PointRing): boolean {
 }
 
 /* Fill at `alpha`, the span opaque, then the Fresnel and glare at `gain`, clipped to path; ctx is in the body's local CSS px.
-   `handed` leaves the fill and light to the lens; `tension` is the curve traceRing() drew the path with; inside `label` the light takes `capped`, and with no label all of it does */
-export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, shade: GlassShade | undefined, span: GlassSpan | undefined, bounds: Bounds, gain: number, handed = false, sheen: Readonly<Sheen> | null = null, tension = 1, capped = gain, label: Readonly<Bounds> | null = null): void {
+   `handed` leaves the fill and light to the lens; `tension` is the curve traceRing() drew the path with; inside `label` the light takes `capped`, and with no label all of it does; `help` keeps `alpha` to the text */
+export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, shade: GlassShade | undefined, span: GlassSpan | undefined, bounds: Bounds, gain: number, handed = false, sheen: Readonly<Sheen> | null = null, tension = 1, capped = gain, label: Readonly<Bounds> | null = null, help: Readonly<TextHelp> | null = null): void {
   // A handed surface with no span draws nothing; Firefox stalls its WebGL work when a never-drawn layer canvas is drawn each frame
   if (handed && !(span && span.to !== span.from)) return;
 
@@ -685,14 +741,15 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
         const ground = sheen ? Math.round(clamp(sheen.ground[0], 0, 1) * 255) * 65_536 + Math.round(clamp(sheen.ground[1], 0, 1) * 255) * 256 + Math.round(clamp(sheen.ground[2], 0, 1) * 255) : -1;
         const fresh = key[0] === m.a && key[1] === m.d && key[2] === m.e && key[3] === m.f && key[4] === alpha && key[5] === gain
           && key[6] === (span?.from ?? 0) && key[7] === (span?.to ?? 0) && key[8] === w * 65_536 + h && key[9] === base && key[10] === +handed && key[11] === capped
-          && key[12] === (label?.x ?? NO_LABEL) && key[13] === (label?.y ?? NO_LABEL) && key[14] === (label?.w ?? NO_LABEL) && key[15] === (label?.h ?? NO_LABEL) && key[16] === ground && shade.layerFill === fill && shade.layerSpan === spanKey;
+          && key[12] === (label?.x ?? NO_LABEL) && key[13] === (label?.y ?? NO_LABEL) && key[14] === (label?.w ?? NO_LABEL) && key[15] === (label?.h ?? NO_LABEL) && key[16] === ground
+          && key[17] === (help?.floor ?? NO_LABEL) && key[18] === (help?.version ?? NO_LABEL) && shade.layerFill === fill && shade.layerSpan === spanKey;
 
         if (!fresh || !shade.layer) {
           const layer = (shade.layer ??= (ctx.canvas as HTMLCanvasElement).ownerDocument.createElement('canvas'));
           const lc    = layer.getContext('2d');
 
           if (!lc) {
-            drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label);
+            drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
             return;
           }
 
@@ -703,7 +760,7 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
           lc.clearRect(0, 0, w, h);
           lc.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
           // Each step takes the caller's alpha, as the live path applies it, so a faded body looks the same from either
-          drawSurface(lc, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label);
+          drawSurface(lc, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
           key[0] = m.a;
           key[1] = m.d;
           key[2] = m.e;
@@ -721,6 +778,8 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
           key[14] = label?.w ?? NO_LABEL;
           key[15] = label?.h ?? NO_LABEL;
           key[16] = ground;
+          key[17] = help?.floor ?? NO_LABEL;
+          key[18] = help?.version ?? NO_LABEL;
           shade.layerFill = fill;
           shade.layerSpan = spanKey;
           shade.layerX = x0;
@@ -739,5 +798,5 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
     }
   }
 
-  drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label);
+  drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
 }

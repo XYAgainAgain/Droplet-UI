@@ -68,6 +68,7 @@ const VIEWPORT_MARGIN = 8;
  * @attrset idle
  *
  * @fires change - When the selection changes.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart trigger - The combobox button.
  * @csspart value - The selected-value text.

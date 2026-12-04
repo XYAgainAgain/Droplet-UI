@@ -11,7 +11,8 @@ import type { RGB } from '../../utilities/color.js';
 import { protects } from './ink.js';
 import { WRITE_THRESHOLD } from './outline.js';
 import type { Outline } from './outline.js';
-import { opaqueReason } from './tier.js';
+import { TEXT_CAP } from './shader/glsl.js';
+import { lowerQuality, opaqueReason } from './tier.js';
 
 interface Store {
   doc: Document;
@@ -135,9 +136,12 @@ function measure (doc: Document): void {
     clipped = width !== set.viewW || height !== set.viewH;
     set.viewW = width;
     set.viewH = height;
+    set.scrollX = doc.defaultView!.scrollX;
+    set.scrollY = doc.defaultView!.scrollY;
 
     if (set.axesSeen !== set.styleGen) {
       set.axes.clear();
+      set.stickies.clear();
       set.axesSeen = set.styleGen;
     }
   }
@@ -246,6 +250,7 @@ const FIXED = 4;
 const ABSOLUTE = 8;
 const HOLDS_FIXED = 16;
 const HOLDS_ABSOLUTE = 32;
+const STICKY = 64;
 
 function axesOf (set: Backdrops, el: Element): number {
   return roleOf(set, el) & 3;
@@ -281,12 +286,62 @@ function roleOf (set: Backdrops, el: Element): number {
     || (style.containerType ?? 'normal') !== 'normal' || /transform|perspective|filter/.test(style.willChange));
 
   role = axes
-    | (style.position === 'fixed' ? FIXED : style.position === 'absolute' ? ABSOLUTE : 0)
+    | (style.position === 'fixed' ? FIXED : style.position === 'absolute' ? ABSOLUTE : style.position === 'sticky' ? STICKY : 0)
     | (holdsFixed ? HOLDS_FIXED | HOLDS_ABSOLUTE : !none && style.position !== 'static' ? HOLDS_ABSOLUTE : 0);
 
   set.axes.set(el, role);
 
   return role;
+}
+
+// Sticky ancestors under the root's scrollport, any of which pins the glass when stuck
+const stickies: Element[] = [];
+
+/* True when the element stays put in the viewport as the root scrolls */
+function pinnedOf (set: Backdrops, el: Element): boolean {
+  const root = set.doc.documentElement;
+  let fixed = false;
+
+  stickies.length = 0;
+
+  for (let node: Node | null = el; node; node = flatParent(node)) {
+    if (node.nodeType !== 1 || node === root) continue;
+
+    const role = roleOf(set, node as Element);
+
+    // A fixed box ignores every ancestor up to one that holds it, and is pinned when none does
+    if (fixed) {
+      if (!(role & HOLDS_FIXED)) continue;
+      fixed = false;
+    }
+
+    if (role & FIXED) {
+      fixed = true;
+      continue;
+    }
+
+    // A scroller between a sticky box and the root is the box's scrollport
+    if (role & 3 && node !== set.doc.body) stickies.length = 0;
+    if (role & STICKY) stickies.push(node as Element);
+  }
+
+  return fixed || stickies.some((box) => stuck(set, box));
+}
+
+/* True when a sticky box under the root's scrollport sits at its top or bottom inset */
+function stuck (set: Backdrops, el: Element): boolean {
+  let insets = set.stickies.get(el);
+
+  if (!insets) {
+    const style = getComputedStyle(el);
+
+    insets = [style.top === 'auto' ? NaN : parseFloat(style.top), style.bottom === 'auto' ? NaN : parseFloat(style.bottom)];
+    set.stickies.set(el, insets);
+  }
+
+  const rect = el.getBoundingClientRect();
+
+  return Math.abs(rect.top - insets[0]) <= WRITE_THRESHOLD || Math.abs(set.viewH - insets[1] - rect.bottom) <= WRITE_THRESHOLD;
 }
 
 // Overflow clips at the padding box, inside the borders and scrollbars
@@ -348,12 +403,19 @@ export interface BackdropLens {
   group?: number;
   /* 0–1: the product of the computed opacity of the owner and its composed ancestors, read after a style change. The registry always sets it. */
   opacity?: number;
+  /* True when the outline stays put in the viewport as the root scrolls: under a fixed box, or a sticky box stuck to the root's scrollport. The registry always sets it. */
+  pinned?: boolean;
+  /* True when the owner has `data-droplet-glass-bridge`: the lens merges with near lenses at its depth in any group, keeps its shape where it overlaps them, and draws over them. The registry always sets it. */
+  bridge?: boolean;
 }
 
 /** The lens inputs of one frame. The registry reuses this object, the `lenses` array, and each lens. Keep no reference after render() returns. */
 export interface BackdropFrame {
-  /* The covered outlines, shallowest first. The array can be empty. */
+  /* The covered outlines: the unpinned, then the pinned, each shallowest first with a bridge last at its depth. Pinned glass draws over every unpinned depth, as the boxes that pin it most often stack over the page. The array can be empty. */
   readonly lenses: readonly BackdropLens[];
+  /* The root's scroll offset in CSS px when the outlines were last measured. A layer that scrolls with the page and is placed at this offset shows its unpinned lenses on their content while the browser scrolls ahead of the main thread. The registry always sets them. */
+  readonly scrollX?: number;
+  readonly scrollY?: number;
   /* Null when no light scope applies at the canvas. Empty when a scope applies no lights. */
   readonly lights: readonly Light[] | null;
   /* (0, 1]: the fraction of the scene resolution that the lens pass works at. The guard lowers it. 1 is full resolution. */
@@ -375,8 +437,8 @@ export interface BackdropHandle {
   readonly canvas: HTMLCanvasElement;
   /* Asks for one more render(). A renderer that animates calls it from each render(), and stops when the tab is hidden or motion is reduced. */
   request (): void;
-  /** Sets the per-channel lowest and highest red, green, and blue (0–1, sRGB-encoded) behind one covered outline, or behind the whole canvas when `outline` is null. Do not give the two colors of lowest and highest luminance: stepInk() holds AA over a saturated backdrop only with per-channel bounds. Call it in render() or after a GPU readback. A whole-canvas report is also accepted before the first render(). The registry discards a report for an outline that this backdrop does not cover, and each report made while the canvas is disconnected. It clamps values to 0–1 and orders them per channel. It stores the first report, and a later report when a channel moves more than 2 of 255. A stored change asks for one more render() when a lens uses it. A report for one outline applies until the center of the outline moves 8 CSS px, its size changes 8 CSS px, or the canvas changes size. Then the whole-canvas report applies. */
-  reportBehind (outline: Outline | null, darkest: RGB, brightest: RGB): void;
+  /** Sets the per-channel lowest and highest red, green, and blue (0–1, sRGB-encoded) behind one covered outline, or behind the whole canvas when `outline` is null. Do not give the two colors of lowest and highest luminance: stepInk() holds AA over a saturated backdrop only with per-channel bounds. Call it in render() or after a GPU readback. A whole-canvas report is also accepted before the first render(). The registry discards a report for an outline that this backdrop does not cover, and each report made while the canvas is disconnected. It clamps values to 0–1 and orders them per channel. It stores the first report, and a later report when a channel moves more than 2 of 255. A stored change asks for one more render() when a lens uses it. A report for one outline applies until the center of the outline moves 8 CSS px, its size changes 8 CSS px, or the canvas changes size. Then the whole-canvas report applies. With `text`, the report describes the backdrop behind that index of the outline's text boxes (`Outline.texts`). It lasts through the next lensesDrawn() call for the outline, so report each text box on every lens frame. It ends early when the outline moves or its text boxes change. Its text shadow reads `darkest` and `brightest`. Its ink reads `typicalDark` and `typicalBright` when given, typical bounds such as the medians, so a few specks do not pin it. */
+  reportBehind (outline: Outline | null, darkest: RGB, brightest: RGB, text?: number, typicalDark?: RGB, typicalBright?: RGB): void;
   /* Gives the GPU time in ms of the last lens pass. */
   reportGpuTime (ms: number): void;
   /* The last 8 render() times in ms, newest last. The array is updated in place. */
@@ -389,6 +451,8 @@ export interface BackdropHandle {
 
 interface Frame {
   lenses: BackdropLens[];
+  scrollX: number;
+  scrollY: number;
   lights: readonly Light[] | null;
   lensScale: number;
   quality: Quality;
@@ -421,6 +485,10 @@ interface Backdrop {
   groups: Map<number, number[]>;
   cpuMs: number[];
   gpuMs: number[];
+  // The newest GPU ms and when it came, and whether a pass drew a lens since the guard last read
+  gpuLast: number;
+  gpuAt: number;
+  drewLens: boolean;
 }
 
 interface Behind {
@@ -428,10 +496,25 @@ interface Behind {
   bright: [number, number, number];
 }
 
+interface TextBehind extends Behind {
+  typical: Behind;
+  // Cover.passes when reported, and the box then, body px
+  pass: number;
+  box: [number, number, number, number];
+}
+
+// Body px a text box may move before its report no longer describes what is behind it
+const TEXT_MOVE = 2;
+
 interface Cover {
   backdrop: Backdrop;
   lens: BackdropLens;
   own: Behind | null;
+  // Per text box, by its index in Outline.texts, while `textIndex` matches the outline's
+  texts: TextBehind[];
+  textIndex: number;
+  // lensesDrawn() calls that named this lens; a text report lasts through the next
+  passes: number;
   // Canvas-relative CSS px of the outline's center when `own` was reported; NaN until both rects exist
   ax: number;
   ay: number;
@@ -474,11 +557,15 @@ interface Backdrops {
   moving: Map<Element, number>;
   // Web Animations over glass, which fire no start or end event
   scripted: Set<Animation>;
-  // Viewport CSS px, read with the outlines
+  // Viewport CSS px and the root's scroll offset, read with the outlines
   viewW: number;
   viewH: number;
+  scrollX: number;
+  scrollY: number;
   // Which axes each ancestor clips (1 x, 2 y), valid for one style generation
   axes: Map<Element, number>;
+  // Each sticky ancestor's top and bottom insets, CSS px or NaN for auto, valid for one style generation
+  stickies: Map<Element, [number, number]>;
   axesSeen: number;
   // Each clipping ancestor's padding box, valid for one measure
   boxes: Map<Element, Box>;
@@ -514,9 +601,8 @@ const REPORT_REACH = 8;
 // The backdrop contrast at which flattening is full: past 4.5:1 it competes with the label as hard as AA allows
 const FLATTEN_FULL = Math.log(4.5);
 
-const QUALITY_RANK: Record<Quality, number> = { low: 0, medium: 1, high: 2 };
 
-/** Hands `render` each covered glass outline once a frame, from the engine's after-phase. The library never reads the canvas. */
+/** Hands `render` the covered glass outlines at most once a frame, from the engine's after-phase. The library never reads the canvas. `frame.quality` is the glass guard's quality cap, and `frame.lensScale` is its lens scale. */
 export function registerBackdrop (options: RegisterBackdropOptions): BackdropHandle {
   const { canvas, render, api } = options;
 
@@ -533,7 +619,7 @@ export function registerBackdrop (options: RegisterBackdropOptions): BackdropHan
     scope:    options.scope ?? null,
     handle:   null as unknown as BackdropHandle,
     engine:   null as unknown as AfterFrameHandle,
-    frame:    { lenses: [], lights: null, lensScale: 1, quality: 'high', dirty: true, rect: null, dt: 0, now: 0 },
+    frame:    { lenses: [], scrollX: 0, scrollY: 0, lights: null, lensScale: 1, quality: 'high', dirty: true, rect: null, dt: 0, now: 0 },
     asked:    false,
     dirty:    true,
     sortOwed: false,
@@ -543,6 +629,9 @@ export function registerBackdrop (options: RegisterBackdropOptions): BackdropHan
     whole:    null,
     reach:    -1,
     groups:   new Map(),
+    gpuLast:  Number.NaN,
+    gpuAt:    -Infinity,
+    drewLens: false,
   };
 
   backdrop.handle = {
@@ -553,13 +642,12 @@ export function registerBackdrop (options: RegisterBackdropOptions): BackdropHan
       backdrop.asked = true;
       backdrop.engine.request();
     },
-    reportBehind: (outline, darkest, brightest) => report(backdrop, outline, darkest, brightest),
-    reportGpuTime: (ms) => {
-      if (backdrop.live && Number.isFinite(ms)) keep(gpuMs, ms);
-    },
+    reportBehind: (outline, darkest, brightest, text, typicalDark, typicalBright) => report(backdrop, outline, darkest, brightest, text, typicalDark, typicalBright),
+    reportGpuTime: (ms) => gpuTime(backdrop, ms),
     unregister: () => unregister(backdrop),
   };
 
+  framed.set(backdrop.frame, backdrop);
   set.list.push(backdrop);
   set.sizes?.observe(canvas);
   set.lightsSeen = -1;
@@ -572,6 +660,11 @@ export function registerBackdrop (options: RegisterBackdropOptions): BackdropHan
 /* True when a registered backdrop draws this outline's lens */
 export function outlineCovered (outline: Outline): boolean {
   return covering.has(outline);
+}
+
+/* True when the outline is covered, or a backdrop in its document may yet cover it */
+export function outlineBacked (outline: Outline): boolean {
+  return covering.has(outline) || (backdrops.get(outline.owner.ownerDocument)?.list.length ?? 0) > 0;
 }
 
 /* True while the lens under this outline is on the canvas; a covered outline has none when the pack skipped it or the pass failed */
@@ -601,6 +694,12 @@ export function lensesDrawn (frame: BackdropFrame, drawn: ReadonlyArray<Outline 
   for (const lens of frame.lenses) {
     const held = covering.get(lens.outline);
     const on = held?.drawnAt === drawCall;
+
+    if (held) {
+      held.passes += 1;
+      // A text no longer reported falls back to the host's bounds, which only a paint reads
+      if (held.texts.some((t) => t && held.passes - t.pass === 2)) repaint(lens.outline.owner);
+    }
     const mated = on && lens.outline.mates > 0;
 
     if (held && (held.drawn !== on || held.mated !== mated)) {
@@ -614,6 +713,30 @@ export function lensesDrawn (frame: BackdropFrame, drawn: ReadonlyArray<Outline 
       else repaint(lens.outline.owner);
     }
   }
+}
+
+/* Copies what the backdrop reported behind one of a covered outline's text boxes, its extremes or with `typical` its typical bounds; false when nothing was */
+export function textBehind (outline: Outline, text: number, darkest: [number, number, number], brightest: [number, number, number], typical = false): boolean {
+  const held = covering.get(outline);
+  const reported = held && textsOf(held, outline)[text];
+  const behind = reported && held.passes - reported.pass <= 1 ? (typical ? reported.typical : reported) : undefined;
+
+  if (!behind || !reported || !held) {
+    return false;
+  }
+
+  // Text that moved inside a still body keeps its index, so only its box shows the report is out of date
+  if (reported.box.some((v, k) => Math.abs(v - outline.texts[2 + 6 * text + k]!) > TEXT_MOVE)) {
+    wake(held.backdrop);
+    return false;
+  }
+
+  for (let i = 0; i < 3; i++) {
+    darkest[i] = behind.dark[i]!;
+    brightest[i] = behind.bright[i]!;
+  }
+
+  return true;
 }
 
 /* Copies what the backdrop reported behind a covered outline; false when it is not covered or nothing was reported */
@@ -685,12 +808,14 @@ function backdropsOf (doc: Document): Backdrops {
   doc.addEventListener('transitioncancel', ended, true);
   doc.addEventListener('animationcancel', ended, true);
 
+  const notch = slotOf(doc);
+
   set = {
     doc, sizes,
     list:        [],
     measure:     watchMeasure(doc, () => measureCanvases(doc)),
-    lensScale:   1,
-    cap:         'high',
+    lensScale:   notch.lensScale,
+    cap:         notch.cap,
     coverOwed:   false,
     styleGen:    0,
     radiusSeen:  -1,
@@ -701,7 +826,10 @@ function backdropsOf (doc: Document): Backdrops {
     scripted:    new Set(),
     viewW:       Infinity,
     viewH:       Infinity,
+    scrollX:     0,
+    scrollY:     0,
     axes:        new Map(),
+    stickies:    new Map(),
     axesSeen:    -1,
     boxes:       new Map(),
     unwatch:     () => {
@@ -809,7 +937,9 @@ function run (backdrop: Backdrop, dt: number, now: number): boolean {
   // An animating renderer reads rects every frame, so a box moved by a running transition trails by one frame
   if (backdrop.asked) queueMeasures(set);
 
-  frame.dirty = backdrop.dirty || frame.lensScale !== set.lensScale || frame.quality !== set.cap;
+  frame.dirty = backdrop.dirty || frame.lensScale !== set.lensScale || frame.quality !== set.cap || frame.scrollX !== set.scrollX || frame.scrollY !== set.scrollY;
+  frame.scrollX = set.scrollX;
+  frame.scrollY = set.scrollY;
   frame.lensScale = set.lensScale;
   frame.quality = set.cap;
   frame.dt = dt;
@@ -909,6 +1039,7 @@ function measureCanvases (doc: Document): void {
 
 const owners = new Set<Element>();
 const GROUP_ATTRIBUTE = 'data-droplet-glass-group';
+const BRIDGE_ATTRIBUTE = 'data-droplet-glass-bridge';
 const containers = new WeakMap<Element, number>();
 let containerCount = 0;
 let groupCount = 0;
@@ -964,6 +1095,14 @@ function cover (set: Backdrops): void {
 
     clipLens(held, outline);
 
+    const pinned = pinnedOf(set, outline.owner);
+
+    if (pinned !== held.lens.pinned) {
+      held.lens.pinned = pinned;
+      held.backdrop.sortOwed = true;
+      wake(held.backdrop);
+    }
+
     const group = outline.group === 0 ? 0 : lensGroup(held.backdrop, outline.group, depth);
 
     if (group !== held.lens.group) {
@@ -973,10 +1112,17 @@ function cover (set: Backdrops): void {
 
     if (restyle || !held.styled) {
       const protect = protects(outline.owner);
-      const quality = lower(readQuality(outline.owner), set.cap);
+      const quality = lowerQuality(readQuality(outline.owner), set.cap);
       const opacity = opacityOf(outline.frame);
+      const bridge = outline.owner.hasAttribute(BRIDGE_ATTRIBUTE);
 
       held.styled = true;
+
+      if (bridge !== held.lens.bridge) {
+        held.lens.bridge = bridge;
+        held.backdrop.sortOwed = true;
+        wake(held.backdrop);
+      }
 
       if (opacity !== held.lens.opacity) {
         held.lens.opacity = opacity;
@@ -999,8 +1145,9 @@ function cover (set: Backdrops): void {
       wake(held.backdrop);
 
       // A report made elsewhere on the canvas, or at another size, does not describe what is behind
-      if (held.own && stale(held, outline)) {
+      if ((held.own || held.texts.length) && stale(held, outline)) {
         held.own = null;
+        held.texts.length = 0;
         reflatten(held);
         repaint(outline.owner);
       }
@@ -1012,8 +1159,8 @@ function cover (set: Backdrops): void {
   for (const backdrop of set.list) {
     if (!backdrop.sortOwed) continue;
 
-    // Stable, so equal depths keep the order they entered in
-    backdrop.frame.lenses.sort((a, b) => a.outline.depth - b.outline.depth);
+    // Stable, so equal keys keep the order they entered in
+    backdrop.frame.lenses.sort((a, b) => Number(!!a.pinned) - Number(!!b.pinned) || a.outline.depth - b.outline.depth || Number(!!a.bridge) - Number(!!b.bridge));
     backdrop.sortOwed = false;
   }
 }
@@ -1121,10 +1268,10 @@ function clipLens (held: Cover, outline: Outline): void {
 }
 
 function enter (backdrop: Backdrop, outline: Outline): void {
-  const lens: BackdropLens = { outline, flatten: 1, quality: 'medium', clip: null, group: 0, opacity: 1 };
+  const lens: BackdropLens = { outline, flatten: 1, quality: 'medium', clip: null, group: 0, opacity: 1, pinned: false, bridge: false };
   const held: Cover = {
     backdrop, lens,
-    own: null, ax: NaN, ay: NaN, aw: 0, ah: 0, cw: 0, ch: 0,
+    own: null, texts: [], textIndex: outline.textIndex, passes: 0, ax: NaN, ay: NaN, aw: 0, ah: 0, cw: 0, ch: 0,
     clip: { x: 0, y: 0, width: 0, height: 0 },
     drawn: false, drawnAt: 0, mated: false,
     protect: true, quality: 'medium', styled: false,
@@ -1243,7 +1390,7 @@ function stale (held: Cover, outline: Outline): boolean {
     || Math.abs(area.right - area.left - held.aw) > REPORT_REACH || Math.abs(area.bottom - area.top - held.ah) > REPORT_REACH;
 }
 
-// The flat tree, as lightsFor() walks it, plus slots: a slotted node's parent is its slot
+// The flat tree, as lightsFor() walks it, plus slots: a slotted node's parent is its slot; lifted() mirrors it
 function flatParent (node: Node): Node | null {
   const slot = (node as Partial<Element>).assignedSlot;
 
@@ -1309,9 +1456,29 @@ function reachOf (el: Element): number {
   return depth;
 }
 
-function report (backdrop: Backdrop, outline: Outline | null, darkest: RGB, brightest: RGB): void {
+function report (backdrop: Backdrop, outline: Outline | null, darkest: RGB, brightest: RGB, text?: number, typicalDark: RGB = darkest, typicalBright: RGB = brightest): void {
   // A readback that lands while the canvas is away describes a scene the canvas does not show
   if (!backdrop.live || backdrop.suspended) {
+    return;
+  }
+
+  if (outline !== null && text !== undefined) {
+    const held = covering.get(outline);
+    const at = Math.floor(text);
+
+    if (held?.backdrop !== backdrop || !(at >= 0 && at < TEXT_CAP)) return;
+
+    const texts = textsOf(held, outline);
+    // A report past its pass is no longer read, so its return is a first report that repaints
+    const first = !texts[at] || held.passes - texts[at].pass > 1;
+    const behind = texts[at] ??= { dark: [0, 0, 0], bright: [1, 1, 1], typical: { dark: [0, 0, 0], bright: [1, 1, 1] }, pass: 0, box: [0, 0, 0, 0] };
+    const moved = settle(behind, darkest, brightest, first);
+
+    behind.pass = held.passes;
+    for (let k = 0; k < 4; k++) behind.box[k] = outline.texts[2 + 6 * at + k]!;
+
+    if (settle(behind.typical, typicalDark, typicalBright, first) || moved) repaint(outline.owner);
+
     return;
   }
 
@@ -1353,6 +1520,15 @@ function report (backdrop: Backdrop, outline: Outline | null, darkest: RGB, brig
     wake(backdrop);
     repaint(outline.owner);
   }
+}
+
+function textsOf (held: Cover, outline: Outline): TextBehind[] {
+  if (held.textIndex !== outline.textIndex) {
+    held.textIndex = outline.textIndex;
+    held.texts.length = 0;
+  }
+
+  return held.texts;
 }
 
 // Sanitized and ordered per channel; stored only past BEHIND_STEP, so a slow drift still lands once it adds up
@@ -1432,14 +1608,151 @@ function repaintNow (owner: Element): void {
   }
 }
 
+// The guard's notch and what glass cost since it last read, per document; outlives the backdrops
+interface GuardSlot {
+  lensScale: number;
+  cap: Quality;
+  // False while the guard is off, so glass reads no clock for it
+  measuring: boolean;
+  mainMs: number;
+}
+
+/** What glass cost in one document since the guard last read it. */
+export interface GlassCost {
+  /* Outline captures and lens pass draws, main-thread ms */
+  mainMs: number;
+  drew: boolean;
+  /* The sum, over the backdrops that drew a lens, of each one's newest GPU ms from the last second */
+  gpuMs: number;
+  /* A backdrop that drew a lens has no GPU time from the last second */
+  untimed: boolean;
+}
+
+const slots = new WeakMap<Document, GuardSlot>();
+const framed = new WeakMap<BackdropFrame, Backdrop>();
+// A GPU time older than this, ms, says nothing about this frame's pass
+const GPU_FRESH = 1000;
+
+function slotOf (doc: Document): GuardSlot {
+  let slot = slots.get(doc);
+
+  if (!slot) slots.set(doc, slot = { lensScale: 1, cap: 'high', measuring: true, mainMs: 0 });
+
+  return slot;
+}
+
+/* The guard's notch: every frame carries it, and each lens's quality takes the cap at the next coverage pass */
+export function setGuardNotch (doc: Document, lensScale: number, cap: Quality): void {
+  const slot = slotOf(doc);
+
+  slot.lensScale = lensScale;
+  slot.cap = cap;
+
+  const set = backdrops.get(doc);
+
+  if (!set) return;
+
+  set.lensScale = lensScale;
+  set.cap = cap;
+  set.styleGen += 1;
+  oweCover(doc);
+  for (const backdrop of set.list) wake(backdrop);
+}
+
+export function guardNotch (doc: Document): { readonly lensScale: number; readonly cap: Quality } {
+  return slots.get(doc) ?? DEFAULT_NOTCH;
+}
+
+const DEFAULT_NOTCH = { lensScale: 1, cap: 'high' as Quality };
+
+export function setGuardMeasuring (doc: Document, on: boolean): void {
+  const slot = slotOf(doc);
+
+  slot.measuring = on;
+  slot.mainMs = 0;
+
+  for (const backdrop of backdrops.get(doc)?.list ?? []) backdrop.drewLens = false;
+}
+
+export function guardMeasures (doc: Document): boolean {
+  return slots.get(doc)?.measuring ?? true;
+}
+
+/* False for a frame the registry did not make */
+export function measuresFrame (frame: BackdropFrame): boolean {
+  const backdrop = framed.get(frame);
+
+  return !!backdrop && guardMeasures(backdrop.set.doc);
+}
+
+/* Main-thread ms that glass spent in `doc`, outside the lens pass */
+export function chargeGlass (doc: Document, ms: number): void {
+  slotOf(doc).mainMs += ms;
+}
+
+/* A lens pass's main-thread ms for `frame`, and whether it drew a lens; a frame the registry did not make is ignored */
+export function chargePass (frame: BackdropFrame, ms: number, drew: boolean): void {
+  const backdrop = framed.get(frame);
+
+  if (!backdrop?.live) return;
+
+  slotOf(backdrop.set.doc).mainMs += ms;
+  backdrop.drewLens ||= drew;
+}
+
+/* A lens pass's GPU ms for `frame`, as the handle's reportGpuTime() takes it */
+export function chargeGpu (frame: BackdropFrame, ms: number): void {
+  const backdrop = framed.get(frame);
+
+  if (backdrop) gpuTime(backdrop, ms);
+}
+
+function gpuTime (backdrop: Backdrop, ms: number): void {
+  if (!backdrop.live || !Number.isFinite(ms)) return;
+
+  keep(backdrop.gpuMs, ms);
+  backdrop.gpuLast = ms;
+  backdrop.gpuAt = performance.now();
+}
+
+/* Fills `out` with what glass cost since the last call, and starts the next count */
+export function takeGlassCost (doc: Document, now: number, out: GlassCost): GlassCost {
+  const slot = slots.get(doc);
+
+  out.mainMs = slot?.mainMs ?? 0;
+  out.drew = false;
+  out.gpuMs = 0;
+  out.untimed = false;
+
+  if (slot) slot.mainMs = 0;
+
+  for (const backdrop of backdrops.get(doc)?.list ?? []) {
+    if (!backdrop.drewLens) continue;
+
+    backdrop.drewLens = false;
+    out.drew = true;
+
+    if (now - backdrop.gpuAt < GPU_FRESH) out.gpuMs += backdrop.gpuLast;
+    else out.untimed = true;
+  }
+
+  return out;
+}
+
+export function lensShownIn (doc: Document): boolean {
+  for (const backdrop of backdrops.get(doc)?.list ?? []) {
+    for (const lens of backdrop.frame.lenses) {
+      if (covering.get(lens.outline)?.drawn) return true;
+    }
+  }
+
+  return false;
+}
+
 function keep (list: number[], ms: number): void {
   list.push(ms);
 
   if (list.length > TIMINGS) list.shift();
-}
-
-function lower (a: Quality, b: Quality): Quality {
-  return QUALITY_RANK[a] <= QUALITY_RANK[b] ? a : b;
 }
 
 /* Raises the style counter and queues a measure, for a style change no document observer sees, such as one inside a shadow root */

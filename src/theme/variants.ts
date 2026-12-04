@@ -27,6 +27,22 @@ const INTENT_TOKENS: Record<string, VariantToken> = {
   highlight: { fill: 'background-highlight', on: 'foreground-on-highlight' },
 };
 
+// The neutral fills take glass as they are; every other fill is an accent, which glass keeps tinted
+const GLASS_FILLS = new Set(['background-white', 'background-neutral', 'background-neutral-emphasis']);
+
+/* True when the host's fill is an accent. Same precedence as variants.css: a color pick, then a known intent, then the variant */
+export function fillsAccent (el: Element): boolean {
+  if (el.hasAttribute('data-droplet-pick')) return true;
+
+  const intent = el.getAttribute('intent') ?? '';
+
+  if (Object.hasOwn(INTENT_TOKENS, intent) && el.hasAttribute('data-droplet-intent')) return !GLASS_FILLS.has(INTENT_TOKENS[intent]!.fill);
+
+  const variant = el.getAttribute('variant') ?? '';
+
+  return !Object.hasOwn(VARIANT_TOKENS, variant) || !GLASS_FILLS.has(VARIANT_TOKENS[variant]!.fill);
+}
+
 function themeColor (token: string): string {
   return `var(--jelly-color-${token}, var(--droplet-color-${token}, ${PALETTE[token] ?? THEME_TOKENS.unthemed[token]}))`;
 }

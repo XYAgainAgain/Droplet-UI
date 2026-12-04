@@ -13,7 +13,6 @@ The other files are plumbing you rarely touch:
 - `docs/api/index.js` — renders `data.js` into the reference tables
 - `docs/showcase/index.js` — renders the showcase (one section per component)
 - `docs/shared/common.js` — the shared theme and reduced-motion toggles
-- `docs/lottie/index.js` — lazy-loads the decorative Lottie illustrations (hero + outro)
 - `docs/shared/site.css` — shared chrome: tokens, the top bar, code blocks, placeholders
 - `docs/showcase/showcase.css` / `docs/api/reference.css` — per-page styles
 - `docs/showcase/index.html` / `docs/api/index.html` — markup skeletons only (no styles, no content)
@@ -52,14 +51,14 @@ Edit the component's descriptor in `docs/content/content.js`, then run `npm run 
 
 ## Change the homepage (hero / outro)
 
-The hero copy, stat badges and CTA buttons are plain markup at the top of `docs/showcase/index.html`; the outro (footer) sits at the bottom of the same file. The two decorative Lottie illustrations are `docs/lottie/hero-lottie.json` and `docs/lottie/footer-lottie.json` — swap either file to swap the animation (512×512 Lottie JSON works best; they load lazily via `docs/lottie/index.js`). The Lottie player itself is the `lottie-web` dev dependency — the dev server streams it from `node_modules` and `build:site` copies it into `_site/`, so nothing is vendored.
+The hero's heading and lede are plain markup at the top of `docs/showcase/index.html`; the outro (footer) sits at the bottom of the same file.
 
 ## Icons
 
 The site (and `droplet-alert`) use the Fluent System Icons. Each glyph is a standalone 24×24 file under `src/icons/*.svg`, imported as a raw string and registered in `src/icons/index.ts`. To use one anywhere:
 
 ```js
-import { dropletIcon } from '../../package.js';
+import { dropletIcon } from 'droplet-ui';
 
 element.innerHTML = dropletIcon('heart', { size: 18 });
 ```
@@ -68,4 +67,4 @@ To add a new icon, drop its 24×24 SVG from [microsoft/fluentui-system-icons](ht
 
 ## Publishing
 
-There is no Pages workflow yet; it returns once the Droplet site identity is ready. `npm run build:site` runs the full `npm run build`, regenerates the docs data, and assembles a clean `_site/` carrying the single-file bundle, its `jelly.js` stub, and `package.js`, and not the module tree.
+There is no Pages workflow yet; it returns once the Droplet site identity is ready. `npm run build:site` runs the full `npm run build`, regenerates the docs data, and assembles a clean `_site/` carrying both single-file bundles (`droplet.js` and `droplet-backdrop.js`), the `jelly.js` stub, and `package.js`, and not the module tree.

@@ -68,13 +68,14 @@ export function prefersReducedMotion (doc: Document | null = typeof document ===
     ?? mediaMatches(doc, '(prefers-reduced-motion: reduce)');
 }
 
-/** The root's `data-droplet-transparency` overrides the OS setting, read from `doc` as `prefersReducedMotion` does. */
+/** True when the page asks for reduced transparency, which paints glass opaque. The root's `data-droplet-transparency` (`reduce` or `no-preference`) overrides the OS setting, read from `doc`. */
 export function prefersReducedTransparency (doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
   // An engine without the media feature parses the query as `not all`, which never matches
   return overridden(doc?.documentElement?.getAttribute('data-droplet-transparency') ?? null)
     ?? mediaMatches(doc, '(prefers-reduced-transparency: reduce)');
 }
 
+/** True while the OS forces its color palette on `doc`. Glass then paints in system colors, whatever `data-droplet-transparency` says. */
 export function forcedColorsActive (doc: Document | null = typeof document === 'undefined' ? null : document): boolean {
   return mediaMatches(doc, '(forced-colors: active)');
 }

@@ -2,6 +2,9 @@ import { DropletElement }   from '../../element/index.js';
 import type { Shape }      from '../../element/index.js';
 
 import { SUBMIT_BUTTON }                from '../../element/submitter.js';
+import { LINK_ATTRIBUTES }              from '../../element/link.js';
+import { LinkControl }                  from '../../element/link.js';
+import { linksOut }                     from '../../element/link.js';
 
 import { defineStrict }        from '../../registry/index.js';
 import { TAGS }                from '../../registry/index.js';
@@ -14,16 +17,12 @@ import { forwardAria }         from '../../utilities/index.js';
 import { forwardAllAria }      from '../../utilities/index.js';
 import { reflectAttribute }    from '../../utilities/index.js';
 import { readToken } from '../../theme/token-read.js';
+import { fillsAccent } from '../../theme/variants.js';
 
 import buttonStyles        from './button.css?inline';
 import variantStyles       from '../../styles/variants.css?inline';
 
 export type ButtonType = 'button' | 'submit' | 'reset';
-
-const NEUTRAL_VARIANTS = new Set(['white', 'platinum', 'graphite']);
-
-// Mirrors INTENT_TOKENS in variants.ts
-const INTENTS = new Set(['accent', 'neutral', 'info', 'success', 'warning', 'danger', 'highlight']);
 
 const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'formmethod', 'formnovalidate', 'formtarget'];
 
@@ -53,6 +52,7 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  * @attrset intent
  * @attrset physics
  * @attrset idle
+ * @attrset link
  *
  * @prop {boolean} disabled - Reflects `disabled`.
  * @prop {string} name - Reflects `name`.
@@ -67,8 +67,9 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  * @prop {NodeList} labels - The `<label>` elements associated with the button. Read-only.
  *
  * @fires click - When the button is activated. This is the native event, which bubbles and is composed.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
- * @csspart button - The inner native <button>.
+ * @csspart button - The inner native <button>, or the <a> that replaces it while `href` is set.
  * @csspart droplet - The canvas the soft body is painted on.
  * @csspart jelly - The same canvas under its Jelly UI part name.
  *
@@ -90,6 +91,8 @@ export class DropletButton extends DropletElement {
   ];
 
   button!: HTMLButtonElement;
+
+  link!: LinkControl;
 
   internals: ElementInternals;
 
@@ -113,7 +116,7 @@ export class DropletButton extends DropletElement {
 
   static get observedAttributes (): string[] {
     return [
-      'disabled', 'label', 'type', 'shape', ...DropletElement.AXIS_ATTRIBUTES,
+      'disabled', 'label', 'type', 'shape', ...LINK_ATTRIBUTES, ...DropletElement.AXIS_ATTRIBUTES,
       ...FORWARDED_ARIA,
     ];
   }
@@ -201,7 +204,7 @@ export class DropletButton extends DropletElement {
   }
 
   get [SUBMIT_BUTTON] (): boolean {
-    return this.type === 'submit';
+    return this.type === 'submit' && !linksOut(this);
   }
 
   // The attribute check covers engines without form-associated elements
@@ -229,8 +232,8 @@ export class DropletButton extends DropletElement {
       return;
     }
 
-    if (this.button) {
-      this.button.click();
+    if (this.link) {
+      this.link.control.click();
     } else {
       super.click();
     }
@@ -263,33 +266,17 @@ export class DropletButton extends DropletElement {
     return { width: w, height: h, radius };
   }
 
-  // Same precedence as variants.css: pick, then a known intent, then variant
   override get accentFill (): boolean {
-    if (this.hasAttribute('data-droplet-pick')) {
-      return true;
-    }
-
-    const intent = this.getAttribute('intent');
-
-    if (intent && INTENTS.has(intent) && this.hasAttribute('data-droplet-intent')) {
-      return intent !== 'neutral';
-    }
-
-    return !NEUTRAL_VARIANTS.has(this.getAttribute('variant') ?? '');
+    return fillsAccent(this);
   }
 
   override onBuilt (): void {
     this.button = this.shadowRoot!.querySelector('button')!;
+    this.link   = new LinkControl(this, this.button);
 
     this.sync('type');
-    this.sync('disabled');
-    this.forwardHostAria();
-
-    this.useHostFocusTarget(this.button);
-    this.trackFocus(this.button);
-    this.preventReleaseOutsideActivation(this.button);
+    this.link.update();
     this.trackPressedState();
-    this.wirePress(this.button, { disabled: () => this.effectivelyDisabled });
 
     this.button.addEventListener('click', (event) => this.activate(event));
 
@@ -334,12 +321,13 @@ export class DropletButton extends DropletElement {
 
   // The name goes last so label keeps precedence
   forwardHostAria (): void {
-    if (!this.button) {
+    if (!this.link) {
       return;
     }
 
-    forwardAllAria(this, this.button);
+    forwardAllAria(this, this.link.control);
     this.sync('label');
+    this.link.syncDisabled();
   }
 
   // On the host: pointer capture retargets the rest of the press
@@ -374,22 +362,32 @@ export class DropletButton extends DropletElement {
       return;
     }
 
-    if (this.button) {
+    if (this.link) {
       this.sync(name);
     }
   }
 
   sync (name: string): void {
+    const control = this.link.control;
+
     if (name.startsWith('aria-') && name !== 'aria-label') {
-      forwardAria(this, this.button, name);
+      forwardAria(this, control, name);
+      if (name === 'aria-disabled') this.link.syncDisabled();
       return;
     }
 
     switch (name) {
       case 'disabled':
         if (this.effectivelyDisabled) this.cancelPress();
-        this.button.disabled = this.effectivelyDisabled;
+        this.link.syncDisabled();
         this.syncHostFocusTarget();
+        break;
+
+      case 'href':
+      case 'target':
+      case 'rel':
+      case 'download':
+        this.link.update();
         break;
 
       case 'type':
@@ -401,9 +399,9 @@ export class DropletButton extends DropletElement {
         const label = this.getAttribute('label');
 
         if (label) {
-          reflectAttribute(this.button, 'aria-label', label);
+          reflectAttribute(control, 'aria-label', label);
         } else {
-          forwardAria(this, this.button, 'aria-label');
+          forwardAria(this, control, 'aria-label');
         }
         break;
       }
@@ -421,6 +419,8 @@ export class DropletButton extends DropletElement {
     if (this.hostFocusTarget && this.effectivelyDisabled) {
       this.hostFocusTarget.tabIndex = -1;
     }
+
+    this.link?.syncTabStop();
   }
 
   // Detached, so the form* getters and the submitter share the platform's parsing
@@ -447,7 +447,7 @@ export class DropletButton extends DropletElement {
     const type = this.type;
     const form = this.internals.form;
 
-    if (type === 'button' || !form || this.effectivelyDisabled) {
+    if (type === 'button' || !form || this.effectivelyDisabled || linksOut(this)) {
       return;
     }
 
@@ -468,7 +468,7 @@ export class DropletButton extends DropletElement {
   }
 
   override focus (options?: FocusOptions): void {
-    this.button?.focus(options);
+    this.link?.control.focus(options);
   }
 
 }

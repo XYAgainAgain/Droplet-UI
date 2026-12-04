@@ -1,6 +1,7 @@
 // GLSL ES 3.00 sources for the WebGL2 lens pass; pack.ts writes every uniform they read. Mirrored by wgsl.ts
-// The shading in shade() is adapted from Liquid Glass Studio (MIT, Charles Yin): fragment-main.glsl and lib/color.glsl
+// The shading in refractedAt() and finish() is adapted from Liquid Glass Studio (MIT, Charles Yin): fragment-main.glsl and lib/color.glsl
 
+import { DARK_FLOOR, DARK_FLOOR_LARGE, LIGHT_CEILING, LIGHT_CEILING_LARGE } from '../fill.js';
 import { NORMAL_GAIN, REFERENCE_HEIGHT } from './reference.js';
 
 export { NORMAL_GAIN, REFERENCE_HEIGHT };
@@ -32,18 +33,35 @@ export const NO_INK = 2;
 /** The `uLens` slots of each member's corners, the lens's then each mate's: the top and side transitions' turns in radians (0 for a circular arc), then their unit-radius lengths. */
 export const CORNER_SLOT = 30;
 
-/** The `uLens` slots of each member's label region in body px, min x and y, then max x and y: the lens's, then each mate's. */
+/** The `uLens` slots of the union of each member's text boxes in body px, min x and y, then max x and y: the lens's, then each mate's. */
 export const LABEL_SLOT = 34;
 
-/** CSS px past a label region over which the ink's limit fades out. */
-export const LABEL_FADE = 1.5;
+/** Off: no pixel in a text box moves toward an ink limit, on the lens or the canvas; the text's ink and shadow are the levers. The pack withholds the ink limit, so the shaders keep every read and binding. */
+export const TEXT_HELP = false;
 
+/** Text boxes per outline in the lens table. */
+export const TEXT_CAP = 12;
+
+/** CSS px past a text box where its protection starts to fade, then where it ends. */
+export const TEXT_NEAR = 2;
+export const TEXT_FAR = 6;
+
+/** Work texels the work stage's quad reaches past the draw box, so the canvas stage's filtered reads near the rim find refracted texels. */
+export const GROW = 2;
+
+/** Work texels past the rim over which the refracted output stays valid, at full weight to 1.5 texels. */
+export const REACH = 2.5;
+
+/** GLSL ES 3.00 source: the vertex stage of every program in `createGlassPass()`. */
 export const GLSL_VERTEX = `#version 300 es
-// Clip space from a box in CSS uv: x right, y down
+// Clip space from a box in CSS uv, x right and y down, grown by uGrow texels of uWork
 uniform vec4 uBox;
+uniform vec2 uWork;
+uniform float uGrow;
 void main() {
   vec2 corner = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
-  vec2 uv = mix(uBox.xy, uBox.zw, corner);
+  vec2 grow = uGrow / uWork;
+  vec2 uv = mix(uBox.xy - grow, uBox.zw + grow, corner);
   gl_Position = vec4(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
 }`;
 
@@ -69,16 +87,17 @@ vec3 toEncoded(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) -
 float lum(vec3 linearRgb) { return dot(linearRgb, vec3(0.2126, 0.7152, 0.0722)); }
 `;
 
-const LENS_HEAD = `#version 300 es
-precision highp float;
+const LENS_HEAD = `precision highp float;
 precision highp int;
 uniform vec4 uLens[${LENS_VEC4S}];
 uniform highp sampler2D uTable;
 uniform highp sampler2D uMean;
-out vec4 outColor;
 `;
 
-export const GLSL_MEAN = `${LENS_HEAD}${INPUT}
+/** GLSL ES 3.00 source: the fragment stage that writes each lens's mean luminance, which the contrast protection reads. */
+export const GLSL_MEAN = `#version 300 es
+${LENS_HEAD}${INPUT}
+out vec4 outColor;
 // One texel per lens: the mean luminance of the flat top, 16 bits across red and green
 void main() {
   vec4 a = uLens[11];
@@ -96,7 +115,13 @@ void main() {
   outColor = vec4(floor(v / 256.0) / 255.0, mod(v, 256.0) / 255.0, 0.0, 1.0);
 }`;
 
-export const GLSL_LENS = `${LENS_HEAD}${INPUT}
+// One source for both stages: CANVAS builds the canvas stage
+const LENS = `${LENS_HEAD}${INPUT}
+#ifdef CANVAS
+// The work stage's refracted output, premultiplied by its validity
+uniform sampler2D uRefr;
+#endif
+out vec4 outColor;
 const float PI = 3.14159265;
 const float JOIN = ${JOIN.toFixed(4)};
 const float NORMAL_GAIN = ${NORMAL_GAIN.toFixed(6)};
@@ -300,10 +325,55 @@ void terms(Shape sh, Corner cn, vec2 p, vec2 s, bool arc, vec4 hit, vec2 at, out
   t[4] = length(q) - r - a;
 }
 
-// 1 inside member i's label region at body point p, falling to 0 over LABEL_FADE px past it
-float labelAt(int i, vec2 p) {
-  vec4 box = uLens[${LABEL_SLOT} + i];
-  return 1.0 - smoothstep(0.0, ${LABEL_FADE.toFixed(2)}, length(max(max(box.xy - p, p - box.zw), 0.0)));
+float textGap(vec4 box, vec2 p) { return length(max(max(box.xy - p, p - box.zw), 0.0)); }
+
+// The share of normal text, then large text, protecting member i at body point p, from the text boxes after its row;
+// none while the pack withholds its limit, so no pixel near text flattens or clamps
+vec2 textAt(int i, Shape sh, vec2 p) {
+  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) return vec2(0.0);
+  int at = int(sh.n);
+  float count = texelFetch(uTable, ivec2(at, sh.row), 0).r;
+  vec2 s = vec2(0.0);
+  for (int k = 0; k < ${TEXT_CAP}; k++) {
+    if (float(k) >= count) break;
+    int t = at + 1 + 3 * k;
+    vec4 box = vec4(texelFetch(uTable, ivec2(t, sh.row), 0).rg, texelFetch(uTable, ivec2(t + 1, sh.row), 0).rg);
+    vec2 kind = texelFetch(uTable, ivec2(t + 2, sh.row), 0).rg;
+    if (kind.y != 0.0) continue;
+    float w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
+    if (kind.x > 0.5) s.y = max(s.y, w); else s.x = max(s.x, w);
+  }
+  return s;
+}
+
+// A light ink's ceiling or a dark ink's floor (negated, as LIMIT_SLOT holds it) for large text
+float largeLimit(float k) { return k > 0.0 ? ${LIGHT_CEILING_LARGE.toFixed(6)} : k < 0.0 ? -${DARK_FLOOR_LARGE.toFixed(6)} : 0.0; }
+
+// Light ink's ceiling and share in x and z, dark ink's floor and share in y and w; the larger share's limit rules, the stricter on a tie
+vec4 addGuard(vec4 g, float limit, float share) {
+  if (share <= 0.0 || limit == 0.0) return g;
+  if (limit > 0.0 && (share > g.z || (share == g.z && limit < g.x))) { g.x = limit; g.z = share; }
+  if (limit < 0.0 && (share > g.w || (share == g.w && -limit > g.y))) { g.y = -limit; g.w = share; }
+  return g;
+}
+
+// The guard of member i's boxes whose text took the other ink: 1 light, -1 dark beside the large flag
+vec4 textGuard(int i, Shape sh, vec2 p) {
+  vec4 g = vec4(0.0);
+  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) return g;
+  int at = int(sh.n);
+  float count = texelFetch(uTable, ivec2(at, sh.row), 0).r;
+  for (int k = 0; k < ${TEXT_CAP}; k++) {
+    if (float(k) >= count) break;
+    int t = at + 1 + 3 * k;
+    vec2 kind = texelFetch(uTable, ivec2(t + 2, sh.row), 0).rg;
+    if (kind.y == 0.0) continue;
+    vec4 box = vec4(texelFetch(uTable, ivec2(t, sh.row), 0).rg, texelFetch(uTable, ivec2(t + 1, sh.row), 0).rg);
+    float w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
+    float limit = kind.y > 0.0 ? (kind.x > 0.5 ? ${LIGHT_CEILING_LARGE.toFixed(6)} : ${LIGHT_CEILING.toFixed(6)}) : -(kind.x > 0.5 ? ${DARK_FLOOR_LARGE.toFixed(6)} : ${DARK_FLOOR.toFixed(6)});
+    g = addGuard(g, limit, w);
+  }
+  return g;
 }
 
 // Mirrored by tinted() in reader.ts
@@ -407,13 +477,10 @@ vec3 blurDispersed(vec2 uv, vec2 off, vec2 css, float spread, vec2 blur, int tap
   return vec3(blurAt(uv + off * (1.0 + 0.02 * spread) / css, blur, taps, a0).r, g.g, blurAt(uv + off * (1.0 - 0.02 * spread) / css, blur, taps, a0).b);
 }
 
+// The background through the lens before tint and fill: refracted, dispersed, blurred, flattened, and clamped.
 // n carries the merged field's gradient length, which fades the bend, Fresnel, and glare where two fields cancel
-// guard: light ink's ceiling and dark ink's floor (see LIMIT_SLOT), then the light-ink and dark-ink label regions' shares;
-// label: the share of a protected label region with no ink known
-vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n, vec4 fill, float light, float opacity, vec4 guard, float label) {
-  float cover = clamp(0.5 - dist / (e.x * css.x), 0.0, 1.0);
-  if (cover <= 0.0) return vec4(0.0);
-
+// share: how much text this pixel protects, which the flattening and the clamp follow
+vec3 refractedAt(vec2 uv, vec2 css, float dist, vec2 n, float share) {
   float thickness = uLens[2].w;
   float depth = max(-dist, 0.0);
   float ior = uLens[3].y;
@@ -439,7 +506,7 @@ vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n, vec4 fill, float light
 
   // Luminance toward the flat top's mean, hue kept: darkening scales, brightening mixes toward white,
   // which reaches any target below 1 without clipping a channel
-  float flatten = uLens[6].y;
+  float flatten = uLens[6].y * share;
   if (flatten > 0.0) {
     vec4 m = texelFetch(uMean, ivec2(int(uLens[10].y), 0), 0);
     float mean = (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / 65535.0;
@@ -451,9 +518,14 @@ vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n, vec4 fill, float light
   }
 
   // Inside what the backdrop reported, which the fill solver trusts; refraction can pull from beyond it
-  if (uLens[12].w > 0.0) col = clamp(col, uLens[12].rgb, uLens[13].rgb);
+  if (uLens[12].w > 0.0) col = mix(col, clamp(col, uLens[12].rgb, uLens[13].rgb), share);
+  return col;
+}
 
-  vec3 refracted = col;
+// guard: light ink's ceiling and dark ink's floor (see LIMIT_SLOT), then the light-ink and dark-ink label regions' shares;
+// label: the share of a protected label region with no ink known
+vec4 finish(vec3 refracted, float cover, float dist, vec2 n, vec4 fill, float light, float opacity, vec4 guard, float label) {
+  vec3 col = refracted;
   vec3 tint = uLens[4].rgb;
   float tintMix = uLens[4].w * 0.5;
   col = tinted(col);
@@ -461,23 +533,28 @@ vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n, vec4 fill, float light
   vec3 base = col;
 
   float weight = length(n) * NORMAL_GAIN * light;
-  // The reaches fade with depth, so no cut at the bezel's inner edge; at ior 1 the bend is 0 and the light stays
+  // The reaches fade with depth, so no cut at the bezel's inner edge; at ior 1 the bend is 0 and the light stays.
+  // A mix weight of 0 skips its LCH round trip, which leaves the color exactly as it is
   if (weight > 0.0) {
     float fresnel = uLens[5].z;
     float near = edgeReach(dist, uLens[8].x, uLens[8].y);
-    vec3 lift = srgbToLch(mix(vec3(1.0), tint, tintMix));
-    lift.x = clamp(lift.x + 20.0 * near * fresnel, 0.0, 100.0);
-    col = mix(col, lchToSrgb(lift), min(near * fresnel * 0.7 * weight, 1.0));
+    if (near * fresnel > 0.0) {
+      vec3 lift = srgbToLch(mix(vec3(1.0), tint, tintMix));
+      lift.x = clamp(lift.x + 20.0 * near * fresnel, 0.0, 100.0);
+      col = mix(col, lchToSrgb(lift), min(near * fresnel * 0.7 * weight, 1.0));
+    }
 
     // cos² of the angle to the light, as the Studio's 0.5 + 0.5 sin(2θ) peaks on the facing and opposite arcs
     float c = dot(n / max(length(n), 1e-8), uLens[7].xy);
     float aim = c * c * 1.2 * (c < 0.0 ? uLens[9].y : 1.0) * uLens[5].w;
     aim = aim > 0.0 ? clamp(pow(aim, 0.1 + uLens[9].x * 2.0), 0.0, 1.0) : 0.0;
     float glare = aim * edgeReach(dist, uLens[8].z, uLens[8].w);
-    vec3 shine = srgbToLch(mix(refracted, tint, tintMix));
-    shine.x = clamp(shine.x + 150.0 * glare, 0.0, 120.0);
-    shine.y += 30.0 * glare;
-    col = mix(col, lchToSrgb(shine), min(glare * weight, 1.0));
+    if (glare > 0.0) {
+      vec3 shine = srgbToLch(mix(refracted, tint, tintMix));
+      shine.x = clamp(shine.x + 150.0 * glare, 0.0, 120.0);
+      shine.y += 30.0 * glare;
+      col = mix(col, lchToSrgb(shine), min(glare * weight, 1.0));
+    }
   }
 
   // A protected pixel stays above the fill over the darkest tinted bound and inside its ink's limit, whatever the
@@ -503,15 +580,19 @@ vec4 shade(vec2 uv, vec2 e, vec2 css, float dist, vec2 n, vec4 fill, float light
   return vec4(clamp(col, 0.0, 1.0) * alpha, alpha);
 }
 
-void main() {
-  vec2 uv = cssUv();
-  vec2 css = uLens[1].zw;
-  vec2 e = 1.0 / uWork;
-  int mates = int(uLens[${MATE_SLOT}].x);
+// The merged lens at a pixel this lens owns; false where a mate owns it
+struct Merged { float dist; vec2 n; vec4 fill; float light; float opacity; vec4 guard; float label; float share; };
+
+bool merged(vec2 uv, vec2 e, vec2 css, out Merged m) {
+  // main() reads m.dist even when a mate owns the pixel
+  m = Merged(0.0, vec2(0.0), vec4(0.0), 0.0, 1.0, vec4(0.0), 0.0, 0.0);
+  float count = uLens[${MATE_SLOT}].x;
+  int mates = int(abs(count));
   float f[${MATE_CAP + 1}];
   vec2 g[${MATE_CAP + 1}];
   float id[${MATE_CAP + 1}];
-  float lab[${MATE_CAP + 1}];
+  vec2 txt[${MATE_CAP + 1}];
+  vec4 flip[${MATE_CAP + 1}];
   // One call site for the lens and its mates, so every member's field is the same arithmetic in every owner's draw
   for (int i = 0; i <= ${MATE_CAP}; i++) {
     if (i > mates) break;
@@ -520,13 +601,17 @@ void main() {
     f[i] = field(sh, uv, e, css, gi);
     g[i] = gi;
     id[i] = float(sh.row);
-    lab[i] = labelAt(i, bodyAt(sh, uv));
+    vec2 at = bodyAt(sh, uv);
+    txt[i] = textAt(i, sh, at);
+    flip[i] = textGuard(i, sh, at);
   }
+  // A bridge (a negative count) keeps its shape inside itself, so a body it overlaps cannot swallow it
+  if (count < 0.0 && f[0] < 0.0) mates = 0;
   for (int i = 1; i <= ${MATE_CAP}; i++) {
     if (i > mates) break;
     // The member with the smallest field draws the pixel, the lower index on a tie; the uneven margins make two
     // owners that round apart both draw it rather than neither
-    if (id[i] < id[0] ? f[i] <= f[0] + TIE : f[i] < f[0] - 2.0 * TIE) { outColor = vec4(0.0); return; }
+    if (id[i] < id[0] ? f[i] <= f[0] + TIE : f[i] < f[0] - 2.0 * TIE) return false;
   }
   // Folded in pack-index order, since the smooth minimum is not associative and every owner must get one field;
   // the gradient, fill, and light take the fold's weights, so no step falls on the ownership line
@@ -536,8 +621,9 @@ void main() {
   float light = 0.0;
   float opacity = 1.0;
   float label = 0.0;
-  // Each ink's limit, and its label regions' share by max, not the fold's weights: inside a member's label its ink rules
-  // at full strength, whatever a mate's distance or ink
+  float share = 0.0;
+  // Each ink's limit, and its text's share by max, not the fold's weights: beside a member's text its ink rules at full
+  // strength, whatever a mate's distance or ink
   vec4 guard = vec4(0.0);
   float done = -1.0;
   for (int r = 0; r <= ${MATE_CAP}; r++) {
@@ -549,13 +635,17 @@ void main() {
     }
     done = next;
     vec4 fj = fillAt(j);
+    vec2 sj = txt[j];
     vec4 pj = vec4(fj.rgb * fj.a, fj.a);
     float lj = uLens[${LIGHT_SLOT}][j];
     float oj = j == 0 ? uLens[7].z : uLens[${MATE_SLOT}][j];
     float kj = uLens[${LIMIT_SLOT}][j];
     float ij = kj > 1.0 ? 0.0 : kj;
-    guard = max(guard, vec4(ij, -ij, ij > 0.0 ? lab[j] : 0.0, ij < 0.0 ? lab[j] : 0.0));
-    label = max(label, kj > 1.0 ? lab[j] : 0.0);
+    guard = addGuard(addGuard(guard, ij, sj.x), largeLimit(ij), sj.y);
+    label = max(label, kj > 1.0 ? max(sj.x, sj.y) : 0.0);
+    vec4 fl = flip[j];
+    guard = addGuard(addGuard(guard, fl.x, fl.z), -fl.y, fl.w);
+    share = max(share, max(max(sj.x, sj.y), max(fl.z, fl.w)));
     if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
     float h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
     dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);
@@ -568,9 +658,41 @@ void main() {
   if (guard.z > 0.0 && guard.w > 0.0) {
     if (guard.z > guard.w || (guard.z == guard.w && uLens[${LIMIT_SLOT}].x >= 0.0)) guard.w = 0.0; else guard.z = 0.0;
   }
-  outColor = shade(uv, e, css, dist, n, fill, light, opacity, guard, label);
+  m = Merged(dist, n, fill, light, opacity, guard, label, share);
+  return true;
+}
+
+// The canvas's CSS size
+vec2 lensCss() { return uLens[1].zw; }
+
+void main() {
+  vec2 uv = cssUv();
+  vec2 css = lensCss();
+  vec2 e = 1.0 / uWork;
+  Merged m;
+  bool owned = merged(uv, e, css, m);
+  float texels = m.dist / (e.x * css.x);
+#ifdef CANVAS
+  float cover = clamp(0.5 - texels, 0.0, 1.0);
+  vec4 r = texture(uRefr, vec2(uv.x, 1.0 - uv.y));
+  if (!owned || cover <= 0.0 || r.a <= 0.0) { outColor = vec4(0.0); return; }
+  outColor = finish(r.rgb / r.a, cover, m.dist, m.n, m.fill, m.light, m.opacity, m.guard, m.label);
+#else
+  float valid = owned ? clamp(${REACH.toFixed(1)} - texels, 0.0, 1.0) : 0.0;
+  outColor = valid > 0.0 ? vec4(refractedAt(uv, css, m.dist, m.n, m.share) * valid, valid) : vec4(0.0);
+#endif
 }`;
 
+/** GLSL ES 3.00 source: the work stage, at the work size, which writes the refracted background of one depth's lenses. */
+export const GLSL_LENS = `#version 300 es
+${LENS}`;
+
+/** GLSL ES 3.00 source: the canvas stage, which shapes, fills, and lights one depth's lenses from the work stage's refracted background: at the target's size over the target, and at the work size for the picture a deeper lens refracts. */
+export const GLSL_LENS_CANVAS = `#version 300 es
+#define CANVAS
+${LENS}`;
+
+/** GLSL ES 3.00 source: the fragment stage that copies the scene into the target, with alpha 1. */
 export const GLSL_COMPOSITE = `#version 300 es
 precision highp float;
 ${INPUT}

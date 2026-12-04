@@ -6,10 +6,11 @@ import { mount, raf } from '../../testing/index.js';
 import '../../testing/define-all.js';
 
 import { backdropProperty, engineOf } from './capability.js';
-import { ClipStore, filterCap, foldLayerTier, GlassLayer, LAYER_REFRACT, membraneClip, refractEngine, setGlassRefraction } from './css.js';
+import { ClipStore, filterCap, foldLayerTier, GlassLayer, LAYER_REFRACT, membraneClip, refractEngine, scrollFallback, scrollPaused, setGlassRefraction } from './css.js';
+import { MAX_MOVING_LAYERS, movingLayers, queuedLayers } from './guard.js';
 import { mapCache } from './map.js';
 import { Outline } from './outline.js';
-import { SMOKED } from './record.js';
+import { TINTED } from './record.js';
 import type { GlassRecord } from './record.js';
 import { cssTier, RENDERING_CHANGE_EVENT, surfaceTier } from './tier.js';
 import type { RenderingChangeDetail } from './tier.js';
@@ -87,6 +88,36 @@ describe('the CSS layer', () => {
     expect([foldLayerTier(null, null), foldLayerTier('blur', null), foldLayerTier('blur', 'mirror'), foldLayerTier('refract', 'mirror')]).toEqual([null, 'blur', 'mirror', 'refract']);
   });
 
+  test('13 moving layers: 12 blur, the 13th waits and blurs when one settles', () => {
+    const panels = Array.from({ length: 13 }, () => document.body.appendChild(document.createElement('div')));
+    const layers = panels.map((panel) => GlassLayer.inPanel(panel));
+    const woken = layers.map(() => 0);
+
+    restore.push(() => {
+      for (const layer of layers) layer.remove();
+      for (const panel of panels) panel.remove();
+    });
+
+    layers.forEach((layer, i) => {
+      layer.wake = () => { woken[i]! += 1; };
+      layer.hold(true, GLASS, false, true);
+    });
+
+    expect(layers.map((layer) => layer.tier ?? 'tint')).toEqual([...Array(12).fill('blur'), 'tint']);
+    expect([movingLayers(document), queuedLayers(document), MAX_MOVING_LAYERS]).toEqual([12, 1, 12]);
+
+    layers[0]!.hold(true, GLASS, false, false);
+    expect([woken[12], layers[0]!.tier]).toEqual([1, 'blur']);
+
+    layers[12]!.hold(true, GLASS, false, true);
+    expect([layers[12]!.tier, movingLayers(document), queuedLayers(document)]).toEqual(['blur', 12, 0]);
+
+    layers[0]!.hold(true, GLASS, false, true);
+    expect(queuedLayers(document)).toBe(1);
+    layers[0]!.hold(false, GLASS, false);
+    expect([queuedLayers(document), woken.slice(1, 12).every((n) => n === 0)]).toEqual([0, true]);
+  });
+
   test('the clip follows the outline in frame px and skips a move under 0.25 px', () => {
     const outline = new Outline(document.body, document.body);
     const store = new ClipStore();
@@ -139,7 +170,7 @@ describe('the CSS layer', () => {
     console.log(`clip cost ${server.browser}: ${report.join('; ')}`);
   });
 
-  test('a layer claims once per filter and releases once', () => {
+  test('a moving layer claims once per filter and releases once', () => {
     const panel = document.body.appendChild(document.createElement('div'));
     const claim = vi.spyOn(filterCap, 'claim');
     const release = vi.spyOn(filterCap, 'release');
@@ -154,27 +185,33 @@ describe('the CSS layer', () => {
 
     expect([panel.style.position, panel.style.isolation]).toEqual(['relative', 'isolate']);
 
-    layer.hold(true, GLASS);
-    layer.hold(true, GLASS);
-    layer.hold(true, GLASS);
+    layer.hold(true, GLASS, true, true);
+    layer.hold(true, GLASS, true, true);
+    layer.hold(true, GLASS, true, true);
     expect([claim.mock.calls.length, release.mock.calls.length, layer.tier]).toEqual([1, 0, 'blur']);
 
     layer.hold(false, GLASS);
     expect([claim.mock.calls.length, release.mock.calls.length, layer.filtered]).toEqual([1, 1, false]);
 
-    layer.hold(true, GLASS, false);
+    layer.hold(true, GLASS, false, true);
     layer.hold(false, GLASS);
     expect(layer.filtered).toBe(true);
-    layer.hold(true, GLASS);
+    layer.hold(true, GLASS, true, true);
     expect([claim.mock.calls.length, release.mock.calls.length]).toEqual([2, 1]);
 
     layer.hold(false, GLASS, false);
     expect([claim.mock.calls.length, release.mock.calls.length, layer.tier]).toEqual([2, 2, null]);
     expect([panel.style.position, panel.style.isolation]).toEqual(['relative', 'isolate']);
 
-    layer.hold(true, GLASS);
+    layer.hold(true, GLASS, false);
+    expect([claim.mock.calls.length, layer.tier]).toEqual([2, 'blur']);
+    layer.hold(true, GLASS, false, true);
+    layer.hold(true, GLASS, false);
+    expect([claim.mock.calls.length, release.mock.calls.length, layer.tier]).toEqual([3, 3, 'blur']);
+
+    layer.hold(true, GLASS, true, true);
     layer.remove();
-    expect([claim.mock.calls.length, release.mock.calls.length]).toEqual([3, 3]);
+    expect([claim.mock.calls.length, release.mock.calls.length]).toEqual([4, 4]);
     expect([panel.style.position, panel.style.isolation, panel.childElementCount]).toEqual(['', '', 0]);
 
     const kept = GlassLayer.inPanel(panel);
@@ -194,7 +231,7 @@ describe('the CSS layer', () => {
     const outline = new Outline(document.body, document.body);
     const blink = engineOf(document) === 'blink';
     const bakes = mapCache.bakes;
-    const glass = { ...SMOKED, strength: 77 };
+    const glass = { ...TINTED, strength: 77 };
     const layers = [GlassLayer.before(anchor), GlassLayer.before(anchor)];
 
     setGlassRefraction(true);
@@ -244,7 +281,7 @@ describe('the CSS layer', () => {
     layer.onTier = () => tiers.push(String(layer.tier));
     outline.captureRect(120, 80, 100, 60, 20);
     layer.place(0, 0, 240, 160);
-    layer.hold(true, SMOKED);
+    layer.hold(true, TINTED);
     layer.clip(outline);
     await until(() => layer.tier === 'refract');
 
@@ -254,16 +291,16 @@ describe('the CSS layer', () => {
     expect(layer.tier).toBe('blur');
     layer.place(0, 0, 240, 160);
     expect(layer.tier).toBe('refract');
-    layer.hold(true, { ...SMOKED, strength: 0.24 });
+    layer.hold(true, { ...TINTED, strength: 0.24 });
     expect(layer.tier).toBe('blur');
-    layer.hold(true, { ...SMOKED, ior: 1.004 });
+    layer.hold(true, { ...TINTED, ior: 1.004 });
     expect(layer.tier).toBe('blur');
     for (let i = 0; i < 3; i++) await raf();
     expect([mapCache.bakes - bakes, tiers]).toEqual([0, ['refract']]);
   });
 
   test('a card at medium bends while blurred and drops both at rest', async () => {
-    const host = mount('<droplet-card material="smoked" quality="high" style="display:block;width:300px;height:200px"></droplet-card>');
+    const host = mount('<droplet-card material="tinted" quality="high" style="display:block;width:300px;height:200px"></droplet-card>');
     const card = host.firstElementChild as DropletElement;
     const layer = (): HTMLElement | null => card.shadowRoot!.querySelector<HTMLElement>('[part~="glass"]');
 
@@ -324,7 +361,7 @@ describe('the CSS layer', () => {
   });
 
   test('refraction is off by default, and the switch moves a resting high card to refract and back', async () => {
-    const host = mount('<droplet-card material="smoked" quality="high" style="display:block;width:300px;height:200px"></droplet-card>');
+    const host = mount('<droplet-card material="tinted" quality="high" style="display:block;width:300px;height:200px"></droplet-card>');
     const card = host.firstElementChild as DropletElement;
     const blink = engineOf(document) === 'blink';
 
@@ -341,6 +378,66 @@ describe('the CSS layer', () => {
 
     setGlassRefraction(false);
     expect(card.renderingTier).toBe('blur');
+  });
+
+  test('a scroll drops a bending card to the blur with reason motion, and it bends again once the scroll settles', async () => {
+    const host = mount('<droplet-card material="tinted" quality="high" idle="none" style="display:block;width:300px;height:200px"></droplet-card>');
+    const card = host.firstElementChild as DropletElement;
+    const reasons: string[] = [];
+
+    restore.push(() => {
+      host.remove();
+      setGlassRefraction(false);
+    });
+
+    if (engineOf(document) !== 'blink') return;
+
+    setGlassRefraction(true);
+    await until(() => card.renderingTier === 'refract');
+    for (let i = 0; i < 6; i++) await raf();
+    card.addEventListener(RENDERING_CHANGE_EVENT, (event) => reasons.push((event as CustomEvent<RenderingChangeDetail>).detail.reason));
+
+    document.dispatchEvent(new Event('scroll'));
+    await until(() => card.renderingTier === 'blur');
+    await until(() => reasons.length === 1);
+
+    const paused = performance.now();
+
+    await until(() => card.renderingTier === 'refract');
+    expect(performance.now() - paused).toBeGreaterThan(100);
+    await until(() => reasons.length === 2);
+    expect(reasons).toEqual(['motion', 'motion']);
+
+    scrollFallback.on = false;
+    restore.push(() => { scrollFallback.on = true; });
+    document.dispatchEvent(new Event('scroll'));
+    for (let i = 0; i < 10; i++) await raf();
+    expect(card.renderingTier).toBe('refract');
+  });
+
+  test('a scroll in a same-origin iframe holds its layers until the scroll there settles', async () => {
+    const frame = document.body.appendChild(document.createElement('iframe'));
+    const doc = frame.contentDocument!;
+    const view = frame.contentWindow!;
+    const layer = GlassLayer.inPanel(doc.body.appendChild(doc.createElement('div')));
+    const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+    const seen: boolean[] = [];
+
+    restore.push(() => {
+      layer.remove();
+      frame.remove();
+    });
+    layer.hold(true, GLASS, false);
+
+    for (let i = 0; i < 10; i++) {
+      if (i > 0) seen.push(scrollPaused(doc));
+      doc.dispatchEvent(new (view as unknown as typeof globalThis).Event('scroll'));
+      await wait(60);
+    }
+
+    expect(seen.every(Boolean)).toBe(true);
+    await wait(400);
+    expect(scrollPaused(doc)).toBe(false);
   });
 
   test('a clear card with no blur keeps a layer that sets no filter, and the switch alone makes it refract', async () => {

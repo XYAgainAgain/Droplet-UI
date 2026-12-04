@@ -45,6 +45,7 @@ const PRESS_FADE = 0.09;
  * @attrset idle
  *
  * @fires change - With `detail.value` when the selection changes.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart wrap - The segment container.
  */
@@ -510,9 +511,11 @@ export class DropletSegmented extends FormControl(DropletElement) {
     ctx.fill();
 
     this.paintBody(pill, {
-      fill: pillColor,
-      cx:   this.pillX,
-      ring: this.focusRing(),
+      fill:   pillColor,
+      cx:     this.pillX,
+      ring:   this.focusRing(),
+      // The track paints on the canvas over any lens, so the pill stays opaque on glass to show above it
+      opaque: this.glassHost !== null,
     });
 
     const fading = this.pressAlpha > 0 && !this.pressPointer && !this.pressKey;

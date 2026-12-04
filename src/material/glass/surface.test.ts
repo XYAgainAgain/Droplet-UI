@@ -12,10 +12,11 @@ import '../../testing/define-all.js';
 import { backdropProperty } from './capability.js';
 import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE } from './ink.js';
 import type { GlassInk } from './record.js';
-import { lensDrawn, lensesDrawn, outlinesIn, registerBackdrop } from './registry.js';
+import { lensesDrawn, outlinesIn, registerBackdrop } from './registry.js';
 import type { BackdropFrame } from './registry.js';
 import type { Outline } from './outline.js';
 import { SURFACE_FILL, SURFACE_INK, SURFACE_RIM } from './surface.js';
+import { movingLayers } from './guard.js';
 
 type Overlay = DropletPlainElement & { open (): void; close (): void; isOpen: boolean };
 type Modal = DropletPlainElement & { open: boolean };
@@ -83,7 +84,7 @@ const POPOVER = (attrs: string): string => `<droplet-popover ${attrs}><button sl
 describe('plain glass surfaces', () => {
 
   test('a popover publishes its panel outline while open and withdraws it on close', async () => {
-    const popover = track(POPOVER('material="smoked"')).firstElementChild as Overlay;
+    const popover = track(POPOVER('material="tinted"')).firstElementChild as Overlay;
 
     expect(outlinesOf(popover)).toHaveLength(0);
 
@@ -95,7 +96,8 @@ describe('plain glass surfaces', () => {
 
     const outline = outlinesOf(popover)[0]!;
 
-    expect(outline.look).toMatchObject({ protect: true });
+    // A floating panel takes no lens, which would draw under the page below the top layer
+    expect(outline.look).toBeNull();
 
     popover.close();
     await until(() => !panelOf(popover).hasAttribute('data-open'));
@@ -104,7 +106,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('a dialog publishes on open, keeps it through the portal, and withdraws it on close', async () => {
-    const host = track('<droplet-dialog material="smoked"><p>Body text</p></droplet-dialog>');
+    const host = track('<droplet-dialog material="tinted"><p>Body text</p></droplet-dialog>');
     const dialog = host.firstElementChild as Modal;
 
     dialog.open = true;
@@ -124,7 +126,7 @@ describe('plain glass surfaces', () => {
   test('a jelly-* overlay ignores glass, and an outer glass panel does not reach it', async () => {
     defineCompat({ strict: false });
 
-    const host = track(`<droplet-dialog material="smoked"><jelly-popover material="glass" clarity="0.2"><button slot="trigger">Open</button><p slot="content">x</p></jelly-popover></droplet-dialog>`);
+    const host = track(`<droplet-dialog material="tinted"><jelly-popover material="glass" clarity="0.2"><button slot="trigger">Open</button><p slot="content">x</p></jelly-popover></droplet-dialog>`);
     const dialog = host.firstElementChild as Modal;
     const legacy = dialog.querySelector('jelly-popover') as Overlay;
 
@@ -143,7 +145,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('glass detaches on disconnect and when the material leaves glass', async () => {
-    const popover = track(POPOVER('material="smoked"')).firstElementChild as Overlay;
+    const popover = track(POPOVER('material="tinted"')).firstElementChild as Overlay;
 
     popover.open();
     await until(() => popover.hasAttribute(INK_ATTRIBUTE));
@@ -155,7 +157,7 @@ describe('plain glass surfaces', () => {
     expect(panelOf(popover).style.getPropertyValue(SURFACE_FILL)).toBe('');
     expect(outlinesOf(popover)).toHaveLength(0);
 
-    popover.setAttribute('material', 'smoked');
+    popover.setAttribute('material', 'tinted');
     await until(() => outlinesOf(popover).length === 1);
 
     popover.remove();
@@ -165,7 +167,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('a popover anchored on white that opens over black holds 4.5:1 with no backdrop', async () => {
-    const host = track(`<div style="background:#fff;height:40px">${POPOVER('material="smoked"')}</div><div style="background:#000;height:400px"></div>`);
+    const host = track(`<div style="background:#fff;height:40px">${POPOVER('material="tinted"')}</div><div style="background:#000;height:400px"></div>`);
     const popover = host.querySelector('droplet-popover') as Overlay;
 
     popover.open();
@@ -181,7 +183,7 @@ describe('plain glass surfaces', () => {
     cleanup.push(() => setThemeMode('auto'));
     setThemeMode('light');
 
-    const popover = track(POPOVER('material="smoked"')).firstElementChild as Overlay;
+    const popover = track(POPOVER('material="tinted"')).firstElementChild as Overlay;
 
     popover.open();
     await until(() => popover.hasAttribute(INK_ATTRIBUTE));
@@ -191,7 +193,7 @@ describe('plain glass surfaces', () => {
 
     popover.close();
 
-    const dialog = track('<droplet-dialog material="smoked"><p>Body text</p></droplet-dialog>').firstElementChild as Modal;
+    const dialog = track('<droplet-dialog material="tinted"><p>Body text</p></droplet-dialog>').firstElementChild as Modal;
 
     dialog.open = true;
     await until(() => fillAlpha(panelOf(dialog)) < floating - 0.01);
@@ -203,7 +205,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('a menu on glass keeps a hovered item and a danger item at 4.5:1 over both bounds', async () => {
-    const menu = track(`<droplet-menu material="smoked"><button slot="trigger">Actions</button><droplet-menu-item value="edit">Edit</droplet-menu-item><droplet-menu-item value="del" danger>Delete</droplet-menu-item></droplet-menu>`).firstElementChild as Overlay;
+    const menu = track(`<droplet-menu material="tinted"><button slot="trigger">Actions</button><droplet-menu-item value="edit">Edit</droplet-menu-item><droplet-menu-item value="del" danger>Delete</droplet-menu-item></droplet-menu>`).firstElementChild as Overlay;
 
     menu.open();
     await until(() => menu.hasAttribute(INK_ATTRIBUTE));
@@ -224,7 +226,7 @@ describe('plain glass surfaces', () => {
 
   test("the CSS rim draws the lens's glare, held under light ink's limit only where it reaches the label", async () => {
     const tight = 'style="--droplet-popover-padding-block: 0px; --droplet-popover-padding-inline: 0px"';
-    const host = track(`<div style="background:#000">${POPOVER('material="smoked"')}${POPOVER('material="smoked" contrast="none"')}${POPOVER(`material="smoked" ${tight}`)}</div>`);
+    const host = track(`<div style="background:#000">${POPOVER('material="tinted"')}${POPOVER('material="tinted" contrast="none"')}${POPOVER(`material="tinted" ${tight}`)}</div>`);
     const [held, free, flush] = [...host.firstElementChild!.querySelectorAll('droplet-popover')] as Overlay[];
     const count = (el: Overlay): number => panelOf(el).style.getPropertyValue(SURFACE_RIM).split('inset').length - 1;
 
@@ -241,7 +243,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('a light that turns a quarter is held by the flash gate, and the loop stops after', async () => {
-    const host = track(`<div style="background:#000">${POPOVER('material="smoked" contrast="none"')}</div>`);
+    const host = track(`<div style="background:#000">${POPOVER('material="tinted" contrast="none"')}</div>`);
     const scope = host.firstElementChild as HTMLElement;
     const popover = scope.querySelector('droplet-popover') as Overlay;
     const side = (angle: number): void => setLights([{ kind: 'directional', angle, elevation: 30, intensity: 1, id: 'key' }], { scope });
@@ -253,9 +255,7 @@ describe('plain glass surfaces', () => {
     await new Promise((resolve) => setTimeout(resolve, 1100));
 
     const full = [panelOf(popover).style.getPropertyValue(SURFACE_RIM)];
-    const look = outlinesOf(popover)[0]!.look!;
     let held = false;
-    let lookHeld = false;
 
     for (let i = 1; i <= 8; i++) {
       side(i % 2 ? 90 : 0);
@@ -266,14 +266,10 @@ describe('plain glass surfaces', () => {
 
       if (i === 1) full.push(rim);
       else held ||= !full.includes(rim);
-
-      lookHeld ||= look.gain < 1;
     }
 
     expect(held).toBe(true);
-    expect(lookHeld).toBe(true);
     await until(() => full.includes(panelOf(popover).style.getPropertyValue(SURFACE_RIM)), 3000);
-    expect(look.gain).toBe(1);
     await new Promise((resolve) => setTimeout(resolve, 300));
 
     const spy = vi.spyOn(window, 'requestAnimationFrame');
@@ -290,7 +286,7 @@ describe('plain glass surfaces', () => {
     const outer = track('<div></div>').firstElementChild as HTMLElement;
     const root  = outer.attachShadow({ mode: 'open' });
 
-    root.innerHTML = '<droplet-tooltip material="smoked" text="Tip"><button>x</button></droplet-tooltip>';
+    root.innerHTML = '<droplet-tooltip material="tinted" text="Tip"><button>x</button></droplet-tooltip>';
 
     const tooltip = root.querySelector('droplet-tooltip') as DropletPlainElement;
 
@@ -300,7 +296,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('a dialog under a data-droplet-material scope keeps its outline through the portal', async () => {
-    const host   = track('<div data-droplet-material="smoked"><droplet-dialog><p>Body text</p></droplet-dialog></div>');
+    const host   = track('<div data-droplet-material="tinted"><droplet-dialog><p>Body text</p></droplet-dialog></div>');
     const dialog = host.querySelector('droplet-dialog') as Modal;
 
     await raf();
@@ -317,7 +313,7 @@ describe('plain glass surfaces', () => {
     dialog.remove();
 
     // A scope on the modal itself outranks its matte origin, on open and on a resync while open
-    const own = track('<div><droplet-dialog data-droplet-material="smoked"><p>Body text</p></droplet-dialog></div>').querySelector('droplet-dialog') as Modal;
+    const own = track('<div><droplet-dialog data-droplet-material="tinted"><p>Body text</p></droplet-dialog></div>').querySelector('droplet-dialog') as Modal;
 
     await raf();
     own.open = true;
@@ -331,7 +327,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('contrast="none" holds the fill at the floor', async () => {
-    const host = track(`<div style="background:#fff">${POPOVER('material="smoked" contrast="none"')}${POPOVER('material="smoked"')}</div>`);
+    const host = track(`<div style="background:#fff">${POPOVER('material="tinted" contrast="none"')}${POPOVER('material="tinted"')}</div>`);
     const [bare, guarded] = [...host.querySelectorAll('droplet-popover')] as Overlay[];
 
     bare!.open();
@@ -342,7 +338,7 @@ describe('plain glass surfaces', () => {
   });
 
   test('contrast="halo" holds the fill at the floor and rings the panel text, through each switch in place', async () => {
-    const host = track(`<div style="background:#fff">${POPOVER('material="smoked" contrast="halo"')}</div>`);
+    const host = track(`<div style="background:#fff">${POPOVER('material="tinted" contrast="halo"')}</div>`);
     const popover = host.querySelector('droplet-popover') as Overlay;
 
     popover.open();
@@ -363,8 +359,8 @@ describe('plain glass surfaces', () => {
     expect(reach(text)).toBeGreaterThan(0);
   });
 
-  test('a glass button inside a glass dialog sits at depth 1 over a registered backdrop', async () => {
-    const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-dialog material="smoked"><droplet-button material="smoked">Go</droplet-button></droplet-dialog>');
+  test('a glass button inside a glass dialog floats with it and takes no lens', async () => {
+    const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-dialog material="tinted"><droplet-button material="tinted">Go</droplet-button></droplet-dialog>');
     const canvas = host.querySelector('canvas')!;
     const dialog = host.querySelector('droplet-dialog') as Modal;
     const button = dialog.querySelector('droplet-button') as DropletElement;
@@ -373,14 +369,17 @@ describe('plain glass surfaces', () => {
     cleanup.push(() => handle.unregister());
     dialog.open = true;
 
-    await until(() => outlinesOf(button).length > 0 && outlinesOf(button)[0]!.depth === 1 && dialog.renderingTier === 'lens');
+    await until(() => outlinesOf(dialog).length > 0 && button.renderingTier !== null);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(outlinesOf(button)).toHaveLength(0);
+    expect(button.renderingTier).not.toBe('lens');
     expect(outlinesOf(dialog)[0]!.depth).toBe(0);
 
     dialog.remove();
   });
 
   test('nothing runs per frame at rest', async () => {
-    const popover = track(`<div style="background:#000">${POPOVER('material="smoked"')}</div>`).querySelector('droplet-popover') as Overlay;
+    const popover = track(`<div style="background:#000">${POPOVER('material="tinted"')}</div>`).querySelector('droplet-popover') as Overlay;
 
     popover.open();
     await until(() => popover.hasAttribute(INK_ATTRIBUTE));
@@ -404,7 +403,7 @@ describe('in-flow and stacked glass surfaces', () => {
   const BODY = '<p style="margin:0;height:160px">Body text</p>';
 
   test('the toaster publishes one outline per toast and withdraws each as it leaves', async () => {
-    const toaster = track('<droplet-toaster material="smoked"></droplet-toaster>').firstElementChild as DropletPlainElement & { push (message: string, options?: { duration?: number }): HTMLElement };
+    const toaster = track('<droplet-toaster material="tinted"></droplet-toaster>').firstElementChild as DropletPlainElement & { push (message: string, options?: { duration?: number }): HTMLElement };
     const first = toaster.push('One', { duration: 0 });
     const second = toaster.push('Two', { duration: 0 });
 
@@ -421,7 +420,7 @@ describe('in-flow and stacked glass surfaces', () => {
   });
 
   test('a collapsible\'s outline follows its height each frame, then nothing runs', async () => {
-    const collapsible = track(`<droplet-collapsible material="smoked"><span slot="header">Header</span>${BODY}</droplet-collapsible>`).firstElementChild as DropletPlainElement & { open: boolean };
+    const collapsible = track(`<droplet-collapsible material="tinted"><span slot="header">Header</span>${BODY}</droplet-collapsible>`).firstElementChild as DropletPlainElement & { open: boolean };
 
     await until(() => collapsible.hasAttribute(INK_ATTRIBUTE) && heightOf(collapsible) > 0);
     expect(outlinesOf(collapsible)).toHaveLength(1);
@@ -459,7 +458,7 @@ describe('in-flow and stacked glass surfaces', () => {
   });
 
   test('a collapsible moved from white to black solves for the new page', async () => {
-    const host = track(`<div style="background:#fff"><droplet-collapsible material="smoked"><span slot="header">Header</span></droplet-collapsible></div><div style="background:#000"></div>`);
+    const host = track(`<div style="background:#fff"><droplet-collapsible material="tinted"><span slot="header">Header</span></droplet-collapsible></div><div style="background:#000"></div>`);
     const collapsible = host.querySelector('droplet-collapsible') as DropletPlainElement;
 
     await until(() => collapsible.getAttribute(INK_ATTRIBUTE) === 'dark');
@@ -472,7 +471,7 @@ describe('in-flow and stacked glass surfaces', () => {
   test('an accordion is one slab whose outline follows its items', async () => {
     defineCompat({ strict: false });
 
-    const accordion = track(`<droplet-accordion material="smoked">
+    const accordion = track(`<droplet-accordion material="tinted">
       <droplet-collapsible><span slot="header">A</span>${BODY}</droplet-collapsible>
       <droplet-collapsible><span slot="header">B</span>${BODY}</droplet-collapsible>
       <jelly-collapsible><span slot="header">C</span></jelly-collapsible>
@@ -499,13 +498,13 @@ describe('in-flow and stacked glass surfaces', () => {
   });
 
   test('a glass tab set has a glass bar and one panel outline that follows the active panel', async () => {
-    const tabs = track(`<droplet-tabs material="smoked" clarity="0.3">
+    const tabs = track(`<droplet-tabs material="tinted" clarity="0.3">
       <droplet-tab-panel label="Short" value="a"><p style="margin:0;height:40px">A</p></droplet-tab-panel>
       <droplet-tab-panel label="Tall" value="b"><p style="margin:0;height:200px">B</p></droplet-tab-panel>
     </droplet-tabs>`).firstElementChild as DropletPlainElement & { value: string };
     const bar = tabs.shadowRoot!.querySelector('droplet-segmented') as DropletElement;
 
-    expect(bar.getAttribute('material')).toBe('smoked');
+    expect(bar.getAttribute('material')).toBe('tinted');
     expect(bar.getAttribute('clarity')).toBe('0.3');
     await until(() => bar.renderingTier !== null && heightOf(tabs) > 0);
     expect(outlinesOf(tabs)).toHaveLength(1);
@@ -584,10 +583,10 @@ describe('the look a lens reads', () => {
     return state;
   }
 
-  const BUTTON = '<droplet-button material="smoked" variant="graphite" idle="none" style="position:fixed;left:40px;top:40px">Go</droplet-button>';
+  const BUTTON = '<droplet-button material="tinted" variant="graphite" idle="none" style="position:fixed;left:40px;top:40px">Go</droplet-button>';
 
   test('a glass button over a backdrop gets a look, which is null once it leaves glass', async () => {
-    const host = track(`<div>${SCREEN}${BUTTON}<droplet-skeleton material="smoked" idle="none" style="position:fixed;left:40px;top:120px;width:160px;height:24px"></droplet-skeleton></div>`);
+    const host = track(`<div>${SCREEN}${BUTTON}<droplet-skeleton material="tinted" idle="none" style="position:fixed;left:40px;top:120px;width:160px;height:24px"></droplet-skeleton></div>`);
     const scope = host.firstElementChild as HTMLElement;
     const button = scope.querySelector('droplet-button') as DropletElement;
     const skeleton = scope.querySelector('droplet-skeleton') as DropletElement;
@@ -642,13 +641,6 @@ describe('the look a lens reads', () => {
     expect(backdrop.frames.slice(count).filter(Boolean)).toHaveLength(0);
   });
 
-  // Mirrors tinted() in shader/glsl.ts, separate from the host's copy so the test checks it
-  const tinted = (look: NonNullable<Outline['look']>, c: RGB): RGB => {
-    const w = Math.min(1, Math.max(0, look.glass.tint * 0.8 + look.glass.body));
-
-    return c.map((v, i) => v * (1 - w) + look.tint[i]! * w) as RGB;
-  };
-
   const fillOf = (panel: HTMLElement, outline: Outline): [number, number, number, number] =>
     outline.handed ? [...outline.fill] : rgbOf(panel.style.getPropertyValue(SURFACE_FILL));
 
@@ -671,35 +663,23 @@ describe('the look a lens reads', () => {
     return value;
   }
 
-  test('over mid greys, the fill holds 4.5:1 against the tinted bounds while the lens is drawn and against the raw ones after', async () => {
-    const host = track(`<div>${SCREEN}${POPOVER('material="smoked" color="#2f6bff"')}</div>`);
+  test('a floating panel over a reporting backdrop takes no lens, and its fill holds 4.5:1 against black and white', async () => {
+    const host = track(`<div>${SCREEN}${POPOVER('material="tinted" color="#2f6bff"')}</div>`);
     const popover = host.querySelector('droplet-popover') as Overlay;
     const backdrop = fake(host.querySelector('canvas')!);
-    const raw: RGB[] = [[0.45, 0.45, 0.45], [0.55, 0.55, 0.55]];
 
-    backdrop.during = () => backdrop.report(raw[0]!, raw[1]!);
+    backdrop.during = () => backdrop.report([0.45, 0.45, 0.45], [0.55, 0.55, 0.55]);
     popover.open();
 
     const panel = panelOf(popover);
     const outline = outlinesOf(popover)[0]!;
 
-    await until(() => lensDrawn(outline) && popover.renderingTier === 'lens');
+    await steady(panel, outline);
 
-    const bounds = raw.map((bound) => tinted(outline.look!, bound));
-    const drawn = await steady(panel, outline);
-    const onTinted = worstOver(panel, outline, bounds);
-
-    expect(panel.style.getPropertyValue(SURFACE_FILL)).toBe('');
-
-    backdrop.draw = false;
-    backdrop.request();
-    await until(() => !lensDrawn(outline) && popover.renderingTier !== 'lens');
-
-    const bare = await steady(panel, outline);
-    const onRaw = worstOver(panel, outline, raw);
-
-    expect({ onTinted: onTinted >= 4.5, onRaw: onRaw >= 4.5, moved: Math.abs(bare - drawn) > 0.01 }, `tinted ${onTinted.toFixed(2)}:1 at alpha ${drawn}, raw ${onRaw.toFixed(2)}:1 at alpha ${bare}`)
-      .toEqual({ onTinted: true, onRaw: true, moved: true });
+    // The pack skips a lens with no look; this fake backdrop draws every lens, so only the hand-over can show it
+    expect(outline.look).toBeNull();
+    expect(panel.style.getPropertyValue(SURFACE_FILL)).not.toBe('');
+    expect(worstOver(panel, outline, [[0, 0, 0], [1, 1, 1]])).toBeGreaterThanOrEqual(4.5);
   });
 
 });
@@ -718,7 +698,7 @@ describe('the CSS layer', () => {
 
     return layer ? getComputedStyle(layer).clipPath || 'none' : 'none';
   };
-  const CARD = (quality: string): string => `<droplet-card material="smoked" quality="${quality}" idle="none" squish style="display:block;width:200px;height:120px">Card</droplet-card>`;
+  const CARD = (quality: string): string => `<droplet-card material="tinted" quality="${quality}" idle="none" squish style="display:block;width:200px;height:120px">Card</droplet-card>`;
 
   test('a glass card blurs at high, and at medium only while pressed', async () => {
     const host = track(`<div style="background:repeating-linear-gradient(90deg,#000 0 8px,#fff 8px 16px)">${CARD('high')}${CARD('medium')}</div>`);
@@ -825,7 +805,7 @@ describe('the CSS layer', () => {
   });
 
   test('a glass popover at medium blurs while open and not after close', async () => {
-    const popover = track(POPOVER('material="smoked" quality="medium"')).firstElementChild as Overlay;
+    const popover = track(POPOVER('material="tinted" quality="medium"')).firstElementChild as Overlay;
 
     panelOf(popover).style.borderRadius = '4px 12px 20px 28px';
     popover.open();
@@ -851,8 +831,18 @@ describe('the CSS layer', () => {
     expect(popover.renderingTier).toBe('tint');
   });
 
+  test('an open floating panel at rest blurs and holds no moving slot', async () => {
+    const popovers = [track(POPOVER('material="tinted" quality="medium"')), track(POPOVER('material="tinted" quality="medium"'))].map((host) => host.firstElementChild as Overlay);
+
+    for (const popover of popovers) popover.open();
+    await until(() => popovers.every((popover) => filterOf(popover) !== 'none'));
+    for (let i = 0; i < 30; i++) await raf();
+
+    expect([popovers.map((popover) => popover.renderingTier), movingLayers(document)]).toEqual([['blur', 'blur'], 0]);
+  });
+
   test('a glass button blurs only while no lens is drawn under it', async () => {
-    const host = track('<div><canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-button material="smoked" variant="graphite" quality="high" idle="none" style="position:fixed;left:40px;top:40px">Go</droplet-button></div>');
+    const host = track('<div><canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas><droplet-button material="tinted" variant="graphite" quality="high" idle="none" style="position:fixed;left:40px;top:40px">Go</droplet-button></div>');
     const button = host.querySelector('droplet-button') as DropletElement;
     let draw = true;
     const handle = registerBackdrop({
@@ -871,7 +861,7 @@ describe('the CSS layer', () => {
   });
 
   test('a disabled glass button holds no filter', async () => {
-    const button = track('<droplet-button material="smoked" variant="graphite" quality="high" idle="none">Go</droplet-button>').firstElementChild as DropletElement;
+    const button = track('<droplet-button material="tinted" variant="graphite" quality="high" idle="none">Go</droplet-button>').firstElementChild as DropletElement;
 
     await until(() => filterOf(button) !== 'none');
     button.setAttribute('disabled', '');
@@ -883,7 +873,7 @@ describe('the CSS layer', () => {
   });
 
   test('a glass panel keeps its stacking from its first show to its removal', async () => {
-    const popover = track(POPOVER('material="smoked" quality="medium"')).firstElementChild as Overlay;
+    const popover = track(POPOVER('material="tinted" quality="medium"')).firstElementChild as Overlay;
 
     popover.open();
     await until(() => filterOf(popover) !== 'none');
@@ -904,7 +894,7 @@ describe('the CSS layer', () => {
   });
 
   test('a scrolling dialog keeps its layer on the pane', async () => {
-    const dialog = track(`<droplet-dialog material="smoked" quality="high">${'<p>Line</p>'.repeat(80)}</droplet-dialog>`).firstElementChild as Modal;
+    const dialog = track(`<droplet-dialog material="tinted" quality="high">${'<p>Line</p>'.repeat(80)}</droplet-dialog>`).firstElementChild as Modal;
 
     dialog.open = true;
 
@@ -937,14 +927,14 @@ describe('the CSS layer', () => {
   test('a jelly-* tag with a glass material gets no layer', async () => {
     defineCompat({ strict: false });
 
-    const card = track('<jelly-card material="smoked" quality="high" squish>Card</jelly-card>').firstElementChild as DropletElement;
+    const card = track('<jelly-card material="tinted" quality="high" squish>Card</jelly-card>').firstElementChild as DropletElement;
 
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(layerOf(card)).toBeNull();
   });
 
   test('a halo popover inside protected glass rings its panel text and leaves its trigger bare', async () => {
-    const host = track(`<div style="background:#fff"><droplet-card material="glass" idle="none">${POPOVER('material="smoked" contrast="halo"')}</droplet-card></div>`);
+    const host = track(`<div style="background:#fff"><droplet-card material="glass" idle="none">${POPOVER('material="tinted" contrast="halo"')}</droplet-card></div>`);
     const card = host.querySelector('droplet-card')!;
     const popover = host.querySelector('droplet-popover') as Overlay;
 

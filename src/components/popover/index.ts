@@ -16,9 +16,12 @@ import popoverStyles         from './popover.css?inline';
  * @attr {"small"|"medium"|"large"} size - Panel size.
  * @attr {string} label - Accessible name for the panel.
  * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
+ * @attrset color
+ * @attrset glass
  *
  * @fires open - When the panel opens.
  * @fires close - When the panel closes.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart panel - The floating panel.
  */

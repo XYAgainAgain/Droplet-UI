@@ -6,10 +6,10 @@ import type { GlassLook } from './outline.js';
 import { LENS_STRIDE, LENS_TAPS, LensPack } from './pack.js';
 import { createGlassPass } from './pass-gl.js';
 import { lightLevel } from './paint.js';
-import { LAGOON, SMOKED } from './record.js';
+import { SEAGLASS, TINTED } from './record.js';
 import type { GlassRecord } from './record.js';
 import type { BackdropFrame, BackdropLens } from './registry.js';
-import { JOIN, LENS_VEC4S, MATE_CAP } from './shader/glsl.js';
+import { JOIN, LENS_VEC4S, MATE_CAP, NO_INK, TEXT_HELP } from './shader/glsl.js';
 
 // Float offsets in one packed lens; the shader reads uLens[i] as floats 4i to 4i + 3
 const LAYOUT = {
@@ -29,7 +29,7 @@ const LAYOUT = {
   blurEdge:    21,
   fresnel:     22,
   glare:       23,
-  flatten:     25, // 0 unless the look's ink guard is on
+  flatten:     25, // 0 unless the look's ink guard and TEXT_HELP are on
   count:       26, // table samples, 0 for a plain rect
   row:         27, // the table row, and the frame index
   glareDir:    28, // x, y on screen, unit
@@ -51,9 +51,12 @@ const LAYOUT = {
   lights:      112, // the light scales of the hosts that left their highlights to the lens: this lens's, then each mate's
   limits:      116, // the ink limit on protected glass: light ink's ceiling, minus dark ink's floor, or 0; this lens's, then each mate's
   corners:     120, // the corners' turns in radians, top then side, then their unit-radius lengths: this lens's, then each mate's
-  labels:      136, // the label region, body px, min x and y, then max: this lens's, then each mate's
+  labels:      136, // the text boxes' union, body px, min x and y, then max: this lens's, then each mate's
   box:         LENS_VEC4S * 4, // the draw box in canvas uv: min u, min v, max u, max v
 } as const;
+
+// Every mate slot, which skips the lens's ink limit; that holds with no report
+const mateSlots = (data: Float32Array): number[] => [...data.subarray(LAYOUT.mates, LAYOUT.labels)].filter((_, i) => i !== LAYOUT.limits - LAYOUT.mates);
 
 const hosts: Element[] = [];
 
@@ -64,7 +67,7 @@ const lookOf = (glass: Readonly<GlassRecord>): GlassLook => ({
   power: 1, ambient: 0.4, declared: true, guard: true, ink: null, gain: 0.75,
 });
 
-function outline (cx: number, cy: number, halfW: number, halfH: number, radius: number, glass: Readonly<GlassRecord> = SMOKED): Outline {
+function outline (cx: number, cy: number, halfW: number, halfH: number, radius: number, glass: Readonly<GlassRecord> = TINTED): Outline {
   const host = document.body.appendChild(document.createElement('div'));
   const o = new Outline(host, host);
 
@@ -90,7 +93,7 @@ afterEach(() => {
 
 describe('LensPack', () => {
   test('lays out one lens as the shader reads it', () => {
-    const o = outline(200, 150, 80, 40, 12, { ...SMOKED, bezel: 56 });
+    const o = outline(200, 150, 80, 40, 12, { ...TINTED, bezel: 56 });
     const pack = new LensPack();
 
     expect(LENS_STRIDE).toBe(LENS_VEC4S * 4 + 4);
@@ -116,18 +119,18 @@ describe('LensPack', () => {
     expect(i2 * f0 + i3 * f2).toBeCloseTo(0, 5);
     expect(i2 * f1 + i3 * f3).toBeCloseTo(1, 5);
 
-    expect(at('strength')).toBe(SMOKED.strength);
-    expect(at('ior')).toBe(SMOKED.ior);
-    expect(at('dispersion')).toBeCloseTo(SMOKED.dispersion, 6);
-    expect(at('blur')).toBe(SMOKED.blur);
+    expect(at('strength')).toBe(TINTED.strength);
+    expect(at('ior')).toBe(TINTED.ior);
+    expect(at('dispersion')).toBeCloseTo(TINTED.dispersion, 6);
+    expect(at('blur')).toBe(TINTED.blur);
     expect([at('tint'), at('tint', 1), at('tint', 2)].map((v) => +v.toFixed(5))).toEqual([0.2, 0.4, 0.8]);
-    expect(at('tintAmount')).toBeCloseTo(SMOKED.tint, 6);
-    expect(at('flatten')).toBe(0.5);
+    expect(at('tintAmount')).toBeCloseTo(TINTED.tint, 6);
+    expect(at('flatten')).toBe(TEXT_HELP ? 0.5 : 0);
     expect([at('count'), at('row'), at('meanIndex')]).toEqual([0, 0, 0]);
     expect(at('taps')).toBe(LENS_TAPS.high);
-    expect([at('body'), at('blurEdge'), at('fresnel'), at('glare')].map((v) => +v.toFixed(5))).toEqual([SMOKED.body, SMOKED.blurEdge, SMOKED.fresnel, SMOKED.glare]);
-    expect([at('fresnelEdge'), at('fresnelEdge', 1), at('glareEdge'), at('glareEdge', 1)].map((v) => +v.toFixed(5))).toEqual([SMOKED.fresnelRange, SMOKED.fresnelHardness, SMOKED.glareRange, SMOKED.glareHardness]);
-    expect([at('convergence'), at('opposite')].map((v) => +v.toFixed(5))).toEqual([SMOKED.glareConvergence, SMOKED.glareOpposite]);
+    expect([at('body'), at('blurEdge'), at('fresnel'), at('glare')].map((v) => +v.toFixed(5))).toEqual([TINTED.body, TINTED.blurEdge, TINTED.fresnel, TINTED.glare]);
+    expect([at('fresnelEdge'), at('fresnelEdge', 1), at('glareEdge'), at('glareEdge', 1)].map((v) => +v.toFixed(5))).toEqual([TINTED.fresnelRange, TINTED.fresnelHardness, TINTED.glareRange, TINTED.glareHardness]);
+    expect([at('convergence'), at('opposite')].map((v) => +v.toFixed(5))).toEqual([TINTED.glareConvergence, TINTED.glareOpposite]);
     expect(at('opacity')).toBe(1);
 
     // A declared light from the right faces the glare right
@@ -137,9 +140,9 @@ describe('LensPack', () => {
     expect(at('lights')).toBe(0);
     // No report behind an uncovered outline, so no clamp
     expect(at('protect')).toBe(0);
-    // Circular corners, and with no region given the body's box is label
+    // Circular corners, and before a measure no text, so a box far off
     expect([0, 1, 2, 3].map((i) => at('corners', i))).toEqual([0, 0, 0, 0]);
-    expect([0, 1, 2, 3].map((i) => at('labels', i))).toEqual([-at('half'), -at('half', 1), at('half'), at('half', 1)]);
+    expect([0, 1, 2, 3].map((i) => at('labels', i))).toEqual([1e6, 1e6, 1e6, 1e6]);
 
     expect(at('box')).toBeCloseTo((120 - 2) / 400, 5);
     expect(at('box', 1)).toBeCloseTo((110 - 2) / 300, 5);
@@ -148,7 +151,7 @@ describe('LensPack', () => {
   });
 
   test('a rotated, scaled body turns a declared light and scales the thickness; without one the glare takes the record angle', () => {
-    const o = outline(200, 150, 80, 40, 12, { ...SMOKED, bezel: 20 });
+    const o = outline(200, 150, 80, 40, 12, { ...TINTED, bezel: 20 });
     const pack = new LensPack();
 
     o.captureRect(200, 150, 80, 40, 12, Math.PI / 2, 2, 2);
@@ -158,12 +161,12 @@ describe('LensPack', () => {
     expect(pack.data[LAYOUT.thickness]).toBeCloseTo(40, 4);
 
     // The Studio's thickness may pass half the short side
-    o.look = lookOf({ ...SMOKED, bezel: 30 });
+    o.look = lookOf({ ...TINTED, bezel: 30 });
     o.captureRect(200, 150, 40, 10, 8, 0, 4, 1);
     pack.pack(frameOf([lens(o)]));
     expect(pack.data[LAYOUT.thickness]).toBeCloseTo(60, 4);
 
-    o.look = { ...lookOf({ ...SMOKED, glareAngle: 90 }), declared: false };
+    o.look = { ...lookOf({ ...TINTED, glareAngle: 90 }), declared: false };
     pack.pack(frameOf([lens(o)]));
     expect(pack.data[LAYOUT.glareDir]).toBeCloseTo(1, 5);
     expect(pack.data[LAYOUT.glareDir + 1]).toBeCloseTo(0, 5);
@@ -173,7 +176,7 @@ describe('LensPack', () => {
     const o = outline(200, 150, 80, 40, 12);
     const pack = new LensPack();
 
-    o.look = { ...lookOf(SMOKED), guard: false };
+    o.look = { ...lookOf(TINTED), guard: false };
     pack.pack(frameOf([{ ...lens(o, 0.8), opacity: 0.4 }]));
     expect(pack.data[LAYOUT.flatten]).toBe(0);
     expect(pack.data[LAYOUT.opacity]).toBeCloseTo(0.4, 6);
@@ -186,14 +189,14 @@ describe('LensPack', () => {
     for (const quality of ['low', 'medium', 'high'] as const) {
       pack.pack(frameOf([lens(o, 0, quality)]));
       expect(pack.data[LAYOUT.taps]).toBe(LENS_TAPS[quality]);
-      expect(pack.data[LAYOUT.blur]).toBe(quality === 'low' ? 0 : SMOKED.blur);
+      expect(pack.data[LAYOUT.blur]).toBe(quality === 'low' ? 0 : TINTED.blur);
       expect(pack.data[LAYOUT.dispersion]! > 0).toBe(quality !== 'low');
     }
 
-    o.look = lookOf({ ...SMOKED, blur: 0 });
+    o.look = lookOf({ ...TINTED, blur: 0 });
     pack.pack(frameOf([lens(o, 0, 'high')]));
     expect([pack.data[LAYOUT.taps], pack.data[LAYOUT.blur]]).toEqual([0, 0]);
-    expect(pack.data[LAYOUT.dispersion]).toBeCloseTo(SMOKED.dispersion, 6);
+    expect(pack.data[LAYOUT.dispersion]).toBeCloseTo(TINTED.dispersion, 6);
 
     expect(LENS_TAPS.medium).toBeGreaterThanOrEqual(6);
     expect(LENS_TAPS.high).toBeLessThanOrEqual(12);
@@ -201,7 +204,7 @@ describe('LensPack', () => {
 
   test('skips what it cannot draw, keeps frame order, and lets go of outlines on an invalid frame', () => {
     const a = outline(100, 100, 40, 30, 8);
-    const b = outline(250, 120, 50, 30, 8, LAGOON);
+    const b = outline(250, 120, 50, 30, 8, SEAGLASS);
     const unmeasured = outline(50, 50, 20, 20, 4);
     const unlooked = outline(300, 200, 20, 20, 4);
     const detached = outline(300, 100, 20, 20, 4);
@@ -217,7 +220,7 @@ describe('LensPack', () => {
     expect(pack.count).toBe(2);
     expect(pack.outlines.slice(0, 2)).toEqual([a, b]);
     expect([...pack.depths.slice(0, 2)]).toEqual([0, 1]);
-    expect(pack.data[LENS_STRIDE + LAYOUT.strength]).toBe(LAGOON.strength);
+    expect(pack.data[LENS_STRIDE + LAYOUT.strength]).toBe(SEAGLASS.strength);
     expect(pack.data[LENS_STRIDE + LAYOUT.row]).toBe(1);
 
     pack.pack(frameOf([lens(a), lens(b)]), 1);
@@ -247,7 +250,7 @@ describe('LensPack', () => {
   test('writes up to three group members within reach as mates, nearest first, and grows the draw box by the neck', () => {
     const o = outline(200, 150, 30, 20, 6);
     const right = outline(265, 150, 30, 20, 6);
-    const left = outline(130, 150, 30, 20, 6, LAGOON);
+    const left = outline(130, 150, 30, 20, 6, SEAGLASS);
     const below = outline(200, 205, 30, 20, 6);
     const above = outline(200, 90, 30, 20, 6);
     const deeper = outline(200, 150, 10, 10, 4);
@@ -260,7 +263,8 @@ describe('LensPack', () => {
     deeper.depth = 1;
     unlooked.look = null;
     left.captureRect(130, 150, 30, 20, 6, 0, 1, 1, 1);
-    left.label = [-24, -14, 24, 14];
+    left.texts[0] = 1;
+    left.textBounds = [-24, -14, 24, 14];
     pack.pack(frameOf([grouped(above), grouped(o), { ...grouped(left), opacity: 0.6 }, grouped(below), grouped(right), grouped(deeper), grouped(unlooked), grouped(stranger, 8)]));
     expect(pack.count).toBe(7);
     expect(MATE_CAP).toBe(3);
@@ -288,13 +292,14 @@ describe('LensPack', () => {
 
     expect(pack.data[LENS_STRIDE + LAYOUT.box]).toBeCloseTo((170 - 2 - neck) / 400, 5);
     expect(pack.data[LENS_STRIDE + LAYOUT.box + 3]).toBeCloseTo((170 + 2 + neck) / 300, 5);
-    // Another depth or another group is never a mate; diagonal gaps count by their length (20, 20.6, and 22.4 CSS px)
+    // Another depth or another group is never a mate; diagonal gaps count by their length (20.6 and 22.4 CSS px), and the center dropped this lens, so it is no mate here either
     expect(pack.data[5 * LENS_STRIDE + LAYOUT.mates]).toBe(0);
     expect(pack.data[6 * LENS_STRIDE + LAYOUT.mates]).toBe(0);
-    expect([0, 1, 2].map((m) => mate(0, m, 'row'))).toEqual([1, 4, 2]);
+    expect(pack.data[LAYOUT.mates]).toBe(2);
+    expect([0, 1].map((m) => mate(0, m, 'row'))).toEqual([4, 2]);
   });
 
-  test('a mate counts only while the gap is under the join radius, and a lone lens packs as it does with no group', () => {
+  test('a mate counts only while the gap is under the join radius, a lone lens packs as it does with no group, and a bridge pairs across groups at its depth with a negative count', () => {
     const o = outline(100, 150, 30, 20, 6);
     // Bounds are float32 canvas uv, so a gap of exactly JOIN can round under it
     const other = outline(160 + JOIN + 0.01, 150, 30, 20, 6);
@@ -314,7 +319,25 @@ describe('LensPack', () => {
     expect(pack.data[LENS_STRIDE + LAYOUT.mates]).toBe(1);
 
     pack.pack(frameOf([lens(o), lens(near)]));
-    expect([...pack.data.subarray(LAYOUT.mates, LAYOUT.labels)].every((v) => v === 0)).toBe(true);
+    expect(mateSlots(pack.data).every((v) => v === 0)).toBe(true);
+    expect(pack.data[LAYOUT.limits]).toBe(TEXT_HELP ? NO_INK : 0);
+
+    pack.pack(frameOf([{ ...lens(o), bridge: true }, { ...lens(near), group: 5 }]));
+    expect(pack.data[LAYOUT.mates]).toBe(-1);
+    expect(pack.data[LENS_STRIDE + LAYOUT.mates]).toBe(1);
+
+    near.depth = 1;
+    pack.pack(frameOf([{ ...lens(o), bridge: true }, lens(near)]));
+    expect(mateSlots(pack.data).every((v) => v === 0)).toBe(true);
+  });
+
+  test('a mate counts only when each lens picked the other, so a fourth lens by a full bridge keeps its shape', () => {
+    const wide = outline(200, 100, 180, 20, 6);
+    const four = [60, 150, 240, 330].map((x) => lens(outline(x, 150, 30, 15, 6)));
+    const pack = new LensPack();
+
+    pack.pack(frameOf([{ ...lens(wide), bridge: true }, ...four]));
+    expect([0, 1, 2, 3, 4].map((i) => pack.data[i * LENS_STRIDE + LAYOUT.mates])).toEqual([-3, 1, 1, 1, 0]);
   });
 
   test('writes the fill and light scale a host left to the lens, for itself and into each mate slot', () => {
@@ -345,7 +368,7 @@ describe('LensPack', () => {
     o.fill = [0, 0, 0, 0];
     o.handed = false;
     pack.pack(frameOf([lens(o)]));
-    expect([...pack.data.subarray(LAYOUT.mates, LAYOUT.labels)].every((v) => v === 0)).toBe(true);
+    expect(mateSlots(pack.data).every((v) => v === 0)).toBe(true);
   });
 
   test('grows by doubling, then allocates nothing per frame', () => {

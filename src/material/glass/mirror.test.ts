@@ -28,7 +28,7 @@ const layerOf = (el: Element): HTMLElement | null => el.shadowRoot!.querySelecto
 const pictureOf = (el: Element): HTMLElement | null => layerOf(el)?.querySelector<HTMLElement>(':scope > div > div') ?? null;
 
 // A distinct width per test keeps its map uncached, so the bake lands while the test watches
-function scene (mark: 'sibling' | 'ancestor' | 'none', width: number, quality = 'high', material = 'smoked'): { root: HTMLElement; source: HTMLElement; card: DropletElement } {
+function scene (mark: 'sibling' | 'ancestor' | 'none', width: number, quality = 'high', material = 'tinted'): { root: HTMLElement; source: HTMLElement; card: DropletElement } {
   const root = mount(`<div style="position:relative;width:${width + 120}px;height:300px"${mark === 'ancestor' ? ` ${GLASS_SOURCE_ATTRIBUTE}` : ''}>
     <div class="src" style="position:absolute;left:20px;top:30px;width:${width + 40}px;height:200px;${STRIPES}"${mark === 'sibling' ? ` ${GLASS_SOURCE_ATTRIBUTE}` : ''}></div>
     <droplet-card material="${material}" quality="${quality}" idle="none" style="position:absolute;left:40px;top:50px;display:block;width:${width}px;height:150px"></droplet-card>
@@ -100,30 +100,18 @@ describe('the Firefox mirror', () => {
     expect([bare.card.renderingTier, pictureOf(bare.card), mapCache.held()]).toEqual(['blur', null, held + 1]);
   });
 
-  test.skipIf(!gecko)('an open medium popover over a marked sibling paints it inside its panel, rounded', async () => {
+  test.skipIf(!gecko)('an open popover over a marked sibling never mirrors it, since the top layer covers more than the source', async () => {
     const root = mount(`<div style="position:relative;width:840px;height:400px">
       <div class="src" style="position:absolute;inset:0;${STRIPES}" ${GLASS_SOURCE_ATTRIBUTE}></div>
-      <droplet-popover material="smoked" quality="medium" style="position:absolute;left:300px;top:40px"><button slot="trigger">Open</button><p slot="content" style="width:241px;height:120px;margin:0">Body</p></droplet-popover>
+      <droplet-popover material="tinted" quality="medium" style="position:absolute;left:300px;top:40px"><button slot="trigger">Open</button><p slot="content" style="width:241px;height:120px;margin:0">Body</p></droplet-popover>
     </div>`).firstElementChild as HTMLElement;
     const popover = root.querySelector('droplet-popover')!;
-    const source = root.querySelector<HTMLElement>('.src')!;
 
     cleanup.push(() => root.parentElement!.remove());
     popover.open();
-    await until(() => popover.renderingTier === 'mirror');
-
-    const layer = layerOf(popover)!;
-
-    // The aim trails a moving panel by one frame, so it is checked once the entrance ends
-    await until(() => layer.parentElement!.getAnimations().length === 0);
-    await raf();
-    await raf();
-    const frame = pictureOf(popover)!.parentElement!;
-
-    expect(layer.parentElement!.classList.contains('panel')).toBe(true);
-    expect(getComputedStyle(frame).overflow).toBe('hidden');
-    expect(Number.parseFloat(getComputedStyle(frame).borderTopLeftRadius)).toBeGreaterThan(0);
-    expect(aimError(popover, source)).toBeLessThanOrEqual(1);
+    await until(() => popover.renderingTier !== null);
+    for (let i = 0; i < 6; i++) await raf();
+    expect([popover.renderingTier === 'mirror', pictureOf(popover)]).toEqual([false, null]);
   });
 
   test.skipIf(!gecko)('a marked ancestor of the card is skipped', async () => {
@@ -138,7 +126,7 @@ describe('the Firefox mirror', () => {
 
   test.skipIf(!gecko)('a scroll that moves the source against a sticky card re-aims the picture', async () => {
     const scroller = mount(`<div style="width:360px;height:240px;overflow:auto;position:relative">
-      <droplet-card material="smoked" quality="high" idle="none" style="position:sticky;top:20px;margin-left:20px;display:block;width:307px;height:120px;z-index:1"></droplet-card>
+      <droplet-card material="tinted" quality="high" idle="none" style="position:sticky;top:20px;margin-left:20px;display:block;width:307px;height:120px;z-index:1"></droplet-card>
       <div class="src" style="width:340px;height:600px;margin-top:-100px;${STRIPES}" ${GLASS_SOURCE_ATTRIBUTE}></div>
     </div>`).firstElementChild as HTMLElement;
     const card = scroller.querySelector('droplet-card') as DropletElement;
@@ -149,8 +137,9 @@ describe('the Firefox mirror', () => {
 
     const before = pictureOf(card)!.style.backgroundPosition;
 
+    // The scroll fallback in css.ts drops the picture until the scroll settles
     scroller.scrollTop = 90;
-    await until(() => pictureOf(card)!.style.backgroundPosition !== before);
+    await until(() => { const picture = pictureOf(card); return !!picture && picture.style.backgroundPosition !== before; });
     await raf();
     expect(aimError(card, source)).toBeLessThanOrEqual(1);
   });

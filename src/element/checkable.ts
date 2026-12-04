@@ -131,7 +131,7 @@ export function ScalePop<TBase extends Ctor<DropletElement>> (Base: TBase): TBas
       [this.scale, this.scaleVelocity] = integrateSpring(this.scale, this.scaleVelocity, target, 260, calmDamping(260, 17, this.motionGain), dt);
 
       this.clearCanvas();
-      this.paintBody(body, { fill: this.fill(), scaleX: this.scale, scaleY: this.scale, ring: this.focusRing() });
+      this.paintBody(body, { fill: this.fill(), scaleX: this.scale, scaleY: this.scale, ring: this.focusRing(), accent: this.accentFill });
 
       return Math.abs(target - this.scale) > 0.0015 || Math.abs(this.scaleVelocity) > 0.0015;
     }

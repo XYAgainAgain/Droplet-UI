@@ -43,7 +43,10 @@ const TONES: Record<ToastTone, { color: string; spoken: string }> = {
  * @element droplet-toaster
  *
  * @attr {"top"|"bottom"} position - Which edge toasts stack from.
- * @attr {"low"|"medium"|"high"} quality - Rendering budget. Inherits from a `data-droplet-quality` scope.
+ * @attrset color
+ * @attrset glass
+ *
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart toast - A single toast.
  * @csspart dot - The tone indicator dot.

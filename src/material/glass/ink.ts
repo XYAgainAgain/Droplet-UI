@@ -18,6 +18,9 @@ export const HALO_PROPERTY = '--droplet-halo-color';
 // Written beside every ink; only a halo host turns it into HALO_PROPERTY, so glass in another mode halos nothing inside it
 export const HALO_INK_PROPERTY = '--droplet-halo-ink';
 
+/** `<ink> <sets>` on an element whose text needs a glow to reach its contrast, and `none` where it cancels one it would inherit. */
+export const TEXT_SHADE_ATTRIBUTE = 'data-droplet-shade';
+
 export type ContrastMode = 'protect' | 'halo' | 'none';
 
 export function contrastMode (host: Element): ContrastMode {
@@ -38,11 +41,22 @@ export const INK_CSS = (Object.keys(INK_COLOR) as GlassInk[])
 
 // WCAG 1.4.3 counts a border that fills the counters as background; at this reach it fills a, e, and o at 11–32 px in three engines
 const HALO_REACH = 'max(0.17em, 2.5px)';
-const HALO_RING = ([[1, 16], [0.66, 12], [0.33, 8]] as const).flatMap(([reach, n]) => Array.from({ length: n }, (_, i) => {
-  const at = (trig: number): string => `calc(${HALO_REACH} * ${(reach * trig).toFixed(3)})`;
+// Shadows on rings at fractions of `outer`, `n` to a ring
+const ring = (rings: ReadonlyArray<readonly [number, number]>, outer = HALO_REACH, blur = '0'): string => rings.flatMap(([reach, n]) => Array.from({ length: n }, (_, i) => {
+  const at = (trig: number): string => `calc(${outer} * ${(reach * trig).toFixed(3)})`;
 
-  return `${at(Math.cos(i * 2 * Math.PI / n))} ${at(Math.sin(i * 2 * Math.PI / n))} 0 var(${HALO_PROPERTY})`;
+  return `${at(Math.cos(i * 2 * Math.PI / n))} ${at(Math.sin(i * 2 * Math.PI / n))} ${blur} var(${HALO_PROPERTY})`;
 })).join(', ');
+
+const HALO_RING = ring([[1, 16], [0.66, 12], [0.33, 8]]);
+
+/** The 0–1 scale of the glow's offsets and blur, inline on a glowing element; small text takes less, so the glow never merges into a plate. */
+export const GLOW_SPREAD = '--droplet-shade-spread';
+
+const GLOW_PX = (px: number): string => `calc(${px}px * var(${GLOW_SPREAD}, 1))`;
+
+/** One set of the text glow at full spread: eight copies 2 px out, which reach the 2 px around each glyph that contrast counts, and a centered one; blurs wide enough that WebKit, whose blur falls off sooner, draws no edge either. */
+export const GLOW = `${ring([[1, 8]], GLOW_PX(2), GLOW_PX(3))}, 0 0 ${GLOW_PX(5)} var(${HALO_PROPERTY})`;
 
 const HALO_HOST = `:host([contrast="halo"][${INK_ATTRIBUTE}])`;
 
@@ -66,6 +80,7 @@ export const HALO_CSS = `
 
 // A host with a fill under its text drops an inherited halo; outside a halo the toggle is unset, so the value falls back to inherit
 export const HALO_NEST_CSS = `
-  :host(:not([contrast="halo"][${INK_ATTRIBUTE}])) > * { text-shadow: var(--droplet-halo-nest) none; }
-  :host(:not([contrast="halo"][${INK_ATTRIBUTE}])) ::slotted(*) { --droplet-halo-nest: initial; }
+  :host(:not([contrast="halo"][${INK_ATTRIBUTE}]):not([${TEXT_SHADE_ATTRIBUTE}])) > * { text-shadow: var(--droplet-halo-nest) none; }
+  :host(:not([contrast="halo"][${INK_ATTRIBUTE}]):not([${TEXT_SHADE_ATTRIBUTE}])) ::slotted(*) { --droplet-halo-nest: initial; }
+  :host([${TEXT_SHADE_ATTRIBUTE}]) :is(button, input, select, textarea) { text-shadow: inherit; }
 `;

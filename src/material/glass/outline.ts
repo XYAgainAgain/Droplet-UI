@@ -2,9 +2,24 @@ import { RestShape, SMOOTHING } from '../../core/corner.js';
 import type { RestPoint } from '../../core/corner.js';
 import type { PointRing } from '../../element/painter.js';
 import type { GlassInk, GlassRecord } from './record.js';
+import { TEXT_CAP, TEXT_FAR } from './shader/glsl.js';
+import { lifts } from './top-layer.js';
 
 // CSS px a point must move before a capture writes
 export const WRITE_THRESHOLD = 0.5;
+
+// Elements whose box is their ink; others are walked for text
+const LEAVES = new Set(['svg', 'img', 'canvas', 'video', 'picture', 'input', 'textarea', 'select', 'math']);
+
+// WCAG's large text: 18 pt, or 14 pt bold, in CSS px
+const LARGE_PX = 24;
+const LARGE_BOLD_PX = 18.66;
+
+// `el` is the element whose color the text takes, null for a merge of two
+// `px` is the font size, the smallest of a merge
+interface Box { l: number; t: number; r: number; b: number; large: boolean; px: number; el: Element | null }
+
+const area = (x: Box): number => (x.r - x.l) * (x.b - x.t);
 
 export interface OutlinePlace {
   centerX: number;
@@ -96,7 +111,8 @@ export class Outline {
   // The canvas fill (sRGB-encoded, alpha last) a host left to the lens with its highlights; zero while the canvas paints them
   fill: [number, number, number, number] = [0, 0, 0, 0];
   handed = false;
-  // Where the host's label can sit, the content box: in frame px as measured, and in body px for the lens; null is the whole body
+  // Where the host's label sits: the box of what its element shows, slots expanded, inside the content box (or the content
+  // box when it shows nothing); in frame px as measured, and in body px for the lens; null is the whole body
   labelBox: [number, number, number, number] | null = null;
   label: [number, number, number, number] | null = null;
   // A canvas host repaints on it, since its light reads the label region
@@ -111,10 +127,34 @@ export class Outline {
   private insets: [number, number, number, number] | null = null;
   // Frame px of the last written samples, for the write threshold
   private written = new Float64Array(0);
+  // The lens's text table after the outline's row, as RG pairs: the box count (-1 before a measure, which reads as none),
+  // then per box min x and y, max x and y in body px, 1 for large text, and its ink as setTextInk() takes it
+  readonly texts = new Float32Array(2 + 6 * TEXT_CAP).fill(0);
+  textTexels = 1;
+  textVersion = 0;
+  // Bumps when a text index names another element, or the count changes; a report by index then names the wrong text
+  textIndex = 0;
+  // The boxes' union in body px; null with no box
+  textBounds: [number, number, number, number] | null = null;
+  // By box: the element whose color its text takes, null for a merged box; then its font size, CSS px
+  readonly textEls: (Element | null)[] = [];
+  readonly textPx: number[] = [];
+  private inks = new Map<Element, number>();
+
+  private range: Range | null = null;
+  // Frame px, as measured
+  private boxes: Box[] = [];
+  private found: Box[] = [];
+  // Per element: whether its text is large, and its font size in CSS px
+  private fontOf = new WeakMap<Element, [boolean, number]>();
+  private hiddenOf = new WeakMap<Element, boolean>();
+  private surfaceOf = new WeakMap<Element, boolean>();
   private writes = 0;
 
   /* `measure` reads a plain surface's shape from its frame in the measure phase; canvas bodies capture while painting */
-  constructor (readonly owner: Element, readonly frame: Element, readonly measure: boolean = false) {}
+  constructor (readonly owner: Element, readonly frame: Element, readonly measure: boolean = false) {
+    this.texts[0] = -1;
+  }
 
   /* False when no point moved WRITE_THRESHOLD px; `ring` is body-local, as projectRing() returns it */
   captureRing (ring: PointRing, body: RingSource, place: OutlinePlace): boolean {
@@ -283,13 +323,32 @@ export class Outline {
     const ex = el.offsetWidth > 0 ? box.width / el.offsetWidth : 1;
     const ey = el.offsetHeight > 0 ? box.height / el.offsetHeight : 1;
     const [l, t, r, b] = this.insets;
-    const x0 = (box.left - rect.left + l * ex) * kx;
-    const y0 = (box.top - rect.top + t * ey) * ky;
-    const x1 = (box.right - rect.left - r * ex) * kx;
-    const y1 = (box.bottom - rect.top - b * ey) * ky;
+    let x0 = (box.left - rect.left + l * ex) * kx;
+    let y0 = (box.top - rect.top + t * ey) * ky;
+    let x1 = (box.right - rect.left - r * ex) * kx;
+    let y1 = (box.bottom - rect.top - b * ey) * ky;
+    const textsMoved = this.measureTexts(el, restyle, rect, kx, ky);
+
+    // A content box with no padding reaches the rim, whose light the label region would cap
+    if (this.boxes.length) {
+      let l = Infinity, t = Infinity, r2 = -Infinity, b2 = -Infinity;
+
+      for (const x of this.boxes) {
+        l = Math.min(l, x.l);
+        t = Math.min(t, x.t);
+        r2 = Math.max(r2, x.r);
+        b2 = Math.max(b2, x.b);
+      }
+
+      x0 = Math.max(x0, l);
+      y0 = Math.max(y0, t);
+      x1 = Math.min(x1, r2);
+      y1 = Math.min(y1, b2);
+    }
+
     const last = this.labelBox;
 
-    if (last && Math.abs(last[0] - x0) <= WRITE_THRESHOLD && Math.abs(last[1] - y0) <= WRITE_THRESHOLD && Math.abs(last[2] - x1) <= WRITE_THRESHOLD && Math.abs(last[3] - y1) <= WRITE_THRESHOLD) return false;
+    if (!textsMoved && last && Math.abs(last[0] - x0) <= WRITE_THRESHOLD && Math.abs(last[1] - y0) <= WRITE_THRESHOLD && Math.abs(last[2] - x1) <= WRITE_THRESHOLD && Math.abs(last[3] - y1) <= WRITE_THRESHOLD) return false;
 
     this.labelBox = Number.isFinite(x0 + y0 + x1 + y1) ? [x0, y0, Math.max(x0, x1), Math.max(y0, y1)] : null;
     this.relabel();
@@ -297,32 +356,195 @@ export class Outline {
     return true;
   }
 
-  // The frame box in body px, bounding its corners through the inverse placement
-  private relabel (): void {
-    const box = this.labelBox;
+  /* The text and leaf boxes the host shows over this frame, slots expanded, in frame px; true when one moved WRITE_THRESHOLD px */
+  private measureTexts (el: Element, restyle: boolean, rect: DOMRectReadOnly, kx: number, ky: number): boolean {
+    if (restyle) {
+      this.fontOf = new WeakMap();
+      this.hiddenOf = new WeakMap();
+      this.surfaceOf = new WeakMap();
+    }
 
-    if (!box) {
-      this.label = null;
+    const found = this.found;
+
+    found.length = 0;
+    // The whole shadow tree, since a host can draw text outside the element around its default slot
+    for (const node of (this.owner.shadowRoot ?? el).childNodes) this.collect(node);
+
+    // Text beside the frame is not behind this body; a host with several bodies sees each one's
+    for (let i = found.length - 1; i >= 0; i--) {
+      const x = found[i]!;
+
+      if (x.r < rect.left - TEXT_FAR || x.l > rect.right + TEXT_FAR || x.b < rect.top - TEXT_FAR || x.t > rect.bottom + TEXT_FAR) found.splice(i, 1);
+    }
+
+    for (const x of found) {
+      x.l = (x.l - rect.left) * kx;
+      x.r = (x.r - rect.left) * kx;
+      x.t = (x.t - rect.top) * ky;
+      x.b = (x.b - rect.top) * ky;
+    }
+
+    while (found.length > TEXT_CAP) mergeNearest(found);
+
+    const old = this.boxes;
+    const same = this.texts[0]! >= 0 && old.length === found.length && found.every((x, i) => x.large === old[i]!.large && x.px === old[i]!.px && x.el === old[i]!.el
+      && Math.abs(x.l - old[i]!.l) <= WRITE_THRESHOLD && Math.abs(x.t - old[i]!.t) <= WRITE_THRESHOLD
+      && Math.abs(x.r - old[i]!.r) <= WRITE_THRESHOLD && Math.abs(x.b - old[i]!.b) <= WRITE_THRESHOLD);
+
+    if (same) return false;
+
+    this.boxes = found.map((x) => ({ ...x }));
+    return true;
+  }
+
+  // Viewport px, into `found`. A droplet or jelly element inside that paints a surface protects its text, unless its text
+  // sits off its fill (a switch's label), where it lands on this body
+  private collect (node: Node): void {
+    if (node.nodeType === 3) {
+      if (!node.nodeValue?.trim() || !node.parentElement) return;
+      this.range ??= node.ownerDocument!.createRange();
+      this.range.selectNodeContents(node);
+      const [large, px] = this.fontFor(node.parentElement);
+
+      // One box per line, so a short last line leaves the rest of its row clear
+      for (const r of this.range.getClientRects()) this.add(r, large, px, node.parentElement);
       return;
     }
 
+    if (node.nodeType !== 1) return;
+
+    const el = node as Element;
+    const name = el.localName;
+    // Text on a floating panel or in the top layer sits on that fill, not this body
+    if (lifts(el)) return;
+
+    if (name === 'slot') {
+      for (const slotted of (el as HTMLSlotElement).assignedNodes({ flatten: true })) this.collect(slotted);
+    } else if (LEAVES.has(name)) {
+      // The host's canvases, and the overhang svg around them, are its bodies, not content
+      const body = el.getRootNode() === this.owner.shadowRoot && (name === 'canvas' || !!el.querySelector('canvas'));
+
+      if (!body && !this.isHidden(el)) this.add(el.getBoundingClientRect(), false, this.fontFor(el)[1], el);
+    } else if ((!name.startsWith('droplet-') && !name.startsWith('jelly-')) || !this.paintsSurface(el) || (el.constructor as { textOnFill?: boolean }).textOnFill === false) {
+      for (const child of el.childNodes) this.collect(child);
+    }
+  }
+
+  private add (r: DOMRect, large: boolean, px: number, el: Element | null): void {
+    if (r.width > 0 && r.height > 0) this.found.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, large, px, el });
+  }
+
+  private paintsSurface (el: Element): boolean {
+    let paints = this.surfaceOf.get(el);
+
+    if (paints === undefined) {
+      // A plain glass panel paints no canvas but has a tier
+      paints = !!el.shadowRoot?.querySelector('canvas') || (el as { renderingTier?: unknown }).renderingTier != null;
+      this.surfaceOf.set(el, paints);
+    }
+
+    return paints;
+  }
+
+  // A native control a host lays over its body unseen, opacity 0 or hidden, shows no text
+  private isHidden (el: Element): boolean {
+    let hidden = this.hiddenOf.get(el);
+
+    if (hidden === undefined) {
+      const style = getComputedStyle(el);
+
+      hidden = style.opacity === '0' || style.visibility === 'hidden';
+      this.hiddenOf.set(el, hidden);
+    }
+
+    return hidden;
+  }
+
+  private fontFor (el: Element): [boolean, number] {
+    let font = this.fontOf.get(el);
+
+    if (font === undefined) {
+      const style = getComputedStyle(el);
+      const px = parseFloat(style.fontSize) || 0;
+
+      font = [px >= LARGE_PX || (px >= LARGE_BOLD_PX && (parseFloat(style.fontWeight) || 400) >= 700), px];
+      this.fontOf.set(el, font);
+    }
+
+    return font;
+  }
+
+  // The label and text boxes in body px, bounding their corners through the inverse placement
+  private relabel (): void {
+    const box = this.labelBox;
+
+    if (box) this.bodyBox(box[0], box[1], box[2], box[3], (this.label ??= [0, 0, 0, 0]), 0);
+    else this.label = null;
+
+    // Nothing measured yet; the table keeps -1
+    if (!box && this.texts[0]! < 0) return;
+
+    const t = this.texts;
+    const n = this.boxes.length;
+    let bounds: [number, number, number, number] | null = null;
+
+    if (n !== this.textEls.length || this.boxes.some((x, i) => x.el !== this.textEls[i])) this.textIndex += 1;
+
+    t[0] = n;
+    this.textEls.length = n;
+    this.textPx.length = n;
+
+    for (let i = 0; i < n; i++) {
+      const x = this.boxes[i]!;
+      const at = 2 + 6 * i;
+
+      this.bodyBox(x.l, x.t, x.r, x.b, t, at);
+      this.textEls[i] = x.el;
+      this.textPx[i] = x.px;
+      t[at + 4] = x.large ? 1 : 0;
+      t[at + 5] = (x.el && this.inks.get(x.el)) || 0;
+      bounds ??= [Infinity, Infinity, -Infinity, -Infinity];
+      bounds[0] = Math.min(bounds[0], t[at]!);
+      bounds[1] = Math.min(bounds[1], t[at + 1]!);
+      bounds[2] = Math.max(bounds[2], t[at + 2]!);
+      bounds[3] = Math.max(bounds[3], t[at + 3]!);
+    }
+
+    this.textBounds = bounds;
+    this.textTexels = 1 + 3 * n;
+    this.textVersion += 1;
+  }
+
+  /* An element's text ink for the lens: 1 light, −1 dark, 0 the body's. True on a change, which bumps textVersion */
+  setTextInk (el: Element, ink: number): boolean {
+    if ((this.inks.get(el) ?? 0) === ink) return false;
+
+    if (ink) this.inks.set(el, ink);
+    else this.inks.delete(el);
+
+    for (let i = 0; i < this.textEls.length; i++) if (this.textEls[i] === el) this.texts[2 + 6 * i + 5] = ink;
+
+    this.textVersion += 1;
+    return true;
+  }
+
+  private bodyBox (l: number, t: number, r: number, b: number, out: Float32Array | number[], at: number): void {
     const cos = Math.cos(this.rotation);
     const sin = Math.sin(this.rotation);
-    const label = (this.label ??= [0, 0, 0, 0]);
 
-    label[0] = label[1] = Infinity;
-    label[2] = label[3] = -Infinity;
+    out[at] = out[at + 1] = Infinity;
+    out[at + 2] = out[at + 3] = -Infinity;
 
     for (let c = 0; c < 4; c++) {
-      const dx = (c & 1 ? box[2] : box[0]) - this.cx;
-      const dy = (c & 2 ? box[3] : box[1]) - this.cy;
+      const dx = (c & 1 ? r : l) - this.cx;
+      const dy = (c & 2 ? b : t) - this.cy;
       const x = (dx * cos + dy * sin) / (this.scaleX || 1);
       const y = (dy * cos - dx * sin) / (this.scaleY || 1);
 
-      label[0] = Math.min(label[0], x);
-      label[1] = Math.min(label[1], y);
-      label[2] = Math.max(label[2], x);
-      label[3] = Math.max(label[3], y);
+      out[at] = Math.min(out[at]!, x);
+      out[at + 1] = Math.min(out[at + 1]!, y);
+      out[at + 2] = Math.max(out[at + 2]!, x);
+      out[at + 3] = Math.max(out[at + 3]!, y);
     }
   }
 
@@ -474,4 +696,28 @@ export function readRadius (text: string, width: number, height: number): number
   const radius = Math.min(horizontal, vertical);
 
   return Number.isFinite(radius) ? Math.max(0, radius) : 0;
+}
+
+// Joins the two boxes whose union adds the least area; the result is large text only when both were
+function mergeNearest (boxes: Box[]): void {
+  let bi = 0, bj = 1, best = Infinity;
+
+  for (let i = 0; i < boxes.length; i++) {
+    for (let j = i + 1; j < boxes.length; j++) {
+      const a = boxes[i]!, c = boxes[j]!;
+      // Two elements' boxes merge last, since a merged box takes one ink
+      const grow = (Math.max(a.r, c.r) - Math.min(a.l, c.l)) * (Math.max(a.b, c.b) - Math.min(a.t, c.t)) - area(a) - area(c) + (a.el === c.el ? 0 : 1e12);
+
+      if (grow < best) {
+        best = grow;
+        bi = i;
+        bj = j;
+      }
+    }
+  }
+
+  const a = boxes[bi]!, c = boxes[bj]!;
+
+  boxes[bi] = { l: Math.min(a.l, c.l), t: Math.min(a.t, c.t), r: Math.max(a.r, c.r), b: Math.max(a.b, c.b), large: a.large && c.large, px: Math.min(a.px, c.px), el: a.el === c.el ? a.el : null };
+  boxes.splice(bj, 1);
 }

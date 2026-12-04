@@ -32,6 +32,27 @@
   descent-override: 31.9%;
   line-gap-override: 0%;
 }
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/Atkinson-Hyperlegible-Next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Hyperlegible Next";
+  src: url("fonts/Atkinson-Hyperlegible-Next-Italic.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: italic;
+  font-display: swap;
+}
+/* One weight, Latin only; the range keeps bold text on this face instead of a synthesized bold */
+@font-face {
+  font-family: "Syne Mono";
+  src: url("fonts/Syne-Mono.woff2") format("woff2");
+  font-weight: 1 1000;
+  font-display: swap;
+}
 
 :root {
   color-scheme: light dark;
@@ -51,11 +72,18 @@
 
   --display: var(--droplet-font-display);
   --body:    var(--droplet-font-text);
-  /* Mirrors src/theme/tokens.ts */
-  --mono:    var(--droplet-font-mono, ui-monospace, "SF Mono", Menlo, monospace);
+  /* Un-layered, so it beats @layer droplet and reaches kbd and snippet; the rest mirrors src/theme/tokens.ts */
+  --droplet-font-mono: "Syne Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --mono:    var(--droplet-font-mono);
 
   /* A 42px small droplet-button plus 8px above and below */
   --header-h: 58px;
+}
+
+/* The readable font set; its display stack mirrors FONT_STACK in src/theme/tokens.ts */
+:root[data-font="readable"] {
+  --droplet-font-display: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --droplet-font-text:    "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
 :root[data-droplet-mode="light"] { color-scheme: light; }

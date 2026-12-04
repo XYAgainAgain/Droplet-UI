@@ -3,13 +3,13 @@ import { luminance, rgbOf } from '../../utilities/color.js';
 import type { RGB } from '../../utilities/color.js';
 import { FLOOR } from '../common.js';
 import { contrast } from '../shade.js';
-import { boundTone, easeFill, FILL_FALL, FILL_RISE, fillBlind, fillOver, fillOverLuminance, INK_HYSTERESIS, settleInk, stepFill, stepInk } from './fill.js';
+import { boundTone, easeFill, FILL_FALL, FILL_RISE, fillBlind, fillOver, fillOverLuminance, INK_HYSTERESIS, settleInk, shadeAlpha, stepFill, stepInk } from './fill.js';
 import type { GlassFillRecord, GlassInkState } from './fill.js';
 import { HALO_COLOR, HALO_INK_PROPERTY, INK_ATTRIBUTE, INK_COLOR, INK_CSS, INK_LUMINANCE, INK_RGB } from './ink.js';
 import { GlassReader } from './reader.js';
 import type { GlassInk, GlassRecord } from './record.js';
 
-const PRESETS: Record<string, GlassFillRecord> = { smoked: { ink: 'light', fill: 0.1 }, lagoon: { ink: 'dark', fill: 0.1 } };
+const PRESETS: Record<string, GlassFillRecord> = { tinted: { ink: 'light', fill: 0.1 }, seaglass: { ink: 'dark', fill: 0.1 } };
 const PICK: RGB = [0.22, 0.91, 1];
 
 const encode = (c: number): number => (c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055);
@@ -92,7 +92,26 @@ describe('glass fill', () => {
   it('reads a bare luminance as the grey of that luminance', () => {
     const tone = boundTone('light', [0.1, 0.3, 0.6]);
 
-    for (let i = 0; i < 64; i++) expect(fillOverLuminance(PRESETS.smoked!, tone, i / 63)).toBe(fillOver(PRESETS.smoked!, tone, grey(i / 63)));
+    for (let i = 0; i < 64; i++) expect(fillOverLuminance(PRESETS.tinted!, tone, i / 63)).toBe(fillOver(PRESETS.tinted!, tone, grey(i / 63)));
+  });
+});
+
+describe('text shade', () => {
+  it('needs none where the ink passes alone, and otherwise the least that reaches 4.5:1, or 3:1 for large text', () => {
+    for (const ink of ['light', 'dark'] as const) {
+      const halo = INK_RGB[ink === 'light' ? 'dark' : 'light'];
+
+      expect(shadeAlpha(ink, halo, ink === 'light' ? [0, 0, 0] : [1, 1, 1], false)).toBe(0);
+
+      for (const back of [...GREYS, ...COLORED]) {
+        const a = shadeAlpha(ink, halo, back, false);
+        const big = shadeAlpha(ink, halo, back, true);
+
+        expect(seen(ink, halo, back, a)).toBeGreaterThanOrEqual(FLOOR);
+        expect(seen(ink, halo, back, big)).toBeGreaterThanOrEqual(3);
+        expect(big).toBeLessThanOrEqual(a);
+      }
+    }
   });
 });
 
@@ -129,7 +148,7 @@ describe('glass fill easing', () => {
   });
 
   it('crosses a contrast gap under dark ink in a few frames', () => {
-    const glass     = PRESETS.lagoon!;
+    const glass     = PRESETS.seaglass!;
     const tone: RGB = [0, 0.68, 0];
     const back: RGB = [1, 0, 1];
     let a           = 1;
@@ -235,7 +254,7 @@ describe('adaptive ink', () => {
         if (run.length) expect(run.at(-1)! - run[0]!).toBe(run.length - 1);
       }
 
-      expect(largest).toBeLessThan(name === 'smoked' ? 0.41 : 0.65);
+      expect(largest).toBeLessThan(name === 'tinted' ? 0.41 : 0.65);
     });
 
     it(`${name} flips once across the band each way, under AA for at most 3 frames, and never on a wobble`, () => {

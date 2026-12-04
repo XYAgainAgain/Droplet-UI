@@ -1,6 +1,7 @@
 // WGSL sources for the WebGPU lens pass. They mirror glsl.ts function for function and constant for constant, in the same
 // order, so a change to one is a mechanical change to the other; only the bindings, the texture row order, and field()'s struct differ
-import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_FADE, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NORMAL_GAIN } from './glsl.js';
+import { DARK_FLOOR, DARK_FLOOR_LARGE, LIGHT_CEILING, LIGHT_CEILING_LARGE } from '../fill.js';
+import { CORNER_SLOT, FILL_SLOT, GROW, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NORMAL_GAIN, REACH, TEXT_CAP, TEXT_FAR, TEXT_NEAR } from './glsl.js';
 
 /** `uLens` is the pack's whole stride as `vec4f`s: the GLSL block, then the draw box at index `LENS_VEC4S`. */
 export const WGSL_LENS_VEC4S = LENS_VEC4S + 1;
@@ -9,6 +10,7 @@ const LENS_BLOCK = `
 @group(1) @binding(0) var<uniform> uLens: array<vec4f, ${WGSL_LENS_VEC4S}>;
 `;
 
+/** WGSL source of the vertex stage that the other three modules include. */
 export const WGSL_VERTEX = `
 fn clipOf(box: vec4f, id: u32) -> vec4f {
   let corner = vec2f(f32(id & 1u), f32(id >> 1u));
@@ -47,6 +49,7 @@ fn lum(linearRgb: vec3f) -> f32 { return dot(linearRgb, vec3f(0.2126, 0.7152, 0.
 
 const LENS_HEAD = `${LENS_BLOCK}${WGSL_VERTEX}`;
 
+/** WGSL module of `createGlassPassGPU()` that writes each lens's mean luminance, which the contrast protection reads. */
 export const WGSL_MEAN = `${LENS_HEAD}${INPUT}
 @fragment fn main() -> @location(0) vec4f {
   let a = uLens[11];
@@ -64,10 +67,12 @@ export const WGSL_MEAN = `${LENS_HEAD}${INPUT}
   return vec4f(floor(v / 256.0) / 255.0, glslMod(v, 256.0) / 255.0, 0.0, 1.0);
 }`;
 
-// The shading in shade() is adapted from Liquid Glass Studio (MIT, Charles Yin): fragment-main.wgsl and lib/color.wgsl
+// The shading in refractedAt() and finish() is adapted from Liquid Glass Studio (MIT, Charles Yin): fragment-main.wgsl and lib/color.wgsl
+/** WGSL module of `createGlassPassGPU()` with both stages: `workVertex` and `main`, the work stage, then `boxVertex` and `canvasMain`, the canvas stage, as in glsl.ts. */
 export const WGSL_LENS = `${LENS_HEAD}${INPUT}
 @group(2) @binding(0) var uTable: texture_2d<f32>;
 @group(2) @binding(1) var uMean: texture_2d<f32>;
+@group(3) @binding(0) var uRefr: texture_2d<f32>;
 const PI = 3.14159265;
 const JOIN = ${JOIN.toFixed(4)};
 const NORMAL_GAIN = ${NORMAL_GAIN.toFixed(6)};
@@ -75,6 +80,11 @@ const TIE = 0.01;
 
 @vertex fn boxVertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
   return clipOf(uLens[${LENS_VEC4S}], id);
+}
+@vertex fn workVertex(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
+  let box = uLens[${LENS_VEC4S}];
+  let grow = ${GROW.toFixed(1)} / uPass.work;
+  return clipOf(vec4f(box.xy - grow, box.zw + grow), id);
 }
 
 struct Shape { inv: vec4f, center: vec2f, hb: vec2f, r: f32, n: f32, row: i32, perim: f32, turn: vec4f }
@@ -272,9 +282,57 @@ fn terms(sh: Shape, cn: Corner, p: vec2f, s: vec2f, arc: bool, hit: vec4f, at: v
   return t;
 }
 
-fn labelAt(i: i32, p: vec2f) -> f32 {
-  let box = uLens[${LABEL_SLOT} + i];
-  return 1.0 - smoothstep(0.0, ${LABEL_FADE.toFixed(2)}, length(max(max(box.xy - p, p - box.zw), vec2f(0.0))));
+fn textGap(box: vec4f, p: vec2f) -> f32 { return length(max(max(box.xy - p, p - box.zw), vec2f(0.0))); }
+
+fn textAt(i: i32, sh: Shape, p: vec2f) -> vec2f {
+  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) { return vec2f(0.0); }
+  let at = i32(sh.n);
+  let count = textureLoad(uTable, vec2i(at, sh.row), 0).r;
+  var s = vec2f(0.0);
+  for (var k = 0; k < ${TEXT_CAP}; k++) {
+    if (f32(k) >= count) { break; }
+    let t = at + 1 + 3 * k;
+    let box = vec4f(textureLoad(uTable, vec2i(t, sh.row), 0).rg, textureLoad(uTable, vec2i(t + 1, sh.row), 0).rg);
+    let kind = textureLoad(uTable, vec2i(t + 2, sh.row), 0).rg;
+    if (kind.y != 0.0) { continue; }
+    let w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
+    if (kind.x > 0.5) { s.y = max(s.y, w); } else { s.x = max(s.x, w); }
+  }
+  return s;
+}
+
+fn largeLimit(k: f32) -> f32 {
+  if (k > 0.0) { return ${LIGHT_CEILING_LARGE.toFixed(6)}; }
+  if (k < 0.0) { return -${DARK_FLOOR_LARGE.toFixed(6)}; }
+  return 0.0;
+}
+
+fn addGuard(g0: vec4f, limit: f32, share: f32) -> vec4f {
+  var g = g0;
+  if (share <= 0.0 || limit == 0.0) { return g; }
+  if (limit > 0.0 && (share > g.z || (share == g.z && limit < g.x))) { g.x = limit; g.z = share; }
+  if (limit < 0.0 && (share > g.w || (share == g.w && -limit > g.y))) { g.y = -limit; g.w = share; }
+  return g;
+}
+
+// Mirrors textGuard() in glsl.ts
+fn textGuard(i: i32, sh: Shape, p: vec2f) -> vec4f {
+  var g = vec4f(0.0);
+  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) { return g; }
+  let at = i32(sh.n);
+  let count = textureLoad(uTable, vec2i(at, sh.row), 0).r;
+  for (var k = 0; k < ${TEXT_CAP}; k++) {
+    if (f32(k) >= count) { break; }
+    let t = at + 1 + 3 * k;
+    let kind = textureLoad(uTable, vec2i(t + 2, sh.row), 0).rg;
+    if (kind.y == 0.0) { continue; }
+    let box = vec4f(textureLoad(uTable, vec2i(t, sh.row), 0).rg, textureLoad(uTable, vec2i(t + 1, sh.row), 0).rg);
+    let w = 1.0 - smoothstep(${TEXT_NEAR.toFixed(1)}, ${TEXT_FAR.toFixed(1)}, textGap(box, p));
+    var limit = -select(${DARK_FLOOR.toFixed(6)}, ${DARK_FLOOR_LARGE.toFixed(6)}, kind.x > 0.5);
+    if (kind.y > 0.0) { limit = select(${LIGHT_CEILING.toFixed(6)}, ${LIGHT_CEILING_LARGE.toFixed(6)}, kind.x > 0.5); }
+    g = addGuard(g, limit, w);
+  }
+  return g;
 }
 
 fn tinted(c: vec3f) -> vec3f {
@@ -373,10 +431,7 @@ fn blurDispersed(uv: vec2f, off: vec2f, css: vec2f, spread: f32, blur: vec2f, ta
   return vec3f(blurAt(uv + off * (1.0 + 0.02 * spread) / css, blur, taps, a0).r, g.g, blurAt(uv + off * (1.0 - 0.02 * spread) / css, blur, taps, a0).b);
 }
 
-fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill: vec4f, light: f32, opacity: f32, guard: vec4f, label: f32) -> vec4f {
-  let cover = clamp(0.5 - dist / (e.x * css.x), 0.0, 1.0);
-  if (cover <= 0.0) { return vec4f(0.0); }
-
+fn refractedAt(pos: vec4f, uv: vec2f, css: vec2f, dist: f32, n: vec2f, share: f32) -> vec3f {
   let thickness = uLens[2].w;
   let depth = max(-dist, 0.0);
   let ior = uLens[3].y;
@@ -401,7 +456,7 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
     col = inputAt(uv);
   }
 
-  let flatten = uLens[6].y;
+  let flatten = uLens[6].y * share;
   if (flatten > 0.0) {
     let m = textureLoad(uMean, vec2i(i32(uLens[10].y), 0), 0);
     let mean = (floor(m.r * 255.0 + 0.5) * 256.0 + floor(m.g * 255.0 + 0.5)) / 65535.0;
@@ -412,12 +467,14 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
     col = toEncoded(clamp(lin, vec3f(0.0), vec3f(1.0)));
   }
 
-  if (uLens[12].w > 0.0) { col = clamp(col, uLens[12].rgb, uLens[13].rgb); }
+  if (uLens[12].w > 0.0) { col = mix(col, clamp(col, uLens[12].rgb, uLens[13].rgb), share); }
+  return col;
+}
 
-  let refracted = col;
+fn finish(refracted: vec3f, cover: f32, dist: f32, n: vec2f, fill: vec4f, light: f32, opacity: f32, guard: vec4f, label: f32) -> vec4f {
   let tint = uLens[4].rgb;
   let tintMix = uLens[4].w * 0.5;
-  col = tinted(col);
+  var col = tinted(refracted);
   col = clamp(col, vec3f(0.0), vec3f(1.0)) * (1.0 - fill.a) + fill.rgb;
   let base = col;
 
@@ -425,18 +482,22 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
   if (weight > 0.0) {
     let fresnel = uLens[5].z;
     let near = edgeReach(dist, uLens[8].x, uLens[8].y);
-    var lift = srgbToLch(mix(vec3f(1.0), tint, tintMix));
-    lift.x = clamp(lift.x + 20.0 * near * fresnel, 0.0, 100.0);
-    col = mix(col, lchToSrgb(lift), min(near * fresnel * 0.7 * weight, 1.0));
+    if (near * fresnel > 0.0) {
+      var lift = srgbToLch(mix(vec3f(1.0), tint, tintMix));
+      lift.x = clamp(lift.x + 20.0 * near * fresnel, 0.0, 100.0);
+      col = mix(col, lchToSrgb(lift), min(near * fresnel * 0.7 * weight, 1.0));
+    }
 
     let c = dot(n / max(length(n), 1e-8), uLens[7].xy);
     var aim = c * c * 1.2 * select(1.0, uLens[9].y, c < 0.0) * uLens[5].w;
     if (aim > 0.0) { aim = clamp(pow(aim, 0.1 + uLens[9].x * 2.0), 0.0, 1.0); } else { aim = 0.0; }
     let glare = aim * edgeReach(dist, uLens[8].z, uLens[8].w);
-    var shine = srgbToLch(mix(refracted, tint, tintMix));
-    shine.x = clamp(shine.x + 150.0 * glare, 0.0, 120.0);
-    shine.y += 30.0 * glare;
-    col = mix(col, lchToSrgb(shine), min(glare * weight, 1.0));
+    if (glare > 0.0) {
+      var shine = srgbToLch(mix(refracted, tint, tintMix));
+      shine.x = clamp(shine.x + 150.0 * glare, 0.0, 120.0);
+      shine.y += 30.0 * glare;
+      col = mix(col, lchToSrgb(shine), min(glare * weight, 1.0));
+    }
   }
 
   // Mirrors the ink guard in glsl.ts
@@ -464,15 +525,17 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
   return vec4f(clamp(col, vec3f(0.0), vec3f(1.0)) * alpha, alpha);
 }
 
-@fragment fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  let uv = cssUv(pos);
-  let css = uLens[1].zw;
-  let e = 1.0 / uPass.work;
-  let mates = i32(uLens[${MATE_SLOT}].x);
+struct Merged { dist: f32, n: vec2f, fill: vec4f, light: f32, opacity: f32, guard: vec4f, label: f32, share: f32, owned: bool }
+
+fn merged(uv: vec2f, e: vec2f, css: vec2f) -> Merged {
+  var none: Merged;
+  let count = uLens[${MATE_SLOT}].x;
+  var mates = i32(abs(count));
   var f: array<f32, ${MATE_CAP + 1}>;
   var g: array<vec2f, ${MATE_CAP + 1}>;
   var id: array<f32, ${MATE_CAP + 1}>;
-  var lab: array<f32, ${MATE_CAP + 1}>;
+  var txt: array<vec2f, ${MATE_CAP + 1}>;
+  var flip: array<vec4f, ${MATE_CAP + 1}>;
   for (var i = 0; i <= ${MATE_CAP}; i++) {
     if (i > mates) { break; }
     let sh = shapeAt(i);
@@ -480,11 +543,15 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
     f[i] = fi.dist;
     g[i] = fi.n;
     id[i] = f32(sh.row);
-    lab[i] = labelAt(i, bodyAt(sh, uv));
+    let at = bodyAt(sh, uv);
+    txt[i] = textAt(i, sh, at);
+    flip[i] = textGuard(i, sh, at);
   }
+  // As in glsl.ts, a bridge keeps its shape inside itself
+  if (count < 0.0 && f[0] < 0.0) { mates = 0; }
   for (var i = 1; i <= ${MATE_CAP}; i++) {
     if (i > mates) { break; }
-    if (select(f[i] < f[0] - 2.0 * TIE, f[i] <= f[0] + TIE, id[i] < id[0])) { return vec4f(0.0); }
+    if (select(f[i] < f[0] - 2.0 * TIE, f[i] <= f[0] + TIE, id[i] < id[0])) { return none; }
   }
   var dist = 0.0;
   var n = vec2f(0.0);
@@ -492,6 +559,7 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
   var light = 0.0;
   var opacity = 1.0;
   var label = 0.0;
+  var share = 0.0;
   var guard = vec4f(0.0);
   var done = -1.0;
   for (var r = 0; r <= ${MATE_CAP}; r++) {
@@ -503,14 +571,18 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
     }
     done = next;
     let fj = fillAt(j);
+    let sj = txt[j];
     let pj = vec4f(fj.rgb * fj.a, fj.a);
     let lj = uLens[${LIGHT_SLOT}][j];
     let oj = select(uLens[${MATE_SLOT}][j], uLens[7].z, j == 0);
-    // As in glsl.ts, the label regions' shares by max
+    // As in glsl.ts, the text's shares by max
     let kj = uLens[${LIMIT_SLOT}][j];
     let ij = select(kj, 0.0, kj > 1.0);
-    guard = max(guard, vec4f(ij, -ij, select(0.0, lab[j], ij > 0.0), select(0.0, lab[j], ij < 0.0)));
-    label = max(label, select(0.0, lab[j], kj > 1.0));
+    guard = addGuard(addGuard(guard, ij, sj.x), largeLimit(ij), sj.y);
+    label = max(label, select(0.0, max(sj.x, sj.y), kj > 1.0));
+    let fl = flip[j];
+    guard = addGuard(addGuard(guard, fl.x, fl.z), -fl.y, fl.w);
+    share = max(share, max(max(sj.x, sj.y), max(fl.z, fl.w)));
     if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
     let h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
     dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);
@@ -523,9 +595,36 @@ fn shade(pos: vec4f, uv: vec2f, e: vec2f, css: vec2f, dist: f32, n: vec2f, fill:
   if (guard.z > 0.0 && guard.w > 0.0) {
     if (guard.z > guard.w || (guard.z == guard.w && uLens[${LIMIT_SLOT}].x >= 0.0)) { guard.w = 0.0; } else { guard.z = 0.0; }
   }
-  return shade(pos, uv, e, css, dist, n, fill, light, opacity, guard, label);
+  return Merged(dist, n, fill, light, opacity, guard, label, share, true);
+}
+
+fn lensCss() -> vec2f { return uLens[1].zw; }
+
+// Mirrors main() in glsl.ts without CANVAS
+@fragment fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let uv = cssUv(pos);
+  let css = lensCss();
+  let e = 1.0 / uPass.work;
+  let m = merged(uv, e, css);
+  var valid = 0.0;
+  if (m.owned) { valid = clamp(${REACH.toFixed(1)} - m.dist / (e.x * css.x), 0.0, 1.0); }
+  if (valid <= 0.0) { return vec4f(0.0); }
+  return vec4f(refractedAt(pos, uv, css, m.dist, m.n, m.share) * valid, valid);
+}
+
+// Mirrors main() in glsl.ts with CANVAS
+@fragment fn canvasMain(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let uv = cssUv(pos);
+  let css = lensCss();
+  let e = 1.0 / uPass.work;
+  let m = merged(uv, e, css);
+  let cover = clamp(0.5 - m.dist / (e.x * css.x), 0.0, 1.0);
+  let r = textureSampleLevel(uRefr, uLinear, uv, 0.0);
+  if (!m.owned || cover <= 0.0 || r.a <= 0.0) { return vec4f(0.0); }
+  return finish(r.rgb / r.a, cover, m.dist, m.n, m.fill, m.light, m.opacity, m.guard, m.label);
 }`;
 
+/** WGSL module of `createGlassPassGPU()` that copies the scene into the target, with alpha 1. */
 export const WGSL_COMPOSITE = `${WGSL_VERTEX}${INPUT}
 @fragment fn main(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   return vec4f(inputAt(cssUv(pos)), 1.0);

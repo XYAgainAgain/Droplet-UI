@@ -22,8 +22,9 @@ import type { KeyLight, Sheen } from './paint.js';
 import { dropLook, GlassReader, lookBase, lookLight } from './reader.js';
 import type { InkPart, Veil } from './reader.js';
 import type { GlassInk, GlassRecord } from './record.js';
-import { glassStyleChanged, lensDrawn, outlineChanged, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from './registry.js';
-import { flagTier, glassTier, holdTier, joinGlass, leaveGlass, noticeTier, opaqueReason, surfaceTier } from './tier.js';
+import { watchGuard } from './guard.js';
+import { glassStyleChanged, guardNotch, lensDrawn, outlineChanged, publishesOutline, publishOutline, remeasureOutline, unpublishOutline } from './registry.js';
+import { flagTier, glassTier, holdTier, joinGlass, leaveGlass, lowerQuality, noticeTier, opaqueReason, surfaceTier } from './tier.js';
 import type { GlassMember } from './tier.js';
 
 /** Set on a surface element; its component's CSS decides where each applies. */
@@ -95,6 +96,8 @@ export class GlassSurface implements GlassMember {
   defaultLight = false;
   protect = true;
   quality: Quality = 'medium';
+  effective: Quality = 'medium';
+  lensScale = 1;
 
   /* A `floats` host sits over the page, so it never reads the page; `scrim` dims what is behind its panels */
   constructor (readonly host: HTMLElement & { readonly renderingTier: RenderingTier | null }, record: Readonly<GlassRecord>, defaultLight: boolean, readonly floats = false, readonly scrim: HTMLElement | null = null) {
@@ -105,6 +108,7 @@ export class GlassSurface implements GlassMember {
     if (!floats) this.view?.addEventListener('resize', this.onResize);
     flagTier(host, 'attribute');
     joinGlass(this, this.doc);
+    watchGuard(this.doc);
     this.update(record, defaultLight);
   }
 
@@ -131,6 +135,7 @@ export class GlassSurface implements GlassMember {
     this.recordKey = key;
     this.protect = protect;
     this.quality = quality;
+    this.effective = lowerQuality(quality, guardNotch(this.doc).cap);
     this.defaultLight = defaultLight;
     this.lightGen = -1;
 
@@ -318,9 +323,11 @@ export class GlassSurface implements GlassMember {
 
   // A panel that can take a layer keeps it from its first show, so its stacking holds still while the filter comes and goes
   private holdLayer (panel: Panel, opaque = opaqueReason(this.doc) !== null, eligible = publishesOutline(this.host)): void {
-    const can = eligible && layerWanted(this.record, this.doc) && this.quality !== 'low' && !isLegacy(this.host);
+    // The guard's cap leaves the layer in place, so a step keeps the panel's stacking
+    const can = eligible && layerWanted(this.record, this.doc, this.floats) && this.quality !== 'low' && !isLegacy(this.host);
+    const moves = this.floats || panel.moving;
     const tier = panel.shown && can && !opaque
-      ? surfaceTier(null, lensDrawn(panel.outline), this.quality, this.floats || panel.moving)
+      ? surfaceTier(null, lensDrawn(panel.outline), this.effective, moves)
       : 'tint';
 
     noticeTier(this.host);
@@ -332,8 +339,9 @@ export class GlassSurface implements GlassMember {
     }
 
     if (panel.shown && !panel.layer) {
-      panel.layer = GlassLayer.inPanel(panel.el);
+      panel.layer = GlassLayer.inPanel(panel.el, this.floats);
       panel.layer.onTier = () => noticeTier(this.host, 'ready');
+      panel.layer.wake = this.wake;
       this.reader.queueMeasure();
     }
 
@@ -343,7 +351,8 @@ export class GlassSurface implements GlassMember {
 
     if (panel.shown) layer.fit(panel.inset, panel.outline.version > 0 ? panel.outline.radius : Number.NaN);
 
-    if (tier === 'blur') layer.hold(true, this.record);
+    // A floating panel at rest blurs as a moving one does, but only a size change is movement that needs a slot
+    if (tier === 'blur') layer.hold(true, this.record, true, moves, panel.moving);
     else {
       layer.hold(false, this.record, tier === 'tint' && !opaque && panel.shown);
       holdTier(this.host, layer);
@@ -371,6 +380,12 @@ export class GlassSurface implements GlassMember {
   private stepAll (dt: number): boolean {
     const reason   = opaqueReason(this.doc);
     const eligible = publishesOutline(this.host);
+    // A floating panel sits over page content a lens cannot show: it publishes no look, so the pack skips it
+    const lensed   = eligible && !this.floats;
+    const notch    = guardNotch(this.doc);
+
+    this.effective = lowerQuality(this.quality, notch.cap);
+    this.lensScale = 1;
 
     for (const panel of this.panels.values()) {
       if (panel.shown && eligible) publishOutline(panel.outline);
@@ -397,7 +412,9 @@ export class GlassSurface implements GlassMember {
     for (const panel of this.panels.values()) {
       if (!panel.shown || !this.tone) continue;
 
-      const look = thin || !eligible ? null : lookBase(panel.outline, record, this.tone, this.protect);
+      if (!lensed && panel.outline.look) dropLook(panel.outline);
+
+      const look = thin || !lensed ? null : lookBase(panel.outline, record, this.tone, this.protect);
 
       if (!thin) {
         this.reader.behind(lights, panel.outline, panel.veil);
@@ -409,6 +426,8 @@ export class GlassSurface implements GlassMember {
       // The last pass drew this lens, so the lens draws the fill, rim, and glare in place of the CSS
       const handed = !!look && lensDrawn(panel.outline);
       const sheen  = this.sheenOf(panel.outline, lights);
+
+      if (lensDrawn(panel.outline)) this.lensScale = notch.lensScale;
       const back   = thin ? this.tone : this.reader.darkest;
 
       sheen.ground = this.over(alpha, this.reader.darkest, this.dark);

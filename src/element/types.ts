@@ -35,8 +35,10 @@ export interface PaintOptions {
   warp?: ((point: SurfacePoint) => SurfacePoint) | null;
   ease?: boolean;
   easeKey?: string;
-  // An accent fill that stays at full alpha on glass
+  // A fill that stays at full alpha on glass, as the switch thumb's
   opaque?: boolean;
+  // An accent fill, a pick or an intent, which glass keeps tinted
+  accent?: boolean;
 }
 
 export interface WirePressOptions {

@@ -22,6 +22,8 @@ import variantStyles    from '../../styles/variants.css?inline';
  * @attrset physics
  * @attr {"none"} idle - "none" stops the resting ripple of a `type="blob"` spinner under the liquid, plasma, and gas feels. The dots have no resting motion.
  *
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ *
  * @cssprop [--droplet-fill] - Dot or blob color.
  */
 export class DropletSpinner extends DropletElement {

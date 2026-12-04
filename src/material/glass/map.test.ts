@@ -7,7 +7,7 @@ import { RestShape, SMOOTHING } from '../../core/corner.js';
 
 import { bakeMap, edgeAt, mapCache, maxPush, takeMap } from './map.js';
 import type { MapShape } from './map.js';
-import { CLEAR, LAGOON, SMOKED } from './record.js';
+import { CLEAR, SEAGLASS, TINTED } from './record.js';
 
 const CARD: MapShape = { width: 200, height: 120, cx: 100, cy: 60, halfW: 100, halfH: 60, radius: 24, smoothing: 0, strength: 80, bezel: 56, ior: 1.5 };
 
@@ -96,7 +96,7 @@ describe('the displacement map', () => {
   });
 
   test('every preset keeps a byte under a px', () => {
-    const presets = { Clear: CLEAR, Smoked: SMOKED, Lagoon: LAGOON };
+    const presets = { Clear: CLEAR, Tinted: TINTED, Seaglass: SEAGLASS };
 
     for (const [name, glass] of Object.entries(presets)) {
       const most = maxPush(glass.strength, glass.ior);

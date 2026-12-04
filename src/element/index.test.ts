@@ -11,7 +11,7 @@ import '../testing/define-all.js';
 import { DropletButton } from '../components/button/index.js';
 import { defineCompat } from '../compat/index.js';
 import { MATTE } from '../material/index.js';
-import { CLEAR, SMOKED } from '../material/glass/record.js';
+import { CLEAR, TINTED } from '../material/glass/record.js';
 import { setThemeMode } from '../theme/runtime.js';
 import type { PainterFrame } from './index.js';
 import { engine } from '../core/engine.js';
@@ -402,7 +402,7 @@ test('the glass knobs reflect, replay on upgrade, and reach the glass record', a
   const early  = document.createElement('droplet-glass-probe') as GlassProbe;
   const marked = document.createElement('droplet-glass-probe') as GlassProbe;
 
-  early.setAttribute('material', 'smoked');
+  early.setAttribute('material', 'tinted');
   Object.assign(early, { frost: 1, tintStrength: 0.25 });
   marked.setAttribute('tint-strength', '0.8');
   Object.assign(marked, { tintStrength: 0.25 });
@@ -416,7 +416,7 @@ test('the glass knobs reflect, replay on upgrade, and reach the glass record', a
   expect(early.getAttribute('tint-strength')).toBe('0.25');
   expect(marked.getAttribute('tint-strength')).toBe('0.8');
   // The frost floor adds 2 px per step of the dial above 1
-  expect(early.materialRecordCache.glass!.blur).toBeCloseTo(SMOKED.blur * 4 + 2 * 3);
+  expect(early.materialRecordCache.glass!.blur).toBeCloseTo(TINTED.blur * 4 + 2 * 3);
 
   early.refraction = 0.5;
   early.bezel = 1;
@@ -424,8 +424,8 @@ test('the glass knobs reflect, replay on upgrade, and reach the glass record', a
   early.clarity = null;
   expect(early.hasAttribute('clarity')).toBe(false);
   expect(early.getAttribute('refraction')).toBe('0.5');
-  expect(early.materialRecordCache.glass!.strength).toBe(SMOKED.strength);
-  expect(early.materialRecordCache.glass!.bezel).toBeCloseTo(SMOKED.bezel * 2);
+  expect(early.materialRecordCache.glass!.strength).toBe(TINTED.strength);
+  expect(early.materialRecordCache.glass!.bezel).toBeCloseTo(TINTED.bezel * 2);
   expect(early.clarity).toBeNull();
 
   early.material = 'gloss';
@@ -542,13 +542,13 @@ describe('droplet-renderingchange', () => {
     return () => face.dispatchEvent(new PointerEvent('pointerup', touch));
   };
 
-  const CARD = (attrs: string): string => `<droplet-card material="smoked" idle="none" ${attrs} style="display:block;width:160px;height:80px">Card</droplet-card>`;
+  const CARD = (attrs: string): string => `<droplet-card material="tinted" idle="none" ${attrs} style="display:block;width:160px;height:80px">Card</droplet-card>`;
 
   test('a glass card fires once after mount; a matte card and a jelly-card fire nothing', async () => {
     defineCompat({ strict: false });
 
     const heard = listen();
-    const host = place(CARD('quality="low"') + '<droplet-card idle="none">Matte</droplet-card><jelly-card material="smoked">Legacy</jelly-card>');
+    const host = place(CARD('quality="low"') + '<droplet-card idle="none">Matte</droplet-card><jelly-card material="tinted">Legacy</jelly-card>');
     const [glass, matte, legacy] = [...host.children] as DropletElement[];
 
     await until(() => !engineState.running && tierOf(glass!) === 'tint');
@@ -672,7 +672,7 @@ describe('droplet-renderingchange', () => {
   });
 
   test('the transparency override turns resting glass opaque and back with no wake', async () => {
-    const host = place(`<div style="background:#222">${CARD('quality="medium"')}${CARD('quality="high"')}<droplet-popover material="smoked" quality="medium"><button slot="trigger">Open</button><p slot="content">Body</p></droplet-popover><droplet-collapsible material="smoked"><span slot="header">Header</span><p>Body</p></droplet-collapsible></div>`);
+    const host = place(`<div style="background:#222">${CARD('quality="medium"')}${CARD('quality="high"')}<droplet-popover material="tinted" quality="medium"><button slot="trigger">Open</button><p slot="content">Body</p></droplet-popover><droplet-collapsible material="tinted"><span slot="header">Header</span><p>Body</p></droplet-collapsible></div>`);
     const [card, high, popover, collapsible] = [...host.firstElementChild!.children] as Array<DropletElement & { open (): void; close (): void; renderingTier: RenderingTier | null }>;
     const filtered = (el: Element): boolean => [...el.shadowRoot!.querySelectorAll<HTMLElement>('[part~="glass"]')].some((layer) => (getComputedStyle(layer).getPropertyValue(backdropProperty(document)) || 'none') !== 'none');
     const published = (el: Element): boolean => [...outlinesIn(document)].some((outline) => outline.owner === el);
@@ -869,7 +869,7 @@ describe('droplet-renderingchange', () => {
   });
 
   test('disabling a resting glass range at high strips its filter, and enabling restores it', async () => {
-    const range = place('<droplet-range material="smoked" quality="high" idle="none" style="display:block;width:200px"></droplet-range>').firstElementChild as DropletElement;
+    const range = place('<droplet-range material="tinted" quality="high" idle="none" style="display:block;width:200px"></droplet-range>').firstElementChild as DropletElement;
     const filtered = (): boolean => [...range.shadowRoot!.querySelectorAll<HTMLElement>('[part~="glass"]')].some((layer) => (getComputedStyle(layer).getPropertyValue(backdropProperty(document)) || 'none') !== 'none');
 
     await until(() => !engineState.running && filtered());

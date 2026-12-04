@@ -24,6 +24,8 @@ const PAD = 2;
 const JOIN = 24;
 // Half the bezel slope cap in the lens shaders
 const TILT = 5;
+// Mirror TEXT_FAR in the lens shaders: CSS px past a text box that its guard reaches
+const TEXT_FAR = 6;
 
 const VERTEX = `#version 300 es
 void main() {
@@ -126,6 +128,7 @@ export function createSceneBounds (options) {
   let disposed = false;
   const envs = new Map();
   const target = { dark: [0, 0, 0], bright: [0, 0, 0] };
+  const typical = { dark: [0, 0, 0], bright: [0, 0, 0] };
   const box = { left: 0, top: 0, right: 0, bottom: 0, cx: 0, cy: 0, w: 0, h: 0 };
   const corner = { x: 0, y: 0 };
   // `record` true collects main-thread ms per update and per GPU map, and the value reports sent per outline (null for the whole canvas)
@@ -223,6 +226,7 @@ export function createSceneBounds (options) {
       const r1 = Math.min(grid.rows - 1, Math.floor((Math.ceil(box.bottom * sy) - 1) / grid.cell));
       if (c1 < c0 || r1 < r0) continue;
       busy = feed(outline, cellBounds(grid, c0, r0, c1, r1, target), frame.now, rect) || busy;
+      feedTexts(outline, rect, sx, sy);
     }
     for (const [key, env] of envs) {
       if (env.stamp !== stamp) envs.delete(key);
@@ -265,6 +269,38 @@ export function createSceneBounds (options) {
     box.right = Math.min(rect.width, right + reach);
     box.bottom = Math.min(rect.height, bottom + reach);
     return box.right > box.left && box.bottom > box.top;
+  }
+
+  // Each text box's extremes, which its shadow reads, and its medians, which its ink reads so a few specks do not pin it;
+  // from the grid under the box and TEXT_FAR past it
+  function feedTexts (o, rect, sx, sy) {
+    const n = o.texts?.[0];
+    const r = o.rect;
+    if (!(n > 0) || !r || !(o.frameW > 0 && o.frameH > 0)) return false;
+    const kx = r.width / o.frameW;
+    const ky = r.height / o.frameH;
+    for (let i = 0; i < n; i++) {
+      const at = 2 + 6 * i;
+      let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+      for (let c = 0; c < 4; c++) {
+        o.toFrame(o.texts[at + (c & 1 ? 2 : 0)], o.texts[at + (c & 2 ? 3 : 1)], corner);
+        const x = r.left + corner.x * kx - rect.left;
+        const y = r.top + corner.y * ky - rect.top;
+        left = Math.min(left, x);
+        top = Math.min(top, y);
+        right = Math.max(right, x);
+        bottom = Math.max(bottom, y);
+      }
+      const c0 = Math.max(0, Math.floor((Math.max(0, left - TEXT_FAR) * sx) / grid.cell));
+      const r0 = Math.max(0, Math.floor((Math.max(0, top - TEXT_FAR) * sy) / grid.cell));
+      const c1 = Math.min(grid.cols - 1, Math.floor((Math.ceil(Math.min(rect.width, right + TEXT_FAR) * sx) - 1) / grid.cell));
+      const r1 = Math.min(grid.rows - 1, Math.floor((Math.ceil(Math.min(rect.height, bottom + TEXT_FAR) * sy) - 1) / grid.cell));
+      if (c1 < c0 || r1 < r0) continue;
+      cellBounds(grid, c0, r0, c1, r1, target);
+      cellTypical(grid, c0, r0, c1, r1, typical);
+      handle.reportBehind(o, target.dark, target.bright, i, typical.dark, typical.bright);
+    }
+    return false;
   }
 
   // Widens at once past HEADROOM; true while a narrowing waits for its window's end
@@ -357,6 +393,31 @@ export function createSceneBounds (options) {
       pool.dispose(lost);
     },
   };
+}
+
+// Per channel, the median of the cells' minimums and of their maximums
+const lows = [[], [], []];
+const highs = [[], [], []];
+function cellTypical (grid, c0, r0, c1, r1, out) {
+  const { cols, rows, data } = grid;
+  for (let k = 0; k < 3; k++) lows[k].length = highs[k].length = 0;
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      const lo = (r * cols + c) * 4;
+      const hi = ((r + rows) * cols + c) * 4;
+      for (let k = 0; k < 3; k++) {
+        lows[k].push(data[lo + k]);
+        highs[k].push(data[hi + k]);
+      }
+    }
+  }
+  for (let k = 0; k < 3; k++) {
+    lows[k].sort((a, b) => a - b);
+    highs[k].sort((a, b) => a - b);
+    out.dark[k] = lows[k][lows[k].length >> 1] / 255;
+    out.bright[k] = highs[k][highs[k].length >> 1] / 255;
+  }
+  return out;
 }
 
 // Per-channel lowest of the min pool and highest of the max pool over cells c0..c1 × r0..r1, as 0–1

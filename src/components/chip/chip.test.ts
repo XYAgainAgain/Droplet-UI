@@ -1,6 +1,7 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 
+import { GlassHost } from '../../element/glass.js';
 import { mount, settle } from '../../testing/index.js';
 
 import type { DropletChip } from './index.js';
@@ -67,5 +68,27 @@ test('removable chips fire a cancelable remove event', async () => {
   expect(removed).toBe(1);
   expect(el.isConnected).toBe(true);
 
+  host.remove();
+});
+
+test('on glass, a selected chip takes an accent tint, with no eased fill between', async () => {
+  const accent = new Map<HTMLElement, boolean>();
+  const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation(function (this: GlassHost, input) {
+    accent.set(this.host, input.accent);
+    return false;
+  });
+  const host = mount('<droplet-chip material="glass" selectable selected>A</droplet-chip><droplet-chip material="glass" selectable>B</droplet-chip>');
+
+  await settle(16);
+
+  expect([...host.children].map((el) => accent.get(el as HTMLElement))).toEqual([true, false]);
+
+  const plain = host.children[1] as DropletChip;
+  plain.setAttribute('selected', '');
+  await settle(1);
+
+  expect([accent.get(plain), plain.selectTarget]).toEqual([true, 1]);
+
+  paint.mockRestore();
   host.remove();
 });

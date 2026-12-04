@@ -64,6 +64,7 @@ const SLIDER_SIZES = thumbSizes(200, 240, 300);
  *
  * @fires input - Continuously while the value changes, by drag or arrow keys.
  * @fires change - When the value is committed.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart wrap - The positioning wrapper.
  * @csspart track - The track drag surface.

@@ -50,15 +50,9 @@ copyFileSync(join(root, 'docs', 'api', 'index.html'), join(site, 'api', 'index.h
 mkdirSync(join(site, 'migration'), { recursive: true });
 copyFileSync(join(root, 'docs', 'migration', 'index.html'), join(site, 'migration', 'index.html'));
 
-// From the lottie-web dependency, never vendored
-copyFileSync(
-  join(root, 'node_modules', 'lottie-web', 'build', 'player', 'lottie_light.min.js'),
-  join(site, 'docs', 'lottie', 'lottie_light.min.js'),
-);
-
 // Pages keeps a custom domain only while CNAME ships
 if (existsSync(join(root, 'CNAME'))) {
   copyFileSync(join(root, 'CNAME'), join(site, 'CNAME'));
 }
 
-console.log('✓ Built _site/ — index.html, api/, migration/, dist/, package.js, docs/, lottie player');
+console.log('✓ Built _site/ — index.html, api/, migration/, dist/, package.js, docs/');

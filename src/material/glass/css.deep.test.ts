@@ -104,7 +104,7 @@ describe.skipIf(chromiumOnly)('the CSS layer in real pixels', () => {
       refractEngine.of = of;
     });
 
-    const host = mount(`<div style="position:relative;width:420px;height:300px;${STRIPES}"><droplet-card material="smoked" quality="high" contrast="none" idle="none" style="position:absolute;left:40px;top:40px;display:block;width:320px;height:220px"></droplet-card></div>`);
+    const host = mount(`<div style="position:relative;width:420px;height:300px;${STRIPES}"><droplet-card material="tinted" quality="high" contrast="none" idle="none" style="position:absolute;left:40px;top:40px;display:block;width:320px;height:220px"></droplet-card></div>`);
     const frame = host.firstElementChild as HTMLElement;
 
     cleanup.push(() => host.remove());
@@ -195,7 +195,7 @@ describe.skipIf(chromiumOnly)('the CSS layer in real pixels', () => {
   });
 
   test('an open popover at medium blurs past its entrance', async () => {
-    const host = mount(`<div style="position:relative;width:840px;height:400px;${STRIPES}"><droplet-popover material="smoked" quality="medium" style="position:absolute;left:300px;top:40px"><button slot="trigger">Open</button><p slot="content" style="width:240px;height:120px;margin:0">Body</p></droplet-popover></div>`);
+    const host = mount(`<div style="position:relative;width:840px;height:400px;${STRIPES}"><droplet-popover material="tinted" quality="medium" style="position:absolute;left:300px;top:40px"><button slot="trigger">Open</button><p slot="content" style="width:240px;height:120px;margin:0">Body</p></droplet-popover></div>`);
     const frame = host.firstElementChild as HTMLElement;
 
     cleanup.push(() => host.remove());

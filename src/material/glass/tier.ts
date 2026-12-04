@@ -28,6 +28,12 @@ export function cssTier (quality: Quality, moving: boolean): 'blur' | 'tint' {
   return quality === 'high' || (quality === 'medium' && moving) ? 'blur' : 'tint';
 }
 
+export const QUALITY_RANK: Readonly<Record<Quality, number>> = { low: 0, medium: 1, high: 2 };
+
+export function lowerQuality (a: Quality, b: Quality): Quality {
+  return QUALITY_RANK[a] <= QUALITY_RANK[b] ? a : b;
+}
+
 /* A drawn lens ignores the quality table */
 export function surfaceTier (opaque: OpaqueReason | null, lens: boolean, quality: Quality, moving: boolean): RenderingTier {
   if (opaque) return 'opaque';
@@ -38,20 +44,23 @@ export function surfaceTier (opaque: OpaqueReason | null, lens: boolean, quality
 /** Fired on a glass element when its `renderingTier`, effective quality, or lens scale changes. It bubbles, is composed, and is not cancelable. */
 export const RENDERING_CHANGE_EVENT = 'droplet-renderingchange';
 
-/** What caused a rendering change. When several apply in one frame, the earliest in this list wins: `preference`, `attribute`, `guard`, `backdrop`, `motion`, `ready`. `ready` means a resource the tier needs finished loading. */
+/** What caused a rendering change. When several apply in one frame, the first in this list wins. `preference`: forced colors or reduced transparency turned on or off. `attribute`: the material, `quality`, `contrast`, a material knob, or `disabled` changed. `guard`: the glass guard changed the effective quality or the lens scale. `backdrop`: a registered backdrop started or stopped drawing the glass, or a `data-droplet-glass-source` mark changed what Firefox bends. `motion`: the surface started or stopped moving, a panel opened or closed, or a scroll paused or gave back the bend. `ready`: the bend's displacement map finished or failed. */
 export type RenderingReason = 'preference' | 'attribute' | 'guard' | 'backdrop' | 'motion' | 'ready';
 
 /** The detail of `droplet-renderingchange`. */
 export interface RenderingChangeDetail {
   readonly tier: RenderingTier | null;
   readonly quality: Quality;
-  /** (0, 1]: the lens scale of the frame that last drew the element's lens, 1 when no lens is drawn. */
+  /** 1, 0.75, or 0.5: the fraction of the scene resolution that the element's lens refracts at. The guard lowers it. The edge, fill, and light of the lens always draw at the full resolution of the canvas. The value is 1 when no lens is drawn. */
   readonly lensScale: number;
   readonly reason: RenderingReason;
 }
 
 /* The reasons a call site knows; motion, and a lens's backdrop, come from what changed */
 export type NoticedReason = 'preference' | 'attribute' | 'guard' | 'backdrop' | 'ready';
+
+// A cause that adds no flag, so the change reads as motion
+type Cause = NoticedReason | 'motion';
 
 interface TierElement extends HTMLElement {
   readonly renderingTier: RenderingTier | null;
@@ -64,6 +73,8 @@ interface Sent {
   flags: number;
   // Layers fading out; the element waits for their strip, so a fade reports once with its cause
   holds: number;
+  // The document's guard step this element last saw
+  step: number;
 }
 
 const FLAG: Readonly<Record<NoticedReason, number>> = { preference: 1, attribute: 2, guard: 4, ready: 8, backdrop: 16 };
@@ -80,7 +91,7 @@ function stateOf (el: Element): Sent {
   let state = sent.get(el);
 
   if (!state) {
-    state = { tier: null, quality: 'high', lensScale: 1, flags: 0, holds: 0 };
+    state = { tier: null, quality: 'high', lensScale: 1, flags: 0, holds: 0, step: guardSteps.get(el.ownerDocument) ?? 0 };
     sent.set(el, state);
   }
 
@@ -92,10 +103,10 @@ export function flagTier (el: TierElement, reason: NoticedReason): void {
   stateOf(el).flags |= FLAG[reason];
 }
 
-let cause: NoticedReason | null = null;
+let cause: Cause | null = null;
 
 /* A 'ready' notice inside `notify` counts as `reason`, since the hosts' layer callbacks all name 'ready' */
-export function causeTier (reason: NoticedReason, notify: () => void): void {
+export function causeTier (reason: Cause, notify: () => void): void {
   const prior = cause;
 
   cause = reason;
@@ -110,10 +121,17 @@ export function causeTier (reason: NoticedReason, notify: () => void): void {
 /* Queues a compare of the element's rendering state after the engine's next paints */
 export function noticeTier (el: TierElement, reason?: NoticedReason): void {
   const state = stateOf(el);
+  const step  = guardSteps.get(el.ownerDocument) ?? 0;
 
-  if (reason === 'ready' && cause) reason = cause;
+  if (reason === 'ready' && cause) reason = cause === 'motion' ? undefined : cause;
 
   if (reason) state.flags |= FLAG[reason];
+
+  // The first notice after a guard step, which comes with the paint that applies it
+  if (state.step !== step) {
+    state.step = step;
+    state.flags |= FLAG.guard;
+  }
 
   pending.add(el);
   (flusher ??= engine.afterFrame(flushTiers)).request();
@@ -121,19 +139,34 @@ export function noticeTier (el: TierElement, reason?: NoticedReason): void {
 
 /* The quality the element renders at; the guard's cap lowers it */
 export function effectiveQuality (el: Element): Quality {
-  return memberOf.get(el)?.quality ?? readQuality(el);
+  return memberOf.get(el)?.effective ?? readQuality(el);
 }
 
-/* The registry keeps no lens scale per outline, so a drawn lens reports 1 */
-export function lensScaleOf (_el: Element): number {
-  return 1;
+export function lensScaleOf (el: Element): number {
+  return memberOf.get(el)?.lensScale ?? 1;
 }
 
-function reasonFor (flags: number, before: Sent, tier: RenderingTier | null, lensScale: number): RenderingReason {
+const guardSteps = new WeakMap<Document, number>();
+
+/* After the guard changes a document's notch: every member steps again, and its next change carries the reason 'guard' */
+export function guardStepped (doc: Document): void {
+  guardSteps.set(doc, (guardSteps.get(doc) ?? 0) + 1);
+
+  for (const member of [...watches.get(doc)?.members ?? []]) member.prefer();
+}
+
+const NO_MEMBERS: ReadonlySet<GlassMember> = new Set();
+
+export function glassMembers (doc: Document): ReadonlySet<GlassMember> {
+  return watches.get(doc)?.members ?? NO_MEMBERS;
+}
+
+function reasonFor (flags: number, before: Sent, tier: RenderingTier | null, quality: Quality, lensScale: number): RenderingReason {
   // Only a preference makes a glass surface opaque, whichever notice saw it first; to or from null is the material's change
   if (flags & FLAG.preference || (before.tier !== null && tier !== null && (before.tier === 'opaque') !== (tier === 'opaque'))) return 'preference';
   if (flags & FLAG.attribute) return 'attribute';
-  if (flags & FLAG.guard) return 'guard';
+  // A step changes quality or lens scale; a tier that moves with no such change in the same flush has another cause
+  if (flags & FLAG.guard && (before.quality !== quality || before.lensScale !== lensScale)) return 'guard';
 
   if (flags & FLAG.backdrop || (before.tier === 'lens') !== (tier === 'lens') || before.lensScale !== lensScale) return 'backdrop';
 
@@ -177,7 +210,7 @@ function flushTiers (): boolean {
 
       if (tier === state.tier && quality === state.quality && lensScale === state.lensScale) continue;
 
-      const reason = reasonFor(flags, state, tier, lensScale);
+      const reason = reasonFor(flags, state, tier, quality, lensScale);
 
       state.tier = tier;
       state.quality = quality;
@@ -234,10 +267,14 @@ export function holdTier (el: TierElement, layer: GlassLayer | null | undefined)
   fade.finished.then(later, done);
 }
 
-/** A glass host or surface that a preference flip must step again. */
+/** A glass host or surface that a preference flip or a guard step must step again. */
 export interface GlassMember {
   readonly host: TierElement;
   readonly quality: Quality;
+  /* The quality its last paint or step rendered at, after the guard's cap */
+  readonly effective: Quality;
+  /* The guard's lens scale while a backdrop draws one of its lenses, else 1 */
+  readonly lensScale: number;
   prefer (): void;
 }
 

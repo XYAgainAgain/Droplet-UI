@@ -8,6 +8,21 @@ import { sharedDevice } from './device.js';
 const ema = (prev, x) => (prev ? prev * 0.9 + x * 0.1 : x);
 const ADD = { color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' }, alpha: { srcFactor: 'one', dstFactor: 'one', operation: 'add' } };
 const BLACK = { r: 0, g: 0, b: 0, a: 1 };
+// showScene()'s filtered upsample; the uv arithmetic is the glass pass's composite, so the two match byte for byte
+const SHOW = `
+@group(0) @binding(0) var<uniform> size: vec4f;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var scene: texture_2d<f32>;
+@vertex fn vs(@builtin(vertex_index) id: u32) -> @builtin(position) vec4f {
+  let uv = vec2f(f32(id & 1u), f32(id >> 1u));
+  return vec4f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let fc = vec2f(pos.x, size.y - pos.y);
+  let uv = vec2f(fc.x / size.x, 1.0 - fc.y / size.y);
+  return vec4f(textureSampleLevel(scene, smp, uv, 0.0).rgb, 1.0);
+}
+`;
 
 /* A WebGPU renderer on canvas, on the document's shared device; onLost(why) fires once it has been handed out; an aborted signal rejects with its reason */
 export async function createWebGPU (canvas, volume, onLost, signal = null) {
@@ -67,8 +82,7 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime, owne
   const context = canvas.getContext('webgpu');
   if (!context) fail('no webgpu canvas context');
   const format = gpu.getPreferredCanvasFormat();
-  // COPY_DST lets showScene() put the scene target on the canvas when nothing else draws there
-  context.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST });
+  context.configure({ device, format, alphaMode: 'opaque', usage: GPUTextureUsage.RENDER_ATTACHMENT });
   owned.push(() => context.unconfigure());
 
   device.pushErrorScope('validation');
@@ -85,11 +99,18 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime, owne
     fragment: { module, entryPoint, targets: [{ format: targetFormat, blend }] },
     primitive: { topology: 'triangle-list' },
   });
-  let mainPipe, curtainPipe, causticPipe, accPipe, downPipe;
+  const showModule = device.createShaderModule({ code: SHOW });
+  let mainPipe, curtainPipe, causticPipe, accPipe, downPipe, showPipe;
   try {
-    [mainPipe, curtainPipe, causticPipe, accPipe, downPipe] = await Promise.all([
+    [mainPipe, curtainPipe, causticPipe, accPipe, downPipe, showPipe] = await Promise.all([
       pipeline('fs', format), pipeline('fsCurtain', 'rgba16float'), pipeline('fsCaustic', 'r16float', 'vsCaustic', ADD),
       pipeline('fsCausticAcc', 'r16float'), pipeline('fsCausticDown', 'r16float'),
+      device.createRenderPipelineAsync({
+        layout: 'auto',
+        vertex: { module: showModule, entryPoint: 'vs' },
+        fragment: { module: showModule, entryPoint: 'fs', targets: [{ format }] },
+        primitive: { topology: 'triangle-strip' },
+      }),
     ]);
   } catch (err) {
     fail(`pipeline: ${err.message}`);
@@ -123,7 +144,9 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime, owne
     { binding: 3, resource: ripTex.createView() },
     { binding: 4, resource: clampSampler },
   ];
-  owned.push(() => { volTex.destroy(); ubo.destroy(); ripTex.destroy(); blueTex.destroy(); });
+  const showUbo = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  const showSampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
+  owned.push(() => { volTex.destroy(); ubo.destroy(); ripTex.destroy(); blueTex.destroy(); showUbo.destroy(); });
   const blueView = blueTex.createView();
   let ripVersion = -1;
   let curtain = null;
@@ -211,6 +234,10 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime, owne
   if (timer) owned.push(() => { timer.querySet.destroy(); timer.resolve.destroy(); for (const b of timer.free) b.destroy(); });
   const mapLimit = 2 ** Math.floor(Math.log2(device.limits.maxTextureDimension2D));
   let scene = null;
+  // The size sceneTarget() was last asked for; the canvas's until then
+  let sceneSize = null;
+  let showGroup = null;
+  const showSize = new Float32Array(4);
   owned.push(() => scene?.texture.destroy());
 
   // Kept descriptors: beginRenderPass reads them at the call, so each pass sets the view and reuses the rest
@@ -240,25 +267,40 @@ async function setup (canvas, volume, onLost, signal, gpu, device, canTime, owne
     lost: '',
     gpuMs: null,
     gpuNote: canTime ? 'timestamp-query' : 'no timestamp-query on this adapter',
-    /* A texture at the canvas's size and format, for render()'s target; row 0 is the top */
-    sceneTarget () {
-      const { width, height } = canvas;
+    /* A texture at width × height, or the size last asked for, in the canvas's format, for render()'s target; row 0 is the top */
+    sceneTarget (width = sceneSize?.[0] ?? canvas.width, height = sceneSize?.[1] ?? canvas.height) {
+      sceneSize = [width, height];
       if (scene?.width === width && scene?.height === height) return scene;
       scene?.texture.destroy();
       const texture = device.createTexture({
         size: [width, height], format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_SRC,
       });
       scene = { texture, view: texture.createView(), width, height };
+      showGroup = null;
       return scene;
     },
     /* The canvas's texture for this frame; fetch it only in a frame that draws into it, since it presents cleared otherwise */
     canvasTexture: () => context.getCurrentTexture(),
-    /* Copies the scene target onto the canvas; false when there is none at the canvas's size */
+    /* Draws the scene target onto the whole canvas, filtered; false when there is none */
     showScene () {
-      if (self.lost || !scene || scene.width !== canvas.width || scene.height !== canvas.height) return false;
+      if (self.lost || !scene) return false;
       scoped(() => {
+        if (showSize[0] !== canvas.width || showSize[1] !== canvas.height) {
+          showSize[0] = canvas.width;
+          showSize[1] = canvas.height;
+          device.queue.writeBuffer(showUbo, 0, showSize);
+        }
+        showGroup ??= device.createBindGroup({
+          layout: showPipe.getBindGroupLayout(0),
+          entries: [{ binding: 0, resource: { buffer: showUbo } }, { binding: 1, resource: showSampler }, { binding: 2, resource: scene.view }],
+        });
         const encoder = device.createCommandEncoder();
-        encoder.copyTextureToTexture({ texture: scene.texture }, { texture: context.getCurrentTexture() }, [scene.width, scene.height]);
+        attachment.view = context.getCurrentTexture().createView();
+        const p = encoder.beginRenderPass(plain);
+        p.setPipeline(showPipe);
+        p.setBindGroup(0, showGroup);
+        p.draw(4);
+        p.end();
         device.queue.submit([encoder.finish()]);
       });
       return true;

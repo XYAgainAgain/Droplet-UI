@@ -30,6 +30,7 @@ const RELATIVE_COLOR = (): boolean => (relativeColor ??= typeof CSS !== 'undefin
  * @attrset idle
  *
  * @fires click - When the keyboard activates a squish card: Enter on keydown, Space on keyup.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart card - The padded content surface.
  *

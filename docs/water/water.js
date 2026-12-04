@@ -17,8 +17,8 @@ const MAX_STEP = 0.1;
 const METRICS_MS = 500;
 const ema = (prev, x) => (prev ? prev * 0.9 + x * 0.1 : x);
 
-// driver(draw) returns { request(), remove() }; draw(now, job?) draws when due and returns whether it wants another
-// job { toScene, force } aims it at renderer().sceneTarget() or forces it, and gets drew and scene (null: the canvas)
+// driver(draw) returns { request(), remove() }; draw(now, job?) draws when due and returns whether it wants another.
+// job { toScene, force } keeps it off the canvas or forces it, and gets drew, scene (the target holding it, or null), and shown
 /** @param {{ backend?: 'auto' | 'webgpu' | 'webgl2', driver?: typeof engineDriver, signal?: AbortSignal | null, onRenderer?: ((renderer: object | null) => void) | null }} [options] */
 export async function createWater (host, options = {}) {
   const { backend = 'auto', driver = engineDriver, signal = null, onRenderer = null } = options;
@@ -50,6 +50,8 @@ export async function createWater (host, options = {}) {
   let lastW = 0, lastH = 0, lastDpr = 0;
   let metricsDirty = true;
   let metricsAt = -Infinity;
+  // The last drawn frame reached the canvas
+  let shown = false;
 
   const reducedMotion = () => prefersReducedMotion(doc);
   const hidden = () => doc.visibilityState === 'hidden';
@@ -81,16 +83,27 @@ export async function createWater (host, options = {}) {
     handle?.request();
   }
 
+  // The water draws at the tier's scale into the scene target; the canvas stays at full device resolution, so glass
+  // edges drawn into it stay crisp, and takes the water through a filtered upsample
   function renderFrame (toScene) {
     const dpr = view.devicePixelRatio || 1;
     const { innerWidth, innerHeight } = view;
-    // Held inside what the backend can allocate, keeping the screen's shape
+    // Each held inside what the backend can allocate, keeping the screen's shape
     const fit = Math.min(1, gpu.maxSize / Math.max(innerWidth * dpr * state.scale, innerHeight * dpr * state.scale, 1));
     const w = Math.max(1, Math.floor(innerWidth * dpr * state.scale * fit));
     const h = Math.max(1, Math.floor(innerHeight * dpr * state.scale * fit));
-    if (gpu.canvas.width !== w || gpu.canvas.height !== h) {
-      gpu.canvas.width = w;
-      gpu.canvas.height = h;
+    const fitFull = Math.min(1, gpu.maxSize / Math.max(innerWidth * dpr, innerHeight * dpr, 1));
+    let cw = Math.max(w, Math.floor(innerWidth * dpr * fitFull));
+    let ch = Math.max(h, Math.floor(innerHeight * dpr * fitFull));
+    const scene = toScene || cw !== w || ch !== h ? gpu.sceneTarget(w, h) : null;
+    // A scene size the driver refuses leaves the canvas at the scene's size, drawn straight
+    if (!scene) {
+      cw = w;
+      ch = h;
+    }
+    if (gpu.canvas.width !== cw || gpu.canvas.height !== ch) {
+      gpu.canvas.width = cw;
+      gpu.canvas.height = ch;
     }
     state.width = w;
     state.height = h;
@@ -98,10 +111,9 @@ export async function createWater (host, options = {}) {
     state.rippleCenter = ripples.center;
     state.frame = state.frames;
     state.light = framePacker.pack(uniforms, state);
-    // Fetched after the resize above, so the target always matches the canvas
-    const scene = toScene ? gpu.sceneTarget() : null;
     const t0 = view.performance.now();
     gpu.render(uniforms, ripples, framePacker.pair(), scene && (scene.view ?? scene.framebuffer));
+    shown = !scene || (!toScene && gpu.showScene());
     state.cpuMs = ema(state.cpuMs, view.performance.now() - t0);
     state.frames++;
     state.abyssPath = uniforms[3] >= 1;
@@ -121,6 +133,7 @@ export async function createWater (host, options = {}) {
     if (job) {
       job.drew = false;
       job.scene = null;
+      job.shown = false;
     }
     if (destroyed || !live() || hidden()) {
       state.last = null;
@@ -166,6 +179,7 @@ export async function createWater (host, options = {}) {
     if (job) {
       job.drew = true;
       job.scene = scene;
+      job.shown = shown;
     }
     // A subscriber may have changed state or destroyed the water
     return (wants = !destroyed && (due || animating()));

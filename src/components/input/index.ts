@@ -76,6 +76,7 @@ function fieldType (value: string | null): string {
  *
  * @fires change - When the value is committed. This is the native `change` event.
  * @fires input - On every keystroke. This is the native `input` event, which bubbles and is composed.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart input - The native input element.
  * @csspart ring - The forced-colors focus-ring fallback.

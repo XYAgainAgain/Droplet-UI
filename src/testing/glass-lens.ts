@@ -8,7 +8,7 @@ import { DARK_FLOOR, LIGHT_CEILING } from '../material/glass/fill.js';
 import { Outline } from '../material/glass/outline.js';
 import { createGlassPass } from '../material/glass/pass-gl.js';
 import type { GlassInk, GlassRecord } from '../material/glass/record.js';
-import { JOIN } from '../material/glass/shader/glsl.js';
+import { JOIN, TEXT_FAR, TEXT_NEAR } from '../material/glass/shader/glsl.js';
 import { outlineCovered, publishOutline, registerBackdrop, unpublishOutline } from '../material/glass/registry.js';
 import type { BackdropApi, BackdropFrame } from '../material/glass/registry.js';
 
@@ -76,6 +76,8 @@ export interface LensRenderer {
 
 export interface LensFixture {
   name: string;
+  // Measures the text help TEXT_HELP holds back; skipped while it is off
+  help?: boolean;
   run (r: LensRenderer): Promise<void>;
 }
 
@@ -101,6 +103,13 @@ function outlineOf (spec: Lens): Outline {
 
   o.captureRect(spec.cx, spec.cy, spec.halfW, spec.halfH, spec.radius, 0, spec.scale?.[0] ?? 1, spec.scale?.[1] ?? 1, spec.smoothing ?? 0);
   o.label = spec.label ?? null;
+
+  // A label region stands for one normal text box; without one, the whole body is text
+  const text = spec.label ?? [-spec.halfW, -spec.halfH, spec.halfW, spec.halfH];
+
+  o.texts.set([1, 0, text[0], text[1], text[2], text[3], 0, 0]);
+  o.textTexels = 4;
+  o.textBounds = [text[0], text[1], text[2], text[3]];
 
   if (spec.wobble) {
     const n = spec.samples ?? 64;
@@ -400,7 +409,7 @@ function crease (img: Uint8Array): number {
 async function reported (r: LensRenderer, run: (outline: Outline, small: Outline) => Promise<void>, padding = '0', apart = false): Promise<void> {
   const host = document.body.appendChild(document.createElement('div'));
   const box = (left: number, top: number, width: number, height: number, pad: string): string =>
-    `<div style="position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;box-sizing:border-box;padding:${pad};border-radius:12px"></div>`;
+    `<div style="position:fixed;left:${left}px;top:${top}px;width:${width}px;height:${height}px;box-sizing:border-box;padding:${pad};border-radius:12px"><canvas style="display:block;width:100%;height:100%"></canvas></div>`;
 
   host.innerHTML = `<canvas width="${W}" height="${H}" style="position:fixed;left:0;top:0;width:${W}px;height:${H}px"></canvas>`
     + (apart ? box(20, 50, 90, 60, padding) + box(130, 50, 90, 60, padding) : box(60, 40, 120, 80, padding) + box(60, 120, 120, 40, '0'));
@@ -588,6 +597,7 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
   {
     name: 'flattens luminance under the label by the stated amount and keeps the hue',
+    help: true,
     async run (r) {
       const dark: RGB = [40, 60, 110];
       const light: RGB = [150, 190, 245];
@@ -623,6 +633,7 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
   {
     name: 'brightens a saturated color toward the mean without clipping or turning it',
+    help: true,
     async run (r) {
       // Linear (1, 0.1, 0) under the label, on grey at linear 0.8 that sets the mean
       const red: RGB = [255, 89, 0];
@@ -637,6 +648,7 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
   {
     name: 'holds a protected lens inside the bounds the backdrop reported',
+    help: true,
     run: (r) => reported(r, async (outline, small) => {
       // Dark samples set the mean; one blue sample under the label flattens past the red and green minima
       const scene = (x: number, y: number): RGB => (Math.abs(x - 120) <= 1 && Math.abs(y - 80) <= 1 ? [51, 26, 255] : [51, 26, 77]);
@@ -694,6 +706,7 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
   {
     name: "holds the ink's limit on the final pixel while the fill eases, and keeps it to its own body in a merge",
+    help: true,
     run: (r) => reported(r, async (outline, small) => {
       const lens: Lens = { cx: 60, cy: 40, halfW: 60, halfH: 40, radius: 12, flatten: 0, guard: false, glass: { bezel: 4 }, outline };
       // An eased fill still short of its target: the pixel itself holds the ink's limit, light ink under, dark ink over
@@ -730,6 +743,7 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
   ...([['0', 119], ['10px', 109]] as const).map(([padding, end]): LensFixture => ({
     name: `merges a light-ink and a dark-ink member, each label holding its own ink's limit alone, ${padding === '0' ? 'where the two label boxes touch' : 'with label boxes apart'}`,
+    help: true,
     run: (r) => reported(r, async (outline, small) => {
       const base: Lens = { cx: 60, cy: 40, halfW: 60, halfH: 40, radius: 12, flatten: 0, guard: false, glass: { bezel: 4 }, fill: [0.1, 0.1, 0.1, 0.05], protect: true, group: 1 };
       // The top label runs to y 120 (touching) or 110, and the bottom one is the small body's box, y 120–160
@@ -755,6 +769,7 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
   {
     name: "holds a light-ink member's ceiling inside its label at full strength, beside a same-ink or an opposite-ink mate 20 px away",
+    help: true,
     run: (r) => reported(r, async (left, right) => {
       const white = (): RGB => [255, 255, 255];
       const base: Lens = { cx: 0, cy: 0, halfW: 45, halfH: 30, radius: 12, flatten: 0, guard: false, glass: { bezel: 4 }, fill: [0.1, 0.1, 0.1, 0.05], protect: true, group: 1 };
@@ -803,7 +818,8 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
   },
 
   {
-    name: "holds the ink's limit only in the label region, fading it out over a pixel or two past it",
+    name: "holds the ink's limit only around the text, fading it out from TEXT_NEAR to TEXT_FAR px past it",
+    help: true,
     run: (r) => reported(r, async (outline) => {
       const hot = (): RGB => [173, 117, 255];
       const lens: Lens = { cx: 60, cy: 40, halfW: 60, halfH: 40, radius: 12, flatten: 0, guard: false, glass: { bezel: 4 }, outline, protect: true, ink: 'light', fill: [0.1, 0.1, 0.1, 0.05] };
@@ -815,8 +831,23 @@ export const LENS_FIXTURES: readonly LensFixture[] = [
 
       expect(outline.label).toEqual([-30, -20, 30, 20]);
       expect(inside).toBeLessThanOrEqual(LIGHT_CEILING + 0.002);
-      expect(lumOf(at(img, 75, 80))).toBeGreaterThan(LIGHT_CEILING + 0.02);
-      expect(lumOf(at(img, 87, 80)), 'free 2.5 px past the region').toBeCloseTo(lumOf(at(img, 75, 80)), 2);
+      expect(lumOf(at(img, 89 - TEXT_FAR, 80))).toBeGreaterThan(LIGHT_CEILING + 0.02);
+      expect(lumOf(at(img, 90 - TEXT_NEAR, 80)), 'held inside TEXT_NEAR').toBeLessThanOrEqual(LIGHT_CEILING + 0.002);
+      expect(lumOf(at(img, 89 - TEXT_FAR, 80)), 'free past TEXT_FAR').toBeCloseTo(lumOf(at(img, 80 - TEXT_FAR, 80)), 2);
+
+      // Text that took the other ink holds that ink's limit instead
+      outline.setTextInk(outline.textEls[0]!, -1);
+      const flipped = await r.render(hot, [lens]);
+      const dark = await r.render(() => [20, 20, 20], [lens]);
+      let low = 1, high = 0;
+
+      for (let y = 61; y <= 98; y++) for (let x = 91; x <= 148; x++) {
+        low = Math.min(low, lumOf(at(dark, x, y)));
+        high = Math.max(high, lumOf(at(flipped, x, y)));
+      }
+
+      expect(low).toBeGreaterThanOrEqual(DARK_FLOOR - 0.002);
+      expect(high).toBeGreaterThan(LIGHT_CEILING + 0.02);
     }, '20px 30px'),
   },
 

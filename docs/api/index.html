@@ -17,6 +17,11 @@
       if (savedMotion === 'reduce' || savedMotion === 'no-preference') {
         document.documentElement.setAttribute('data-droplet-motion', savedMotion);
       }
+      if (localStorage.getItem('droplet-docs-font') === 'readable') {
+        document.documentElement.setAttribute('data-font', 'readable');
+        const font = Object.assign(document.createElement('link'), { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: '', href: '../docs/shared/fonts/Atkinson-Hyperlegible-Next.woff2' });
+        document.head.append(font);
+      }
     </script>
 
     <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Regular.woff2" as="font" type="font/woff2" crossorigin />

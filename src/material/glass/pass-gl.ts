@@ -1,8 +1,8 @@
 import { LENS_STRIDE, LensPack } from './pack.js';
 import type { Outline } from './outline.js';
-import { lensesDrawn } from './registry.js';
+import { chargePass, lensesDrawn, measuresFrame } from './registry.js';
 import type { BackdropFrame } from './registry.js';
-import { GLSL_COMPOSITE, GLSL_LENS, GLSL_MEAN, GLSL_VERTEX, LENS_VEC4S } from './shader/glsl.js';
+import { GLSL_COMPOSITE, GLSL_LENS, GLSL_LENS_CANVAS, GLSL_MEAN, GLSL_VERTEX, GROW, LENS_VEC4S } from './shader/glsl.js';
 
 export interface GlassPassInput {
   frame: BackdropFrame;
@@ -23,7 +23,7 @@ export interface GlassPassInput {
 export type GlassPassResult = 'drawn' | 'still' | 'lost' | 'failed';
 
 export interface GlassPass {
-  /** Draws the scene with every lens over it into the target. Leaves the target bound at its full viewport, program and vertex array null, unit 0 active, units 0–3 empty, blend, depth, stencil, scissor, cull, alpha-to-coverage, and sample coverage off, all four color channels writable, the blend equation at FUNC_ADD, and the blend function at ONE, ONE_MINUS_SRC_ALPHA; rasterizer discard and the unpack state are restored. */
+  /** Draws the scene with every lens over it into the target: each lens refracts at the work size, `sceneWidth × frame.lensScale`, and takes its shape, fill, and light at the target's. Leaves the target bound at its full viewport, program and vertex array null, unit 0 active, units 0–3 empty, blend, depth, stencil, scissor, cull, alpha-to-coverage, and sample coverage off, all four color channels writable, the blend equation at FUNC_ADD, and the blend function at ONE, ONE_MINUS_SRC_ALPHA; rasterizer discard and the unpack state are restored. */
   draw (input: GlassPassInput): GlassPassResult;
   /* After the context's webglcontextrestored event; the next draw rebuilds everything */
   restore (): void;
@@ -46,12 +46,16 @@ interface Target {
 
 interface Built {
   lens: Program;
+  edge: Program;
   averager: Program;
   composite: Program;
   vao: WebGLVertexArrayObject;
   linear: WebGLSampler;
   nearest: WebGLSampler;
+  // The picture a deeper lens refracts, as two targets that take turns
   work: [Target | null, Target | null];
+  // The work stage's refracted output
+  refr: Target | null;
   workW: number;
   workH: number;
   table: WebGLTexture;
@@ -61,6 +65,8 @@ interface Built {
   mean: Target;
   meanW: number;
   maxSize: number;
+  // Half floats for the refracted texture, so its 8-bit rounding never steps before the tint and fill
+  half: boolean;
 }
 
 const CLEAR = new Float32Array(4);
@@ -69,6 +75,8 @@ const SCENE = 0;
 const PREV = 1;
 const TABLE = 2;
 const MEAN = 3;
+// The canvas stage reads no scene or previous depth; units past 3 belong to the water's renderer
+const REFR = PREV;
 
 /** The WebGL2 lens pass for a registered backdrop. Builds lazily on the renderer's context, which it never owns. */
 export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
@@ -147,6 +155,9 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
 
       drew = false;
 
+      const timing = measuresFrame(frame);
+      const begin = timing ? performance.now() : 0;
+
       // No getParameter() here: in Firefox it waits for the GPU process to drain the frame's queued commands
       const discard = gl.isEnabled(gl.RASTERIZER_DISCARD);
 
@@ -188,6 +199,7 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
       lastScene = input.scene;
       lastFlip = flip;
       lensesDrawn(frame, pack.outlines, pack.count);
+      if (timing) chargePass(frame, performance.now() - begin, pack.count > 0);
 
       return 'drawn';
     },
@@ -198,8 +210,8 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
       if (built && !gl.isContextLost()) {
         const b = built;
 
-        for (const p of [b.lens, b.averager, b.composite]) gl.deleteProgram(p.program);
-        for (const t of [...b.work, b.mean]) {
+        for (const p of [b.lens, b.edge, b.averager, b.composite]) gl.deleteProgram(p.program);
+        for (const t of [...b.work, b.refr, b.mean]) {
           if (!t) continue;
           gl.deleteFramebuffer(t.fbo);
           gl.deleteTexture(t.texture);
@@ -241,47 +253,74 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
     bindUnit(gl, MEAN, null, b.nearest);
 
     const flip = input.sceneFlipY === true;
+    let composed = false;
+
+    // The scene goes into the target on the first visit, so a frame with one depth binds the target once
+    const toTarget = (): void => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+      gl.viewport(0, 0, targetW, targetH);
+      if (composed) return;
+      composed = true;
+      gl.disable(gl.BLEND);
+      use(b.composite, false, flip, targetW, targetH);
+      gl.uniform4f(b.composite.box, 0, 0, 1, 1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.enable(gl.BLEND);
+    };
+
+    const refr = b.refr!;
     let prev: Target | null = null;
 
+    // Each depth's canvas stage reads the refracted target before the next depth's work stage rewrites it
     for (let start = 0; start < pack.count;) {
       let end = start + 1;
 
       while (end < pack.count && pack.depths[end] === pack.depths[start]) end++;
 
-      const dst: Target = (b.work[0] === prev ? b.work[1] : b.work[0])!;
-
-      if (prev) {
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prev.fbo);
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.fbo);
-        gl.blitFramebuffer(0, 0, b.workW, b.workH, 0, 0, b.workW, b.workH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-      } else {
-        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
-        gl.clearBufferfv(gl.COLOR, 0, CLEAR);
-      }
-
       bindUnit(gl, PREV, prev?.texture ?? null, b.linear);
       meanPass(b, start, end, prev !== null, flip);
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, refr.fbo);
       gl.viewport(0, 0, b.workW, b.workH);
+      gl.clearBufferfv(gl.COLOR, 0, CLEAR);
       bindUnit(gl, MEAN, b.mean.texture, b.nearest);
       use(b.lens, prev !== null, flip, b.workW, b.workH);
       gl.enable(gl.BLEND);
 
       for (let i = start; i < end; i++) drawLens(b.lens, i);
 
-      gl.disable(gl.BLEND);
       bindUnit(gl, MEAN, null, b.nearest);
-      prev = dst;
+      bindUnit(gl, REFR, refr.texture, b.linear);
+
+      // A deeper lens refracts this depth's finished picture over the last, drawn at the work size
+      if (end < pack.count) {
+        const dst: Target = (b.work[0] === prev ? b.work[1] : b.work[0])!;
+
+        if (prev) {
+          gl.bindFramebuffer(gl.READ_FRAMEBUFFER, prev.fbo);
+          gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, dst.fbo);
+          gl.blitFramebuffer(0, 0, b.workW, b.workH, 0, 0, b.workW, b.workH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+        }
+
+        gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo);
+        if (!prev) gl.clearBufferfv(gl.COLOR, 0, CLEAR);
+        use(b.edge, false, flip, b.workW, b.workH);
+
+        for (let i = start; i < end; i++) drawLens(b.edge, i);
+
+        prev = dst;
+      }
+
+      toTarget();
+      use(b.edge, false, flip, targetW, targetH);
+
+      for (let i = start; i < end; i++) drawLens(b.edge, i);
+
+      gl.disable(gl.BLEND);
       start = end;
     }
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, target);
-    gl.viewport(0, 0, targetW, targetH);
-    bindUnit(gl, PREV, prev?.texture ?? null, b.linear);
-    use(b.composite, prev !== null, flip, targetW, targetH);
-    gl.uniform4f(b.composite.box, 0, 0, 1, 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    if (!composed) toTarget();
 
     return true;
   }
@@ -417,21 +456,35 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
       gl.deleteTexture(t.texture);
     }
 
+    if (b.refr) {
+      gl.deleteFramebuffer(b.refr.fbo);
+      gl.deleteTexture(b.refr.texture);
+    }
+
     saveUnpack();
     b.work = [renderTarget(gl, w, h), renderTarget(gl, w, h)];
+    b.refr = renderTarget(gl, w, h, b.half);
 
-    const complete = b.work.every((t) => {
+    const all = [...b.work, b.refr];
+    const complete = all.every((t) => {
       gl.bindFramebuffer(gl.FRAMEBUFFER, t!.fbo);
       return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     });
 
     if (!complete) {
-      for (const t of b.work) {
+      for (const t of all) {
         gl.deleteFramebuffer(t!.fbo);
         gl.deleteTexture(t!.texture);
       }
 
       b.work = [null, null];
+      b.refr = null;
+
+      // A driver can list the float extension and still refuse RGBA16F at this size
+      if (b.half) {
+        b.half = false;
+        return sizeWork(b, w, h);
+      }
     }
 
     b.workW = complete ? w : 0;
@@ -451,13 +504,16 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
       while (w < width) w *= 2;
       while (h < pack.count) h *= 2;
 
+      w = Math.min(w, b.maxSize);
+      h = Math.min(h, b.maxSize);
       saveUnpack();
       gl.bindTexture(gl.TEXTURE_2D, b.table);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, Math.min(w, b.maxSize), Math.min(h, b.maxSize), 0, gl.RG, gl.FLOAT, null);
+      // Zeros, not null: Firefox warns of a lazy initialization at each row upload into an uninitialized texture
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, w, h, 0, gl.RG, gl.FLOAT, new Float32Array(w * h * 2));
       gl.bindTexture(gl.TEXTURE_2D, null);
 
-      b.tableW = Math.min(w, b.maxSize);
-      b.tableH = Math.min(h, b.maxSize);
+      b.tableW = w;
+      b.tableH = h;
       fresh = true;
     }
 
@@ -471,16 +527,17 @@ export function createGlassPass (gl: WebGL2RenderingContext): GlassPass {
     for (let i = 0; i < pack.count; i++) {
       const outline = pack.outlines[i]!;
 
-      if (!fresh && rowOutline[i] === outline && rowVersion[i] === outline.version) continue;
+      // Both versions only rise, so their sum moves whenever either does
+      const version = outline.version + outline.textVersion;
 
-      if (outline.count > 0) {
-        saveUnpack();
-        gl.bindTexture(gl.TEXTURE_2D, b.table);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, i, outline.count, 1, gl.RG, gl.FLOAT, outline.table, 0);
-      }
+      if (!fresh && rowOutline[i] === outline && rowVersion[i] === version) continue;
 
+      saveUnpack();
+      gl.bindTexture(gl.TEXTURE_2D, b.table);
+      if (outline.count > 0) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, i, outline.count, 1, gl.RG, gl.FLOAT, outline.table, 0);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, outline.count, i, outline.textTexels, 1, gl.RG, gl.FLOAT, outline.texts, 0);
       rowOutline[i] = outline;
-      rowVersion[i] = outline.version;
+      rowVersion[i] = version;
     }
 
     for (let i = pack.count; i < rowOutline.length; i++) rowOutline[i] = null;
@@ -518,12 +575,16 @@ function build (gl: WebGL2RenderingContext): Built {
 
     const programs: Program[] = [];
 
-    for (const source of [GLSL_LENS, GLSL_MEAN, GLSL_COMPOSITE]) {
+    for (const source of [GLSL_LENS, GLSL_LENS_CANVAS, GLSL_MEAN, GLSL_COMPOSITE]) {
       const p = link(gl, vertex, source);
 
       programs.push(p);
       made.push(() => gl.deleteProgram(p.program));
     }
+
+    gl.useProgram(programs[0]!.program);
+    gl.uniform1f(gl.getUniformLocation(programs[0]!.program, 'uGrow'), GROW);
+    gl.useProgram(null);
 
     const vao = gl.createVertexArray()!;
 
@@ -542,10 +603,11 @@ function build (gl: WebGL2RenderingContext): Built {
     gl.bindTexture(gl.TEXTURE_2D, null);
 
     return {
-      lens: programs[0]!, averager: programs[1]!, composite: programs[2]!,
+      lens: programs[0]!, edge: programs[1]!, averager: programs[2]!, composite: programs[3]!,
       vao, linear, nearest, table, mean,
-      work: [null, null], workW: 0, workH: 0, tableW: 0, tableH: 0, meanW: 0,
+      work: [null, null], refr: null, workW: 0, workH: 0, tableW: 0, tableH: 0, meanW: 0,
       maxSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) as number,
+      half: (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) !== null,
     };
   } catch (error) {
     for (const free of made) free();
@@ -554,13 +616,14 @@ function build (gl: WebGL2RenderingContext): Built {
     if (vertex) gl.deleteShader(vertex);
   }
 }
-function renderTarget (gl: WebGL2RenderingContext, w: number, h: number): Target {
+function renderTarget (gl: WebGL2RenderingContext, w: number, h: number, half = false): Target {
   const texture = gl.createTexture()!;
   const fbo = gl.createFramebuffer()!;
 
   gl.bindTexture(gl.TEXTURE_2D, texture);
   // RGBA8 is color-renderable on every WebGL2 context, with no extension
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  if (half) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
   gl.bindTexture(gl.TEXTURE_2D, null);
@@ -613,7 +676,7 @@ function link (gl: WebGL2RenderingContext, vertex: WebGLShader, fragment: string
 
   gl.useProgram(program);
 
-  for (const [name, unit] of [['uScene', SCENE], ['uPrev', PREV], ['uTable', TABLE], ['uMean', MEAN]] as const) {
+  for (const [name, unit] of [['uScene', SCENE], ['uPrev', PREV], ['uTable', TABLE], ['uMean', MEAN], ['uRefr', REFR]] as const) {
     gl.uniform1i(gl.getUniformLocation(program, name), unit);
   }
 

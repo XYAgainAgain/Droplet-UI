@@ -8,23 +8,23 @@ import { defaultRig, isDeclared, lightsFor, setLights, surfaceGate } from '../..
 import { normalizeLight } from '../../light/model.js';
 import { luminance } from '../../utilities/color.js';
 import type { RGB } from '../../utilities/color.js';
-import { FLOOR } from '../common.js';
 import { glassShades } from '../lit/cache.js';
 import { pageBehind } from './behind.js';
 import type { GlassInkState } from './fill.js';
-import { HALO_COLOR, INK_ATTRIBUTE, INK_COLOR, INK_LUMINANCE } from './ink.js';
+import { HALO_COLOR, INK_ATTRIBUTE, INK_COLOR, INK_LUMINANCE, TEXT_SHADE_ATTRIBUTE } from './ink.js';
+import { TEXT_HELP } from './shader/glsl.js';
 import { traceRing } from '../../element/painter.js';
 import { linear, luma } from '../../utilities/color.js';
 import { LIGHT_CEILING } from './fill.js';
 import { capGain, GLASS_GRID, glassLevels, glassShade, lightBehind, NO_KEY, NO_SHEEN, paintGlass, shadeKey, sheenLit, sheenMix, sheenOf } from './paint.js';
 import type { Sheen, ShadeInput } from './paint.js';
-import { CLEAR, SMOKED } from './record.js';
+import { CLEAR, TINTED } from './record.js';
 import type { GlassInk } from './record.js';
 
 const ring = (w: number, h: number) => ({ x: Float64Array.of(-w / 2, w / 2, w / 2, -w / 2), y: Float64Array.of(-h / 2, -h / 2, h / 2, h / 2), length: 4 });
 
 describe('glass paint on a host', () => {
-  test('a glass body never takes the lit path, and its label carries the ink', async () => {
+  test('a glass body never takes the lit path, accent or not, and its label carries the ink', async () => {
     const host  = mount('<droplet-button material="glass" variant="platinum">Glass</droplet-button><droplet-button material="glass">Accent</droplet-button>');
     const [glass, accent] = [...host.children] as DropletElement[];
     const glassLit  = vi.spyOn(glass!, 'paintLit');
@@ -36,13 +36,13 @@ describe('glass paint on a host', () => {
     await settle(5);
 
     expect(glassLit).not.toHaveBeenCalled();
-    expect(accentLit).toHaveBeenCalled();
+    expect(accentLit).not.toHaveBeenCalled();
 
     const ink = glass!.getAttribute(INK_ATTRIBUTE) as 'light' | 'dark';
 
     expect(['light', 'dark']).toContain(ink);
     expect(getComputedStyle(glass!.shadowRoot!.querySelector('button')!).color).toBe(colorOf(INK_COLOR[ink]));
-    expect(accent!.hasAttribute(INK_ATTRIBUTE)).toBe(false);
+    expect(accent!.hasAttribute(INK_ATTRIBUTE)).toBe(true);
 
     glass!.setAttribute('material', 'gloss');
     expect(glass!.hasAttribute(INK_ATTRIBUTE)).toBe(false);
@@ -111,7 +111,7 @@ describe('the highlight cache', () => {
   const input = (key: object, w: number, h: number, layoutW = w, layoutH = h): ShadeInput => {
     const points = ring(w, h);
 
-    return { key, points, bounds: { x: -w / 2, y: -h / 2, w, h }, layoutW, layoutH, glass: SMOKED, lights, viewX: 0, viewY: 0, extentX: w / 2, extentY: h / 2, measured: false, rotation: 0 };
+    return { key, points, bounds: { x: -w / 2, y: -h / 2, w, h }, layoutW, layoutH, glass: TINTED, lights, viewX: 0, viewY: 0, extentX: w / 2, extentY: h / 2, measured: false, rotation: 0 };
   };
 
   test('hits while nothing changes, survives a small stretch, and rebuilds past it or on new light', () => {
@@ -336,14 +336,15 @@ describe('ink against the real page', () => {
     const { tone, state } = partOf(card, card.body!);
     const over = tone.map((c) => state.fill * c + (1 - state.fill)) as unknown as RGB;
 
-    expect(contrast(luminance(over), INK_LUMINANCE[state.ink])).toBeGreaterThanOrEqual(4.4);
+    if (TEXT_HELP) expect(contrast(luminance(over), INK_LUMINANCE[state.ink])).toBeGreaterThanOrEqual(4.4);
+    else if (contrast(luminance(over), INK_LUMINANCE[state.ink]) < 4.4) expect(card.getAttribute(TEXT_SHADE_ATTRIBUTE)).toMatch(new RegExp(`^${state.ink} [1-3]$`));
 
     setLights(null, { scope: page });
     host.remove();
   });
 
   test("a select's rows take the panel's ink when it differs from the trigger's", async () => {
-    const host = mount(`<div style="background: #ffffff"><droplet-select material="lagoon" label="Plan" style="--droplet-color-background-surface: #000000">
+    const host = mount(`<div style="background: #ffffff"><droplet-select material="seaglass" label="Plan" style="--droplet-color-background-surface: #000000">
       <droplet-option value="a">A</droplet-option><droplet-option value="b">B</droplet-option>
     </droplet-select></div>`);
     const page = host.firstElementChild as HTMLElement;
@@ -354,38 +355,21 @@ describe('ink against the real page', () => {
     el.openPanel();
     await settle(30);
 
-    // Open, both parts share one tone and bounds, so they part only through hysteresis; this finds a page grey where both held inks stay
+    // The open panel reads black to white wherever the page sits, so some page grey parts it from the trigger
     const trigger = partOf(el, el.body!);
-    const need    = (ink: 'light' | 'dark', back: number): number => {
-      for (let i = Math.round(SMOKED.fill * 1000); i <= 1000; i++) {
-        const a = i / 1000;
+    const panel   = partOf(el, el.panelBody);
+    let parted    = false;
 
-        if (contrast(luminance(trigger.tone.map((c) => a * c + (1 - a) * back) as unknown as RGB), INK_LUMINANCE[ink]) >= FLOOR) return a;
-      }
+    for (const byte of [255, 224, 192, 160, 128, 96, 64, 32, 0]) {
+      page.style.background = `rgb(${byte}, ${byte}, ${byte})`;
+      window.dispatchEvent(new Event('droplet-theme-change'));
+      await settle(30);
+      if (trigger.state.ink !== panel.state.ink) { parted = true; break; }
+    }
 
-      return Infinity;
-    };
-    const shift = 4 / 255;
-    const bytes = [...Array(256).keys()].filter((v) => need('light', v / 255) <= need('dark', dim - shift) && need('light', v / 255 + shift) >= need('dark', dim));
-    const byte  = bytes[bytes.length >> 1]!;
-
-    expect(bytes.length).toBeGreaterThan(0);
-
-    page.style.background = `rgb(${byte}, ${byte}, ${byte})`;
-    window.dispatchEvent(new Event('droplet-theme-change'));
-    await settle(30);
-
-    const panel = partOf(el, el.panelBody);
-
-    trigger.state.ink = 'dark';
-    panel.state.ink = 'light';
-    el.requestFrame();
-    await settle(10);
-
-    expect(trigger.state.ink).toBe('dark');
-    expect(panel.state.ink).toBe('light');
-    expect(el.getAttribute(INK_ATTRIBUTE)).toBe('dark');
-    expect(getComputedStyle(el.shadowRoot!.querySelector('.row')!).color).toBe(colorOf(INK_COLOR.light));
+    expect(parted).toBe(true);
+    expect(el.getAttribute(INK_ATTRIBUTE)).toBe(trigger.state.ink);
+    expect(getComputedStyle(el.shadowRoot!.querySelector('.row')!).color).toBe(colorOf(INK_COLOR[panel.state.ink!]));
 
     setLights(null, { scope: page });
     host.remove();

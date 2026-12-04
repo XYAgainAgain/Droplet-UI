@@ -61,10 +61,12 @@ test('on-state mint variant paints the mint track', async () => {
   host.remove();
 });
 
-test('on glass, only the checked track paints opaque', async () => {
+test('on glass, the checked track takes an accent tint and every thumb paints opaque', async () => {
   const opaque = new Map<unknown, boolean>();
+  const accent = new Map<unknown, boolean>();
   const paint  = vi.spyOn(GlassHost.prototype, 'paint').mockImplementation((input) => {
     opaque.set(input.body, input.opaque);
+    accent.set(input.body, input.accent);
     return false;
   });
   const host = mount('<droplet-switch material="glass" checked>On</droplet-switch><droplet-switch material="glass">Off</droplet-switch>');
@@ -72,7 +74,8 @@ test('on glass, only the checked track paints opaque', async () => {
 
   await settle(16);
 
-  expect([on.body, on.thumbBody, off.body, off.thumbBody].map((body) => opaque.get(body))).toEqual([true, false, false, false]);
+  expect([on.body, on.thumbBody, off.body, off.thumbBody].map((body) => opaque.get(body))).toEqual([false, true, false, true]);
+  expect([on.body, off.body].map((body) => accent.get(body))).toEqual([true, false]);
 
   paint.mockRestore();
   host.remove();

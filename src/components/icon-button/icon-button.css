@@ -37,7 +37,7 @@
   --droplet-icon-button-icon-size: 23px; --jelly-icon-button-icon-size: var(--droplet-icon-button-icon-size);
 }
 
-button {
+:is(button, a) {
   appearance:         none;
   -webkit-appearance: none;
   border:             0;
@@ -61,21 +61,27 @@ button {
     height 0.42s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+a {
+  box-sizing:      border-box;
+  text-decoration: none;
+  user-select:     none;
+}
+
 @media (prefers-reduced-motion: reduce) {
   @container not style(--droplet-motion: no-preference) {
-    button { transition: none; }
+    :is(button, a) { transition: none; }
   }
 }
 
 @container style(--droplet-motion: reduce) {
-  button { transition: none; }
+  :is(button, a) { transition: none; }
 }
 
-button:focus-visible {
+:is(button, a):focus-visible {
   outline: none;
 }
 
-button::after {
+:is(button, a)::after {
   content:        "";
   position:       absolute;
   inset:          -2px;
@@ -90,11 +96,11 @@ button::after {
 }
 
 @media (forced-colors: active) {
-  button {
+  :is(button, a) {
     color: ButtonText;
   }
 
-  button:focus-visible::after {
+  :is(button, a):focus-visible::after {
     border-color: Highlight;
   }
 }

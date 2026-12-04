@@ -103,6 +103,7 @@ function shortcutsOff (el: Element): boolean {
  * @attrset idle
  *
  * @fires click - When the keyboard activates a non-decorative keycap: Enter on keydown, Space on keyup.
+ * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
  *
  * @csspart cap - The keycap surface.
  */
