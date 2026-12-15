@@ -10,11 +10,13 @@ import skeletonStyles    from './skeleton.css?inline';
  *
  * @element droplet-skeleton
  *
- * @attr {"line"|"rect"|"square"|"circle"} shape - Placeholder silhouette preset.
+ * @attr {"line"|"rect"|"square"|"circle"} [shape=line] - Sets the placeholder silhouette and preset size. Any inline `width` or `height` takes priority.
  * @attrset physics
  * @attrset idle
  *
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. The event bubbles, crosses shadow roots, and listeners cannot cancel it. It fires at most once per frame, after paints finish. The glass guard can lower the quality and lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
+ *
+ * @csspart droplet - The canvas from the `DropletElement` base.
  *
  * @cssprop [--droplet-fill] - Placeholder fill color.
  */

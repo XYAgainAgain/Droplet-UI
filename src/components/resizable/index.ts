@@ -15,13 +15,13 @@ type ResizableSizes = number[] | { cols: number[]; rows: number[] };
  *
  * @element droplet-resizable
  *
- * @slot - The panes to lay out and resize.
+ * @slot - The panes to arrange and resize. Each child element becomes one pane.
  *
- * @attr {"horizontal"|"vertical"|"both"} direction - Split layout.
+ * @attr {"horizontal"|"vertical"|"both"} [direction=horizontal] - Split layout. Arranges side-by-side panes by default, stacked panes for `vertical`, or a 2×2 two-axis split for `both`.
  *
- * @fires change - With `detail.sizes` when a divider is dragged or nudged.
+ * @fires {CustomEvent<{ sizes: number[] | { cols: number[]; rows: number[] } }>} change - Fires when a resize commits after a drag ends or a keyboard step runs. `detail.sizes` holds the new layout.
  *
- * @csspart container - The pane container.
+ * @csspart container - The flex/grid layout container for the panes.
  */
 export class DropletResizable extends DropletPlainElement {
 
@@ -83,6 +83,7 @@ export class DropletResizable extends DropletPlainElement {
   }
 
   // Fractions summing to 1 per axis; { cols, rows } for direction="both"
+  /** Read-only. Returns the current pane fractions, where each axis sums to 1. Returns a flat array for a single axis, or `{ cols, rows }` for the 2×2 layout. */
   get sizes (): ResizableSizes {
     const normalize = (weights: number[]): number[] => {
       const sum = weights.reduce((a, b) => a + b, 0) || 1;
@@ -443,6 +444,7 @@ export class DropletResizable extends DropletPlainElement {
     this.syncSeparatorValues();
   }
 
+  /** Focuses the first divider. */
   override focus (options?: FocusOptions): void {
     this.shadowRoot?.querySelector<HTMLElement>('.divider')?.focus(options);
   }

@@ -24,9 +24,9 @@ interface TabBar extends HTMLElement {
  *
  * @slot - The panel content.
  *
- * @attr {string} label - The tab label shown in the tab bar.
- * @attr {string} value - The panel's value. Default: its index.
- * @attr {boolean} active - Whether this panel is initially active.
+ * @attr {string} label - The tab label in the tab bar. It also supplies the panel's accessible name.
+ * @attr {string} value - The value that `droplet-tabs` reports for this panel. When you omit it, the panel uses its index.
+ * @attr {boolean} active - Marks the initially active and visible panel.
  */
 export class DropletTabPanel extends DropletPlainElement {
 
@@ -74,6 +74,7 @@ export class DropletTabPanel extends DropletPlainElement {
     this.appliedLabel = label;
   }
 
+  /** Read-only. Returns the panel label. */
   get label (): string {
     return this.getAttribute('label') || '';
   }
@@ -85,17 +86,18 @@ export class DropletTabPanel extends DropletPlainElement {
  *
  * @element droplet-tabs
  *
- * @slot - The `<droplet-tab-panel>` panels.
+ * @slot - The `<droplet-tab-panel>` child panels.
  *
- * @attr {string} value - The active panel's value.
- * @attr {"small"|"medium"|"large"} size - Tab-bar size.
- * @attrset color
- * @attrset glass
+ * @attr {string} value - The active panel's value. When you omit it, the element selects the panel with `active`, or the first panel. The element observes this attribute live. Setting it switches tabs like assigning the `value` property.
+ * @attr {"small"|"medium"|"large"} size - Tab-bar size. The element passes this size to the inner tab bar.
+ * @attrset color-panel
+ * @attrset glass-inflow
  *
- * @fires change - With `detail.value` when the active tab changes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ value: string }>} change - Fires when the active tab changes, including when code sets `value`. It does not fire on initial mount. `detail.value` holds the active panel's value.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the glass rendering tier, effective quality, or lens scale changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and the lens scale. The `renderingTier` property describes the tiers. The migration guide lists the reasons.
  *
- * @csspart tabs - The inner segmented tab bar.
+ * @csspart tabs - The inner `droplet-segmented` tab bar.
+ * @prop {RenderingTier | null} renderingTier - Read-only. Reports the glass rendering tier. At `lens`, the shader of the canvas you supply to `registerBackdrop()` draws the glass and bends that canvas. At `refract`, Chromium bends the page behind the glass. At `mirror`, Firefox bends the marked elements behind the glass. At `blur`, the glass blurs the page without bending it. `tinted`, `frosted`, and `seaglass` also blur at `lens`, `refract`, and `mirror`. At `tint`, the glass paints its fill, rim, and glare without blur or refraction. At `opaque`, forced colors or reduced transparency hides the page behind the glass. The tier is `null` for a material other than glass or a `jelly-*` tag. The element fires `droplet-renderingchange` when the tier, effective quality, or lens scale changes. The glass guard can lower the effective quality and the lens scale. The event fires at most once per frame, after painting. It bubbles and crosses shadow roots. You cannot cancel it. Its `detail` contains `tier`, `quality`, `lensScale`, and `reason`. The migration guide lists the reasons. The inner tab bar has a separate tier. To a listener on the tabs element, the tab bar event has the tabs element as its target. Use `event.composedPath()[0]` to distinguish the two events.
  */
 export class DropletTabs extends DropletPlainElement {
   // A jelly-tabs builds jelly-segmented, so its bar takes neither the droplet-* gel ring nor press depth
@@ -384,6 +386,7 @@ export class DropletTabs extends DropletPlainElement {
     }
   }
 
+  /** Gets or sets the active panel value. */
   get value (): string | undefined {
     return this.segmented?.value;
   }
@@ -395,6 +398,7 @@ export class DropletTabs extends DropletPlainElement {
     this.activate(value, true);
   }
 
+  /** Focuses the active tab. */
   override focus (options?: FocusOptions): void {
     this.segmented?.focus(options);
   }

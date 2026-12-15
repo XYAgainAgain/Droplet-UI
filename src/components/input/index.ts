@@ -31,25 +31,25 @@ function fieldType (value: string | null): string {
  *
  * @element droplet-input
  *
- * @attr {string} value - The default value. The `value` property holds the live value.
- * @attr {string} placeholder - Placeholder text.
- * @attr {"text"|"search"|"email"|"url"|"tel"|"password"|"number"|"date"|"month"|"week"|"time"|"datetime-local"|"file"} type - Input type. Default: `text`. `file` submits the selected files under `name`. With no file selected it submits one empty file entry, as a native input does, but `jelly-input` submits nothing. Any other type runs the inner control as `text` and keeps the attribute as authored, as a native input does with an unknown type. That includes checkbox, radio, range, color, hidden, and the button types.
- * @attr {string} label - Accessible name for the field.
- * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disables the field and removes it from the tab order.
- * @attr {boolean} readonly - Makes the field read-only.
- * @attr {boolean} required - The field must have a value to submit.
- * @attr {number} minlength - Minimum length of a user-entered value.
- * @attr {number} maxlength - Maximum length of a user-entered value.
- * @attr {string} pattern - Regular expression the value must match.
- * @attr {string} min - Minimum value for numeric and date types.
- * @attr {string} max - Maximum value for numeric and date types.
- * @attr {string} step - Step granularity for numeric and date types.
- * @attr {string} inputmode - Virtual keyboard hint.
- * @attr {string} enterkeyhint - Label hint for the virtual keyboard's Enter key.
- * @attr {string} autocomplete - Native autocomplete hint.
- * @attr {boolean} no-autofill - Disables browser and password-manager autofill for the field.
- * @attr {"small"|"medium"|"large"} size - Control size.
+ * @attr {string} [value=""] - Default text value. While clean, changing this attribute replaces the inner input value and updates the submitted form value. The `value` property holds the live value.
+ * @attr {string} placeholder - Hint text that appears while the field is empty. The field paints it in the muted text token color.
+ * @attr {"text"|"search"|"email"|"url"|"tel"|"password"|"number"|"date"|"month"|"week"|"time"|"datetime-local"|"file"} [type=text] - Input type: `text`, `search`, `email`, `url`, `tel`, `password`, `number`, `date`, `month`, `week`, `time`, `datetime-local`, or `file`. Any other value runs the inner control as `text` and keeps the authored attribute, as a native input does. That includes `checkbox`, `radio`, `range`, `color`, `hidden`, and button types. A named `file` field submits its files under `name`. With no file chosen, it submits one empty file entry like a native input, but `jelly-input` submits nothing. Password fields measure bullet glyphs for the caret ripple.
+ * @attr {string} label - Accessible name for the field. The control sets `aria-label` on the inner native input to this text. Use it when no visible `<label>` exists.
+ * @attr {string} name - Form field name that submits with the value through `ElementInternals`.
+ * @attr {boolean} [disabled=false] - Disables the inner input, removes it from the tab order, and paints the surface with the platinum token.
+ * @attr {boolean} [readonly=false] - Makes the inner input read-only while keeping it focusable.
+ * @attr {boolean} required - Requires a value to submit. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). An empty field reports `valueMissing`.
+ * @attr {number} minlength - Minimum length of user-entered text. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). Shorter text reports `tooShort`.
+ * @attr {number} maxlength - Maximum length of user-entered text. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). The inner input stops accepting text past this length.
+ * @attr {string} pattern - Regular expression the value must match. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). A value that fails to match the whole pattern reports `patternMismatch`.
+ * @attr {string} min - Minimum value for numeric and date/time types. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`).
+ * @attr {string} max - Maximum value for numeric and date/time types. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`).
+ * @attr {string} step - Step granularity for numeric and date/time types. The control forwards this to the inner native input and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`).
+ * @attr {string} inputmode - Virtual keyboard hint that the control forwards to the inner input.
+ * @attr {string} enterkeyhint - Label hint for the virtual keyboard's Enter key. The control forwards it to the inner input.
+ * @attr {string} autocomplete - Native autocomplete hint that the control forwards to the inner input. The control ignores it while `no-autofill` is present.
+ * @attr {boolean} [no-autofill=false] - Suppresses browser and password-manager autofill. It sets `autocomplete="off"`, disables `autocorrect`, `autocapitalize`, and `spellcheck`, and sets `data-lpignore`, `data-1p-ignore`, `data-bwignore`, and `data-form-type`, which ask the common password managers to skip the field.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale: `small` (220×46), `medium` (280×56), or `large` (340×64). The control accepts `sm`, `md`, and `lg` and rewrites them in place, including on dynamic changes.
  * @attrset physics
  * @attrset idle
  *
@@ -74,16 +74,18 @@ function fieldType (value: string | null): string {
  * @prop {string} validationMessage - The current validation message. Read-only.
  * @prop {boolean} willValidate - Whether the field takes part in constraint validation. Read-only.
  *
- * @fires change - When the value is committed. This is the native `change` event.
- * @fires input - On every keystroke. This is the native `input` event, which bubbles and is composed.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires from the host when the user commits the value. It is a composed, bubbling `CustomEvent` because native `change` does not cross shadow boundaries.
+ * @fires {Event} input - Fires on every edit after the form value updates. This is the native `input` event, which bubbles and crosses shadow boundaries.
+ * @fires {CustomEvent<{ tier: string | null, quality: string, lensScale: number, reason: string }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame after paint. The glass guard can lower the quality and the lens scale. `renderingTier` describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart input - The native input element.
- * @csspart ring - The forced-colors focus-ring fallback.
+ * @csspart droplet - Canvas from `DropletElement` that paints the soft body, fill, border, and focus ring.
+ * @csspart input - The inner native `<input>` element.
+ * @csspart ring - Forced-colors fallback for the focus ring. It stays transparent outside forced-colors mode because the canvas paints the ring.
  *
  * @cssprop [--droplet-fill] - Resting surface fill.
  * @cssprop [--droplet-accent] - Focused-border accent color.
  * @cssprop [--droplet-input-radius=16px] - Corner radius of the painted surface.
+ * @prop {string} value - Gets the live text value from the native input once it exists. Setting the value marks it dirty and updates the submitted form value. The setter fires no event.
  */
 export class DropletInput extends DropletFormField {
 

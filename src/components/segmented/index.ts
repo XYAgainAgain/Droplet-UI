@@ -33,21 +33,22 @@ const PRESS_FADE = 0.09;
  *
  * @element droplet-segmented
  *
- * @slot - The `<droplet-segment>` options.
+ * @slot - The `<droplet-segment>` option children. They act as hidden data, and the control renders them.
  *
- * @attr {string} value - The selected segment's value.
+ * @attr {string} value - The selected segment's value. The control reflects it as the user picks segments.
  * @attr {boolean} disabled - Disables the whole control.
- * @attr {"radiogroup"|"tablist"} roles - ARIA presentation.
- * @attr {string} label - The group's accessible name.
- * @attr {string} name - Form field name submitted with the selected value.
- * @attr {"small"|"medium"|"large"} size - Control size.
+ * @attr {"radiogroup"|"tablist"} [roles=radiogroup] - The ARIA presentation: `radiogroup`/`radio` with `aria-checked`, or `tablist`/`tab` with `aria-selected`.
+ * @attr {string} label - Accessible name for the group. The control maps it to `aria-label` on the inner `radiogroup`/`tablist` wrapper.
+ * @attr {string} name - Field name for `FormData` submission with the selected value.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control density scale. The control accepts and canonicalizes `sm`, `md`, and `lg`.
  * @attrset physics
  * @attrset idle
  *
- * @fires change - With `detail.value` when the selection changes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ value: string }>} change - Fires with `detail.value` when the selected segment changes. It bubbles and crosses shadow roots.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame, after the paints. The glass guard can lower the quality and the lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart wrap - The segment container.
+ * @csspart wrap - The container row for segment buttons.
+ * @csspart droplet - The canvas from `DropletElement`.
  */
 export class DropletSegmented extends FormControl(DropletElement) {
 
@@ -590,6 +591,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
     }
   }
 
+  /** Gets or sets the selected value. */
   get value (): string {
     return this.segments[this.index]?.value ?? '';
   }
@@ -602,6 +604,7 @@ export class DropletSegmented extends FormControl(DropletElement) {
     }
   }
 
+  /** Focuses the active segment, or the first enabled segment when the active segment is disabled. */
   override focus (options?: FocusOptions): void {
     (this.wrap?.children[this.tabStop(this.index)] as HTMLElement | undefined)?.focus(options);
   }

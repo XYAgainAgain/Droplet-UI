@@ -20,7 +20,7 @@ const legacyAliases = {
 };
 
 export default {
-  globs: ['src/components/**/*.ts'],
+  globs: ['src/components/**/*.ts', 'src/element/**/*.ts'],
   exclude: ['src/**/*.test.ts'],
   outdir: '.',
   litelement: false,

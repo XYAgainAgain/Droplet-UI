@@ -6,7 +6,8 @@
 
 html { scroll-padding-top: calc(var(--header-h) + 16px); }
 
-body { font-size: 15.5px; }
+:root { --body: var(--prose); }
+body  { font-size: 15.5px; }
 
 #navToggle { display: none; }
 
@@ -31,7 +32,7 @@ body { font-size: 15.5px; }
 .nav-group { margin-block-end: 18px; }
 .nav-title {
   margin:         0 0 6px;
-  font:           660 11px/1 var(--mono);
+  font:           660 11px/1 var(--display);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color:          var(--muted);
@@ -69,7 +70,7 @@ main { min-width: 0; }
 
 .component-head .kicker {
   margin:         0 0 8px;
-  font:           660 11px/1 var(--mono);
+  font:           660 11px/1 var(--display);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color:          var(--accent);
@@ -93,7 +94,7 @@ main { min-width: 0; }
 .api-group { margin-top: 24px; }
 .api-group h3 {
   margin:         0 0 10px;
-  font:           660 11.5px/1 var(--mono);
+  font:           660 11.5px/1 var(--display);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color:          var(--muted);
@@ -123,7 +124,7 @@ th, td {
 tr:last-child td { border-bottom: 0; }
 th {
   background:     var(--field);
-  font:           620 11.5px/1.4 var(--mono);
+  font:           620 11.5px/1.4 var(--display);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color:          var(--muted);

@@ -42,15 +42,15 @@ const TONES: Record<ToastTone, { color: string; spoken: string }> = {
  *
  * @element droplet-toaster
  *
- * @attr {"top"|"bottom"} position - Which edge toasts stack from.
- * @attrset color
- * @attrset glass
+ * @attr {"top"|"bottom"} [position=top] - Sets the edge that toasts stack from on the logical inline-end side. The side mirrors in RTL layouts.
+ * @attrset color-panel
+ * @attrset glass-toast
  *
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. The event bubbles, crosses shadow roots, and listeners cannot cancel it. It fires at most once per frame, after paints finish. The glass guard can lower the quality and lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart toast - A single toast.
- * @csspart dot - The tone indicator dot.
- * @csspart close - The dismiss button.
+ * @csspart toast - A single toast pill.
+ * @csspart dot - The tone dot inside a toast.
+ * @csspart close - The dismiss button inside a toast.
  */
 export class DropletToaster extends DropletPlainElement {
 
@@ -152,6 +152,7 @@ export class DropletToaster extends DropletPlainElement {
   }
 
   // A click or the timeout removes the returned toast
+  /** Adds a toast and returns its element. A `duration` of `0` keeps the toast open until the user closes it. Also available globally as `dropletToast(message, options)`. */
   push (message: string, { tone = 'info', duration = 3500 }: ToastOptions = {}): HTMLElement {
     const toneInfo = TONES[tone] || TONES.info;
     const doc      = this.ownerDocument;

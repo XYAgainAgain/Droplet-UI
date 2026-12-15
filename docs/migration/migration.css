@@ -5,7 +5,8 @@
 
 html { scroll-padding-top: calc(var(--header-h) + 16px); }
 
-body { font-size: 15.5px; }
+:root { --body: var(--prose); }
+body  { font-size: 15.5px; }
 
 .page {
   inline-size:    min(880px, 100%);
@@ -18,7 +19,7 @@ body { font-size: 15.5px; }
 
 .kicker {
   margin:         0 0 8px;
-  font:           660 11px/1 var(--mono);
+  font:           660 11px/1 var(--display);
   letter-spacing: 0.09em;
   text-transform: uppercase;
   color:          var(--accent);
@@ -130,7 +131,7 @@ body { font-size: 15.5px; }
 .code-head { justify-content: space-between; }
 .code-title {
   padding-inline-start: 10px;
-  font:                 600 11.5px/1 var(--mono);
+  font:                 600 11.5px/1 var(--display);
   letter-spacing:       0.05em;
   text-transform:       uppercase;
   color:                var(--muted);
@@ -165,7 +166,7 @@ th, td {
 tbody tr:last-child > * { border-block-end: 0; }
 thead th {
   background:     var(--field);
-  font:           620 11.5px/1.4 var(--mono);
+  font:           620 11.5px/1.4 var(--display);
   letter-spacing: 0.05em;
   text-transform: uppercase;
   color:          var(--muted);

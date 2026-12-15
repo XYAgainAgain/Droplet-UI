@@ -15,9 +15,9 @@ import menuStyles            from './menu.css?inline';
  *
  * @slot - The item's label content.
  *
- * @attr {string} value - Value reported in the select event. Default: the text.
- * @attr {boolean} disabled - Whether this item cannot be picked.
- * @attr {boolean} danger - Styles the item as a destructive action.
+ * @attr {string} value - The value that the `select` event reports. When you omit it, the element uses its text content.
+ * @attr {boolean} disabled - Prevents the user from picking this item. Keyboard navigation skips disabled items.
+ * @attr {boolean} danger - Styles the item as a destructive action in rose.
  * @attrset link
  */
 export class DropletMenuItem extends DropletPlainElement {
@@ -26,10 +26,12 @@ export class DropletMenuItem extends DropletPlainElement {
     return defineMenuItem(options);
   }
 
+  /** Read-only. Returns the resolved item value. */
   get value (): string {
     return this.getAttribute('value') ?? (this.textContent ?? '').trim();
   }
 
+  /** Read-only. Returns the disabled state. */
   get disabled (): boolean {
     return this.hasAttribute('disabled');
   }
@@ -41,21 +43,21 @@ export class DropletMenuItem extends DropletPlainElement {
  *
  * @element droplet-menu
  *
- * @slot trigger - The menu button.
- * @slot - The `<droplet-menu-item>` entries.
+ * @slot trigger - The button or element that toggles the menu.
+ * @slot - The `<droplet-menu-item>` child entries.
  *
- * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
- * @attr {"small"|"medium"|"large"} size - Menu size.
- * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
- * @attrset color
- * @attrset glass
+ * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} [placement=bottom] - Preferred side for the menu. When the viewport clips that side and the opposite side has room, it flips to the opposite side.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the menu size scale.
+ * @attr {number} intensity - Controls how far the opening animation overshoots before it settles (0–1). When you omit it, the element behaves as at `0.5`. At `0.5` and above, the overshoot stays at full strength. Below `0.5`, the overshoot fades to almost none at `0`. The opening animation always plays. Reduced motion skips the animation.
+ * @attrset color-panel
+ * @attrset glass-floating
  *
- * @fires open - When the menu opens.
- * @fires close - When the menu closes.
- * @fires select - With `detail.value` and `detail.item` when an item is picked.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} open - Fires when the menu opens.
+ * @fires {CustomEvent<null>} close - Fires when the menu closes.
+ * @fires {CustomEvent<{ value: string; item: DropletMenuItem }>} select - Fires when the user picks an item. `detail.value` holds the item's value and `detail.item` holds the `DropletMenuItem` element.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the glass rendering tier, effective quality, or lens scale changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and the lens scale. The `renderingTier` property describes the tiers. The migration guide lists the reasons.
  *
- * @csspart menu - The floating menu surface.
+ * @csspart menu - The floating menu surface with `role="menu"`.
  */
 export class DropletMenu extends DropletAnchoredOverlay {
 

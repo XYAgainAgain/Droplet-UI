@@ -23,16 +23,17 @@ const RELATIVE_COLOR = (): boolean => (relativeColor ??= typeof CSS !== 'undefin
  *
  * @slot - The card's content.
  *
- * @attr {boolean} squish - Makes the card pressable. It then acts as a button.
- * @attr {"small"|"medium"|"large"} size - Padding and radius scale.
- * @attr {string} color - Any CSS color for the surface fill. Text on it turns white or near-black, whichever reads better.
+ * @attr {boolean} squish - Makes the card pressable so it acts as a button. It sets `tabindex="0"` and `role="button"`. Pointer presses dent the surface. `Enter` and `Space` activate the card with a composed `click` event.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the padding, radius, and type scale.
+ * @attr {string} color - Fills the card surface with any CSS color the browser understands, such as `#beef69`, `oklch()`, or a named color. Text on the surface turns white or near-black, whichever has stronger contrast. The element ignores an invalid color and logs one console warning.
  * @attrset physics
  * @attrset idle
  *
- * @fires click - When the keyboard activates a squish card: Enter on keydown, Space on keyup.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {MouseEvent | CustomEvent<null>} click - Fires in `squish` mode on a pointer tap or keyboard activation. A tap fires the native `MouseEvent`, and a key fires a `CustomEvent`. `Enter` activates on `keydown`, and `Space` activates on `keyup`.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and lens scale. The `renderingTier` property describes the tiers and values. The migration guide lists the reasons.
  *
  * @csspart card - The padded content surface.
+ * @csspart droplet - The canvas from the `DropletElement` base.
  *
  * @cssprop [--droplet-fill] - Surface fill.
  * @cssprop [--droplet-radius=22px] - Corner radius of the painted surface.
@@ -152,6 +153,7 @@ export class DropletCard extends DropletElement {
     }
   }
 
+  /** Focuses the card surface in `squish` mode. */
   override focus (options?: FocusOptions): void {
     this.card?.focus(options);
   }

@@ -13,19 +13,19 @@ import dialogStyles             from './dialog.css?inline';
  *
  * @element droplet-dialog
  *
- * @slot - The dialog's content.
+ * @slot - The dialog's content. When `label` is absent, the first `h1`–`h3` heading or `data-dialog-title` element supplies the accessible name.
  *
- * @attr {boolean} open - Whether the dialog is shown.
- * @attr {string} label - Accessible name. When unset, the control uses the first heading.
- * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
- * @attrset color
- * @attrset glass
+ * @attr {boolean} open - Controls whether the dialog stays open. The element reflects this attribute. Removing the attribute closes the dialog at once. Setting the `open` property to `false` plays the closing animation before the attribute clears.
+ * @attr {string} label - Accessible name for the dialog. When you omit it, the dialog uses the first `h1`–`h3` heading or `data-dialog-title` element. It follows that heading while open.
+ * @attr {number} intensity - Controls how far the opening animation overshoots before it settles (0–1). When you omit it, the element behaves as at `0.5`. At `0.5` and above, the overshoot stays at full strength. Below `0.5`, the overshoot fades to almost none at `0`. The opening animation always plays. Reduced motion skips the animation.
+ * @attrset color-panel
+ * @attrset glass-floating
  *
- * @fires open - When the dialog opens.
- * @fires close - When the dialog closes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} open - Fires when the dialog opens.
+ * @fires {CustomEvent<null>} close - Fires when the dialog closes.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the glass rendering tier, effective quality, or lens scale changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and the lens scale. The `renderingTier` property describes the tiers. The migration guide lists the reasons.
  *
- * @csspart backdrop - The dimmed backdrop.
+ * @csspart backdrop - The dimming backdrop.
  * @csspart dialog - The dialog surface.
  *
  * @cssprop [--droplet-dialog-width=min(460px, 100%)] - Dialog width.
@@ -95,6 +95,7 @@ export class DropletDialog extends DropletModal {
     springOut(this.dialog, done);
   }
 
+  /** Opens the dialog, matching the native `showModal()` API. */
   showModal (): void {
     this.open = true;
   }

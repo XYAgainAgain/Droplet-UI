@@ -12,11 +12,11 @@ import dividerStyles         from './divider.css?inline';
  *
  * @element droplet-divider
  *
- * @slot - Optional label, text or markup, shown in the middle of the rule. The `content` attribute replaces it.
+ * @slot - Optional text or markup label in the middle of the rule. The label updates live. The `content` attribute replaces it.
  *
- * @attr {"horizontal"|"vertical"} direction - Orientation of the rule.
- * @attr {string} content - Label text. An alternative to slotted text.
- * @attr {"small"|"medium"|"large"} size - Label typography scale.
+ * @attr {"horizontal"|"vertical"} [direction=horizontal] - Sets the rule orientation. `vertical` draws a column rule instead of a row rule.
+ * @attr {string} content - Sets the label text. When unset, the divider uses slotted text instead.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the label typography scale.
  *
  * @cssprop [--droplet-divider] - Line color.
  */
@@ -70,10 +70,12 @@ export class DropletDivider extends DropletPlainElement {
   }
 
   // `label` is an alias here; elsewhere in the library `label` means the aria-label
+  /** Read-only. Returns the resolved visible text from the `content` attribute, or from slotted text when unset. */
   get content (): string {
     return this.getAttribute('content') ?? (this.textContent ?? '').trim();
   }
 
+  /** Read-only alias of `content` for compatibility. On other components, `label` means the `aria-label`. */
   get label (): string {
     return this.content;
   }

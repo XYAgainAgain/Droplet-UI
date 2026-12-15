@@ -51,29 +51,30 @@ const VIEWPORT_MARGIN = 8;
  *
  * @element droplet-select
  *
- * @slot - The `<droplet-option>` choices.
+ * @slot - One or more `<droplet-option>` choices. The control hides these elements and renders listbox rows from their value, label text, selected state, and disabled state. It updates the rows when the options change.
  *
- * @attr {string} value - The selected option's value.
- * @attr {string} label - Accessible name for the trigger.
- * @attr {string} placeholder - Text shown when nothing is selected.
- * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} required - The control is invalid (`valueMissing`) until an option is chosen.
- * @attr {boolean} disabled - Disables the control.
- * @attr {boolean} open - Reflects whether the option panel is open. The control sets it.
- * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue.
+ * @attr {string} [value=""] - The selected option's value. The control reflects this attribute. Setting it selects the matching option and ignores an unknown value. An empty value selects the first empty-valued option, or clears the selection to the placeholder when there is none.
+ * @attr {string} label - Accessible name for the field. The control sets `aria-label` on the inner combobox trigger button to this text.
+ * @attr {string} placeholder - Text that appears in the trigger with no selection. The control paints it in the muted text color. The default is `"Select…"`.
+ * @attr {string} name - Form field name. The control associates with forms and submits the selected option's value through `ElementInternals`.
+ * @attr {boolean} [required=false] - Makes the control invalid (`validity.valueMissing`) while no option is selected, or while the selected option is a first option with an empty value. A form reset restores the option selected in markup. An ancestor `<fieldset disabled>` closes and disables the control.
+ * @attr {boolean} [disabled=false] - Disables the trigger, removes it from the tab order, dims the surface, and blocks pointer input.
+ * @attr {boolean} [open=false] - Present while the option panel is open. The control manages this read-only hook for styling and raises the host `z-index` with `--droplet-dropdown-z-index`.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale: `small` (210×46, 38 px rows), `medium` (240×54, 44 px rows), or `large` (280×62, 50 px rows). The control accepts `sm`, `md`, and `lg` and rewrites them in place.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue for the focus ring, focused border, active-row highlight, and selected tick. When unset, the accent follows the theme's `--droplet-color-background-accent`.
  * @attrset color
  * @attrset intent
  * @attrset physics
  * @attrset idle
  *
- * @fires change - When the selection changes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires when the user selects a different option with a click or Enter/Space on the active option. It bubbles and crosses shadow boundaries. Read the new value from the `value` property.
+ * @fires {CustomEvent<{ tier: string | null, quality: string, lensScale: number, reason: string }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame after paint. The glass guard can lower the quality and the lens scale. `renderingTier` describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart trigger - The combobox button.
- * @csspart value - The selected-value text.
- * @csspart panel - The dropdown panel.
- * @csspart panel-mask - The clipped list surface.
+ * @csspart droplet - Trigger canvas surface from `DropletElement` that paints the soft body.
+ * @csspart trigger - Combobox trigger button containing the value text and chevron.
+ * @csspart value - Span showing the selected label or the placeholder.
+ * @csspart panel - Floating dropdown container holding the panel canvas and the option list.
+ * @csspart panel-mask - Clip-path wrapper that reveals the option list as the surface unfolds.
  */
 export class DropletSelect extends FormControl(DropletElement) {
 
@@ -952,6 +953,7 @@ export class DropletSelect extends FormControl(DropletElement) {
     }
   }
 
+  /** Gets the selected option's value, or `""` with no selection. Setting it selects the matching option or clears the selection when empty. */
   get value (): string {
     const opt = this.options[this.selectedIndex];
 
@@ -1029,6 +1031,7 @@ export class DropletSelect extends FormControl(DropletElement) {
     this.requestFrame();
   }
 
+  /** Moves keyboard focus to the inner trigger button. The host also delegates focus automatically. */
   override focus (options?: FocusOptions): void {
     this.trigger?.focus(options);
   }

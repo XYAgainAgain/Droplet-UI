@@ -19,14 +19,13 @@
       }
       if (localStorage.getItem('droplet-docs-font') === 'readable') {
         document.documentElement.setAttribute('data-font', 'readable');
-        const font = Object.assign(document.createElement('link'), { rel: 'preload', as: 'font', type: 'font/woff2', crossOrigin: '', href: '../docs/shared/fonts/Atkinson-Hyperlegible-Next.woff2' });
-        document.head.append(font);
       }
     </script>
 
     <!-- Paths assume the deployed URL, /migration/ -->
     <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Regular.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="../docs/shared/fonts/Providence-Sans-Pro-Bold.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="../docs/shared/fonts/Atkinson-Hyperlegible-Next.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="../docs/shared/site.css" />
     <link rel="stylesheet" href="../docs/migration/migration.css" />
 
@@ -59,7 +58,7 @@
         <p class="kicker">Migration guide</p>
         <h1>Migrating From Jelly UI</h1>
         <p class="lede">
-          Droplet UI is a fork of <a href="https://github.com/jelly-org/ui">Jelly UI</a> by bmson (MIT). Every name the library had under Jelly keeps working, permanently, so the whole migration is one package specifier. This page covers that swap, the short list of things that behave differently, and the complete name tables, generated from the library itself so they cannot drift.
+          Droplet UI is a fork of <a href="https://github.com/jelly-org/ui">Jelly UI</a> by bmson (MIT). Every name the library had under Jelly keeps working, permanently, so the whole migration is one package specifier. This page covers that swap, the short list of things that behave differently, and the complete name tables. Those tables come from the library itself, so they cannot drift.
         </p>
         <nav class="toc" aria-label="On this page">
           <ol>
@@ -77,7 +76,7 @@
       <section class="block" id="swap" aria-labelledby="swap-h">
         <h2 id="swap-h">The Swap</h2>
         <p>
-          Install <code>droplet-ui</code> and point your imports at it. Nothing else has to change on day one: your <code>&lt;jelly-*&gt;</code> markup, <code>--jelly-*</code> tokens, and <code>Jelly*</code> class imports all resolve against the new package.
+          Install <code>droplet-ui</code> and point your imports at it. Nothing else has to change on day one. Your <code>&lt;jelly-*&gt;</code> markup, <code>--jelly-*</code> tokens, and <code>Jelly*</code> class imports all resolve against the new package.
         </p>
         <div class="code">
           <div class="code-head">
@@ -113,7 +112,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
 }</code></pre>
         </div>
         <p class="note">
-          Droplet UI restarts its version history at 0.1.0. The package is not on npm yet; the specifier above is the one it will ship under.
+          Droplet UI restarts its version history at 0.1.0. The package is not on npm yet. The specifier above is the one it will ship under.
         </p>
       </section>
 
@@ -124,7 +123,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
         </p>
         <ul class="keeps">
           <li>
-            <strong>Every <code>jelly-*</code> tag.</strong> Each one is a thin subclass of its <code>droplet-*</code> element, so <code>el instanceof DropletButton</code> holds for a <code>&lt;jelly-button&gt;</code>, and <code>customElements.get('jelly-button')</code> returns <code>JellyButton</code>. The full list is in <a href="#elements">Element Names</a>.
+            <strong>Every <code>jelly-*</code> tag.</strong> Each one is a thin subclass of its <code>droplet-*</code> element. For a <code>&lt;jelly-button&gt;</code>, <code>el instanceof DropletButton</code> holds, and <code>customElements.get('jelly-button')</code> returns <code>JellyButton</code>. The full list is in <a href="#elements">Element Names</a>.
           </li>
           <li>
             <strong>The root exports</strong> <code>JellyElement</code>, <code>JellyBody</code>, <code>JellyConfig</code>, <code>JellyBodyOptions</code>, <code>JellyComponent</code>, <code>jellyToast</code>, and <code>jellyIcon</code>, plus the <code>window.jellyToast</code> global.
@@ -133,10 +132,10 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
             <strong>Every <code>--jelly-*</code> custom property, for reads and writes.</strong> Setting a legacy name still styles the component, and reading one (in CSS or through <code>getComputedStyle</code>) still returns the live value. See <a href="#tokens">CSS Custom Properties</a> for the pairs and <a href="#diff-precedence">token precedence</a> for which wins when both are set.
           </li>
           <li>
-            <strong><code>data-jelly-mode</code> and <code>data-jelly-motion</code></strong> on <code>&lt;html&gt;</code>. Each is kept in step with its <code>data-droplet-*</code> twin automatically; whichever a page writes last wins, so a page that toggles <code>data-jelly-mode</code> itself keeps working even after <code>setThemeMode()</code>.
+            <strong><code>data-jelly-mode</code> and <code>data-jelly-motion</code></strong> on <code>&lt;html&gt;</code>. The library keeps each one in step with its <code>data-droplet-*</code> twin automatically. Whichever attribute a page writes last wins, so a page that toggles <code>data-jelly-mode</code> itself keeps working even after <code>setThemeMode()</code>.
           </li>
           <li>
-            <strong>The <code>jelly-theme-change</code> and <code>jelly-motion-change</code> events.</strong> Whichever name anyone dispatches, listeners for both the Jelly and Droplet name hear it exactly once, and a page dispatching <code>jelly-theme-change</code> by hand still repaints canvases.
+            <strong>The <code>jelly-theme-change</code> and <code>jelly-motion-change</code> events.</strong> Whichever name anyone dispatches, listeners for both the Jelly and Droplet name hear it exactly once. A page that dispatches <code>jelly-theme-change</code> by hand still repaints canvases.
           </li>
           <li>
             <strong>The legacy accent form</strong>: <code>&lt;droplet-theme accent="var(--jelly-color-background-rose)"&gt;</code> works.
@@ -153,12 +152,12 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
       <section class="block" id="differences" aria-labelledby="diff-h">
         <h2 id="diff-h">What Is Different</h2>
         <p>
-          Nine things, one of them an intentional break. Each is small, and most only show up if your code depended on an internal detail.
+          Nine things, one of them an intentional break. Each is small, and most only appear if your code depended on an internal detail.
         </p>
 
         <h3 id="diff-layer">The Cascade Layer Is Named <code>droplet</code></h3>
         <p>
-          The document token sheet now lives in <code>@layer droplet</code> instead of <code>@layer jelly</code>. This only matters if your own CSS declared a layer order that named <code>jelly</code>. Layer order is fixed by first mention, so an unnamed <code>droplet</code> layer would land <em>after</em> your last declared layer, and the library tokens would start beating your overrides. Add <code>droplet</code> to the list where <code>jelly</code> was. The token relink rules (see <a href="#diff-scoped-theme">below</a>) sit in a separate unnamed layer that the library inserts first in <code>&lt;head&gt;</code>, so they sort below every layer you declare.
+          The document token sheet now lives in <code>@layer droplet</code> instead of <code>@layer jelly</code>. This only matters if your CSS declared a layer order that named <code>jelly</code>. First mention fixes layer order. An unnamed <code>droplet</code> layer would land <em>after</em> your last declared layer, and the library tokens would beat your overrides. Add <code>droplet</code> to the list where <code>jelly</code> was. The token relink rules (see <a href="#diff-scoped-theme">below</a>) sit in a separate unnamed layer. The library inserts that layer first in <code>&lt;head&gt;</code>, so those rules sort below every layer you declare.
         </p>
         <div class="code">
           <div class="code-head">
@@ -182,30 +181,30 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
 
         <h3 id="diff-precedence">Token Precedence Favors the Jelly Name</h3>
         <p>
-          If a page sets both <code>--jelly-button-height</code> and <code>--droplet-button-height</code> on the same element, the legacy <code>--jelly-*</code> value wins, and for component tokens it wins even when the new name sits on a nearer element. Theme tokens follow the nearer setting instead (see <a href="#diff-scoped-theme">below</a>). That keeps a half-migrated page behaving exactly like Jelly UI, but it also means a stray old token can silently override a new one. Migrate a token family in one sweep rather than one name at a time. Reading either name in your own CSS or JS works everywhere (at the root, in dark mode, inside <code>&lt;droplet-theme&gt;</code>, under a container override), and <code>getComputedStyle(el).getPropertyValue('--jelly-button-height')</code> still returns <code>62px</code>.
+          If a page sets both <code>--jelly-button-height</code> and <code>--droplet-button-height</code> on the same element, the legacy <code>--jelly-*</code> value wins. For component tokens, it wins even when the new name sits on a nearer element. Theme tokens follow the nearer setting instead (see <a href="#diff-scoped-theme">below</a>). That keeps a half-migrated page behaving exactly like Jelly UI, but it also means a stray old token can silently override a new one. Migrate a token family in one sweep rather than one name at a time. Reading either name in your own CSS or JS works everywhere: at the root, in dark mode, inside <code>&lt;droplet-theme&gt;</code>, and under a container override. <code>getComputedStyle(el).getPropertyValue('--jelly-button-height')</code> still returns <code>62px</code>.
         </p>
 
         <h3 id="diff-scoped-theme">Theme Tokens Are Registered Custom Properties</h3>
         <p>
-          The color tokens (<code>--jelly-color-*</code> and <code>--droplet-color-*</code>) and the ring width, gap, and color are registered with <code>CSS.registerProperty()</code>, which lets either name work at any depth: set one on <code>:root</code>, on a container (<code>.panel { --droplet-color-background-accent: … }</code>), or inline on a component, and the components inside and your own reads of both names get it, the nearer setting winning. Registration changes a few things on purpose:
+          The library registers the color tokens (<code>--jelly-color-*</code> and <code>--droplet-color-*</code>) and the ring width, gap, and color with <code>CSS.registerProperty()</code>. Because of that, either name works at any depth. Set one on <code>:root</code>, on a container (<code>.panel { --droplet-color-background-accent: … }</code>), or inline on a component. The components inside and your own reads of both names get it, with the nearer setting winning. Registration changes a few things on purpose:
         </p>
         <ul class="keeps">
-          <li>A <code>var()</code> fallback for these names no longer fires after <code>initial</code> or a missing reference; the registered light-mode value or the parent's value applies instead.</li>
-          <li>A value of the wrong type (a non-color for a color token) is rejected, and the outer value inherits.</li>
-          <li>An override built from its own other name (<code>--jelly-color-background-accent: color-mix(… var(--droplet-color-background-accent) …)</code>, or the reverse) forms a cycle, and the outer value inherits.</li>
+          <li>A <code>var()</code> fallback for these names no longer fires after <code>initial</code> or a missing reference. The registered light-mode value or the parent's value applies instead.</li>
+          <li>The browser rejects a value of the wrong type (a non-color for a color token), and the outer value inherits.</li>
+          <li>An override built from its other name (<code>--jelly-color-background-accent: color-mix(… var(--droplet-color-background-accent) …)</code>, or the reverse) forms a cycle. The outer value then inherits.</li>
           <li>A typed value computes where it's set, so a <code>light-dark()</code> token resolves against that element's color scheme and inherits as the result.</li>
-          <li><code>getPropertyValue()</code> returns the computed form, so <code>#7c3aed</code> reads back as <code>rgb(124, 58, 237)</code>.</li>
-          <li>A script that calls <code>CSS.registerProperty()</code> on these names before the library loads takes precedence, and that token keeps the Jelly UI rule; an <code>@property</code> rule for them is overridden by the library's registration.</li>
-          <li>The tokens can transition. Safari includes them in <code>transition: all</code>; other browsers animate them only when named. A canvas-painted control repaints when the transition ends.</li>
-          <li>A token another component writes onto its own host from a shadow-root <code>:host</code> rule is overridden; set it on the host from outside, or on an element inside the shadow root.</li>
+          <li><code>getPropertyValue()</code> returns the computed form, so it returns <code>#7c3aed</code> as <code>rgb(124, 58, 237)</code>.</li>
+          <li>A script that calls <code>CSS.registerProperty()</code> on these names before the library loads takes precedence, and that token keeps the Jelly UI rule. The library's registration overrides any <code>@property</code> rule for them.</li>
+          <li>The tokens can transition. Safari includes them in <code>transition: all</code>, while other browsers animate them only when named. A canvas-painted control repaints when the transition ends.</li>
+          <li>The library overrides a token that another component writes onto its host from a shadow-root <code>:host</code> rule. Set it on the host from outside, or on an element inside the shadow root.</li>
         </ul>
         <p>
-          Where this doesn't apply, the Jelly UI rule holds: the legacy name works at any depth, the new name only on <code>:root</code>. That covers the font stacks and the two box shadows (no registrable syntax), a plain container inside another component's shadow root (a library component's host there works), and browsers without <code>CSS.registerProperty()</code> (Firefox before 128). Browsers that have it but lack <code>:state()</code> (Safari 16.4–17.3, Chromium before 125) relink the ring tokens everywhere and every token on a library component's host; there, only a color token set on a plain container keeps the Jelly UI rule. On <code>:root</code> or a <code>&lt;droplet-theme&gt;</code>, a legacy setting reaches the components and <code>var(--jelly-*)</code> reads but not <code>var(--droplet-*)</code> reads; if your CSS reads the new names, set the new names there. Component tokens (<code>--jelly-button-height</code>, <code>--jelly-fill</code>, and friends) set on the component itself work under either name, and, exactly as in Jelly UI, do not reach components inside an ancestor or an enclosing component.
+          Where this does not apply, the Jelly UI rule holds. The legacy name works at any depth, while the new name works only on <code>:root</code>. That covers the font stacks and the two box shadows, which have no registrable syntax. It also covers browsers without <code>CSS.registerProperty()</code> (Firefox before 128) and plain containers inside another component's shadow root. A library component's host inside a shadow root still works. Browsers with <code>CSS.registerProperty()</code> but without <code>:state()</code> (Safari 16.4–17.3, Chromium before 125) relink the ring tokens everywhere and every token on a library component's host. In those browsers, only a color token set on a plain container keeps the Jelly UI rule. On <code>:root</code> or a <code>&lt;droplet-theme&gt;</code>, a legacy setting reaches the components and <code>var(--jelly-*)</code> reads, but not <code>var(--droplet-*)</code> reads. If your CSS reads the new names, set the new names there. Component tokens (<code>--jelly-button-height</code>, <code>--jelly-fill</code>, and friends) work under either name when set on the component itself. Exactly as in Jelly UI, they do not reach components inside an ancestor or an enclosing component.
         </p>
 
-        <h3 id="diff-internal">The Toaster Is Created as <code>droplet-toaster</code></h3>
+        <h3 id="diff-internal">The Toaster Uses <code>droplet-toaster</code></h3>
         <p>
-          The toaster that <code>jellyToast()</code> creates is a <code>droplet-toaster</code> now. Only code that queried for it by tag name would notice. The elements a component creates inside its shadow root take the host's name, as in Jelly UI: a <code>jelly-tabs</code> builds a <code>jelly-segmented</code> tab bar, and a <code>jelly-pagination</code> builds <code>jelly-button</code>s.
+          The toaster that <code>jellyToast()</code> creates is a <code>droplet-toaster</code> now. Only code that queried for it by tag name would notice. The elements a component creates inside its shadow root take the host's name, as in Jelly UI. A <code>jelly-tabs</code> builds a <code>jelly-segmented</code> tab bar, and a <code>jelly-pagination</code> builds <code>jelly-button</code>s.
         </p>
 
         <h3 id="diff-console">Console Prefix and uniqueId</h3>
@@ -215,36 +214,36 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
 
         <h3 id="diff-legacy">A <code>jelly-*</code> Tag Behaves Like Jelly UI 1.1.0</h3>
         <p>
-          A <code>jelly-*</code> tag moves and paints exactly as it did in Jelly UI 1.1.0. It ignores the motion and color attributes that Droplet UI added: <code>feel</code>, <code>quality</code>, <code>material</code>, <code>color</code>, <code>intent</code>, the feel knobs, the material knobs, <code>contrast</code>, <code>intensity</code> on a dialog, drawer, popover, menu, or tooltip, <code>squish</code> on a badge, and <code>origin</code> on a slider. Feel presets, <code>data-droplet-*</code> scopes, and scene lights do not reach it. A raw <code>config</code> object applies only the keys that Jelly UI 1.1.0 had. <code>variant</code> works on both names.
+          A <code>jelly-*</code> tag moves and paints exactly as it did in Jelly UI 1.1.0. It ignores the motion and color attributes that Droplet UI added: <code>feel</code>, <code>quality</code>, <code>material</code>, <code>color</code>, <code>intent</code>, and <code>contrast</code>. It also ignores the feel knobs, the material knobs, <code>squish</code> on a badge, and <code>origin</code> on a slider. On a dialog, drawer, popover, menu, or tooltip, it ignores <code>intensity</code> as well. Feel presets, <code>data-droplet-*</code> scopes, and scene lights do not reach it. A raw <code>config</code> object applies only the keys that Jelly UI 1.1.0 had. <code>variant</code> works on both names.
         </p>
         <p>
-          A <code>jelly-*</code> tag also keeps Jelly UI's stepping, which follows the display's frame rate, and it shows no held cue on a checkbox, a segmented control, or tabs. On <code>droplet-*</code> tags, a press sinks the surface and tips it toward the pointer, gel has a looser jiggle, the liquid, plasma, and gas feels ripple at rest and send a wave around the rim, press reach grows with the body (a short side over 64 px deforms more under a press), and a bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat. Two more fixes are for <code>droplet-*</code> tags only: an authored <code>tabindex</code> on the host is honored instead of discarded, and a named, empty file field submits an empty file entry like a native input. Renaming the tag to <code>droplet-*</code> opts it in to all of these.
+          A <code>jelly-*</code> tag also keeps Jelly UI's stepping, which follows the display's frame rate. It shows no held cue on a checkbox, a segmented control, or tabs. On <code>droplet-*</code> tags, a press sinks the surface and tips it toward the pointer, and gel has a looser jiggle. The liquid, plasma, and gas feels ripple at rest and send a wave around the rim. Press reach grows with the body, so a short side over 64 px deforms more under a press. A bulge that reaches <code>maxBulge</code> or <code>maxDent</code> eases past it instead of pinning flat. Two more fixes apply to <code>droplet-*</code> tags only. The element honors an authored <code>tabindex</code> on the host instead of discarding it. A named, empty file field submits an empty file entry like a native input. Rename the tag to <code>droplet-*</code> to enable all of these.
         </p>
         <p>
           The accessibility and form attributes that Droplet UI added work on both names. Examples are <code>aria-valuetext</code> on a slider or range, <code>required</code> and <code>form</code> on the value controls, <code>formaction</code> on a button, and <code>decorative</code> on a kbd.
         </p>
         <p>
-          Bug fixes reach both names. Among them: range values snap to the step grid like a native range, a tooltip's bubble is hoverable (it closes 200 ms after the pointer leaves, or at once when another tooltip opens, unless keyboard focus holds it), the canvas grows past its overhang while a big jiggle needs it, and stacked modals route Escape to the topmost one.
+          Bug fixes reach both names. For example, range values snap to the step grid like a native range, and stacked modals route Escape to the topmost one. A tooltip's bubble is hoverable. It closes 200 ms after the pointer leaves, or at once when another tooltip opens, unless keyboard focus holds it. The canvas also grows past its overhang while a big jiggle needs it.
         </p>
         <p>
-          These fixes also reach both names, and a page can observe each one. A canceled slider or range drag restores the value it started from, fires <code>input</code>, and never fires <code>change</code>. A switch decides between a tap and a drag by where the pointer is released, and a held key toggles it once. <code>open()</code> on a popover or menu and <code>show()</code> on a tooltip do nothing while the element is not in a document. Kbd, popover, menu, tooltip, and select listen on the document that holds them, so they work inside an iframe's document. An open dialog or drawer updates its accessible name when its heading changes. A press lands under the pointer inside a rotated, mirrored, or skewed ancestor. A theme whose accent reads a token, such as <code>var(--brand)</code>, follows it when an ancestor changes it inline or through a class.
+          These fixes also reach both names, and a page can observe each one. A canceled slider or range drag restores the value it started from, fires <code>input</code>, and never fires <code>change</code>. A switch decides between a tap and a drag by the release point, and a held key toggles it once. <code>open()</code> on a popover or menu and <code>show()</code> on a tooltip do nothing while the element is not in a document. Kbd, popover, menu, tooltip, and select listen on the document that holds them, so they work inside an iframe's document. An open dialog or drawer updates its accessible name when its heading changes. A press lands under the pointer inside a rotated, mirrored, or skewed ancestor. A theme whose accent reads a token, such as <code>var(--brand)</code>, follows it when an ancestor changes it inline or through a class.
         </p>
 
         <h3 id="diff-modal-fields">Dialog and Drawer Drop Two Internal Fields</h3>
         <p>
-          <code>onDocumentKey</code> and <code>restoreInert</code> are gone from the dialog and drawer classes under both names, since Escape and inert now run through a shared modal stack. Only a subclass that called or overrode them would notice.
+          The dialog and drawer classes drop <code>onDocumentKey</code> and <code>restoreInert</code> under both names, because Escape and inert now use a shared modal stack. Only a subclass that called or overrode them would notice.
         </p>
 
         <h3 id="diff-canonical">Canonical Spellings for New Code</h3>
         <p>
-          Prefer <code>data-droplet-mode</code> and <code>data-droplet-motion</code> (<code>setThemeMode()</code> writes both attributes), and listen for <code>droplet-theme-change</code> and <code>droplet-motion-change</code>. The Jelly spellings keep working and the two names stay in step; these are simply the ones the docs and examples use from here on.
+          Prefer <code>data-droplet-mode</code> and <code>data-droplet-motion</code> (<code>setThemeMode()</code> writes both attributes), and listen for <code>droplet-theme-change</code> and <code>droplet-motion-change</code>. The Jelly spellings keep working, and the two names stay in step. These are simply the spellings the docs and examples use from here on.
         </p>
       </section>
 
       <section class="block" id="elements" aria-labelledby="elements-h">
         <h2 id="elements-h">Element Names</h2>
         <p>
-          Generated from the registry the library ships. Each legacy tag is a subclass of its Droplet element, so <code>instanceof</code> checks against the Droplet class succeed for both. Elements added after Jelly UI 1.1.0, such as <code>&lt;droplet-snippet&gt;</code>, have no legacy tag, so they aren't listed.
+          This table comes from the registry the library ships. Each legacy tag is a subclass of its Droplet element, so <code>instanceof</code> checks against the Droplet class succeed for both. Elements added after Jelly UI 1.1.0, such as <code>&lt;droplet-snippet&gt;</code>, have no legacy tag and do not appear here.
         </p>
         <div class="table-scroll">
           <table id="elementTable">
@@ -265,7 +264,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
       <section class="block" id="tokens" aria-labelledby="tokens-h">
         <h2 id="tokens-h">CSS Custom Properties</h2>
         <p>
-          Every documented token, by component, generated from the same data the <a href="../api/">API reference</a> renders. Both names are read; the Droplet column is the spelling to prefer in new CSS.
+          Every documented token, by component, comes from the same data that the <a href="../api/">API reference</a> renders. The library reads both names. Prefer the Droplet column in new CSS.
         </p>
         <div id="tokenGroups"><!-- generated from /docs/content/data.js --></div>
       </section>
@@ -273,10 +272,10 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
       <section class="block" id="search-replace" aria-labelledby="sr-h">
         <h2 id="sr-h">Search and Replace</h2>
         <p>
-          None of this is required, since the old names stay. When you do want the new spellings, run these in order. No codemod ships; the replacements are simple enough that your editor's regex find-and-replace is the right tool.
+          None of this is required, since the old names stay. When you do want the new spellings, run these in order. No codemod ships. The replacements are simple enough that your editor's regex find-and-replace is the right tool.
         </p>
         <p class="warn">
-          Review every hit before accepting it. Your own code may use the word <em>jelly</em> for things that have nothing to do with this library, and a blind replace will rename those too.
+          Review every hit before accepting it. Your code may use the word <em>jelly</em> for things unrelated to this library. A blind replace will rename those too.
         </p>
         <div class="table-scroll">
           <table>
@@ -300,13 +299,13 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
                 <th scope="row">2</th>
                 <td>The regex <code>(?&lt;![-\w])jelly-</code> in CSS selectors (<code>jelly-button</code>, <code>jelly-card &gt; *</code>)</td>
                 <td><code>droplet-</code></td>
-                <td>Selectors in stylesheets and <code>querySelector</code> strings. Do this right after markup so styles and DOM stay matched; the lookbehind leaves <code>--jelly-</code>, <code>data-jelly-</code>, and the event names for their own steps below.</td>
+                <td>Selectors in stylesheets and <code>querySelector</code> strings. Do this right after markup so styles and DOM stay matched. The lookbehind leaves <code>--jelly-</code>, <code>data-jelly-</code>, and the event names for later steps below.</td>
               </tr>
               <tr>
                 <th scope="row">3</th>
                 <td><code>--jelly-</code></td>
                 <td><code>--droplet-</code></td>
-                <td>Custom properties. Sweep a whole file at once; mixing both names in one scope lets the old one win.</td>
+                <td>Custom properties. Sweep a whole file at once. Mixing both names in one scope lets the old one win.</td>
               </tr>
               <tr>
                 <th scope="row">4</th>
@@ -354,7 +353,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
                 <th scope="row">11</th>
                 <td><code>'jelly-ui'</code></td>
                 <td><code>'droplet-ui'</code></td>
-                <td>The package specifier, last, so everything above was already tested against the new package through the alias.</td>
+                <td>The package specifier, last, so you have already tested everything above against the new package through the alias.</td>
               </tr>
             </tbody>
           </table>
@@ -370,7 +369,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt>Feel, material, and color attributes</dt>
             <dd>
-              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code> (<code>matte</code>, <code>gloss</code>, <code>glass</code>, <code>clear</code>, <code>tinted</code>, <code>frosted</code>, or <code>seaglass</code>), <code>color</code>, the feel knobs (<code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, <code>intensity</code>), the material knobs (<code>gloss</code>, <code>clarity</code>, <code>refraction</code>, <code>frost</code>, <code>tint-strength</code>, <code>bezel</code>), and <code>contrast</code>. The popover, menu, tooltip, dialog, drawer, toaster, collapsible, accordion, and tabs take <code>material</code>, <code>quality</code>, <code>color</code>, the material knobs, and <code>contrast</code> for their panels. <code>palette</code> is parsed and reserved for what comes next, and a <code>data-droplet-substance</code> scope axis is reserved beside it.
+              Every canvas component with a <code>droplet-*</code> tag takes <code>feel</code>, <code>quality</code>, <code>material</code>, <code>color</code>, <code>contrast</code>, the feel knobs, and the material knobs. The <code>material</code> values are <code>matte</code>, <code>gloss</code>, <code>glass</code>, <code>clear</code>, <code>tinted</code>, <code>frosted</code>, and <code>seaglass</code>. The feel knobs are <code>softness</code>, <code>bounce</code>, <code>viscosity</code>, <code>spread</code>, <code>depth</code>, and <code>intensity</code>. The material knobs are <code>gloss</code>, <code>clarity</code>, <code>refraction</code>, <code>frost</code>, <code>tint-strength</code>, and <code>bezel</code>. The popover, menu, tooltip, dialog, drawer, toaster, collapsible, accordion, and tabs take <code>material</code>, <code>quality</code>, <code>color</code>, the material knobs, and <code>contrast</code> for their panels. The library parses and reserves <code>palette</code> for what comes next, and reserves a <code>data-droplet-substance</code> scope axis beside it.
             </dd>
           </div>
           <div>
@@ -382,7 +381,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt>Explicit registration</dt>
             <dd>
-              <code>droplet-ui/register</code> exports <code>defineAll()</code> and a helper per element (<code>defineButton()</code>, <code>defineDialog()</code>, and so on); <code>droplet-ui/compat</code> exports <code>defineCompat()</code> for the legacy tags. Importing a single component module no longer registers anything. The root import still registers everything under both names.
+              <code>droplet-ui/register</code> exports <code>defineAll()</code> and a helper per element (<code>defineButton()</code>, <code>defineDialog()</code>, and so on). <code>droplet-ui/compat</code> exports <code>defineCompat()</code> for the legacy tags. Importing a single component module no longer registers anything. The root import still registers everything under both names.
             </dd>
           </div>
           <div>
@@ -400,7 +399,7 @@ import { JellyButton, jellyToast } from 'droplet-ui';</code></pre>
           <div>
             <dt><code>droplet-ui/backdrop</code></dt>
             <dd>
-              Backdrop sampling lights controls from the pixels of a canvas behind them. It is a separate import, so a page without a backdrop does not load it. The entry also exports <code>registerBackdrop()</code>, which gives the library a WebGL2 or WebGPU canvas for glass to bend, the two lens passes with their shader sources, <code>setGlassRefraction()</code>, and <code>setGlassGuard()</code>, which turns off the performance guard for glass. Each lens pass can draw the lenses alone into two layer canvases (its <code>layers</code> input): a page layer that scrolls with the text, and a fixed layer for fixed glass.
+              Backdrop sampling lights controls from the pixels of a canvas behind them. It is a separate import, so a page without a backdrop does not load it. The entry also exports <code>registerBackdrop()</code>, which gives the library a WebGL2 or WebGPU canvas for glass to bend. It exports the two lens passes with their shader sources, <code>setGlassRefraction()</code>, and <code>setGlassGuard()</code>, which disables the performance guard for glass. Each lens pass can draw the lenses alone into two layer canvases (its <code>layers</code> input). One is a page layer that scrolls with the text, and the other is a fixed layer for fixed glass.
             </dd>
           </div>
           <div>
@@ -428,7 +427,7 @@ defineCompat(); // only if some markup still says &lt;jelly-*&gt;</code></pre>
           Glass over a canvas given to <code>registerBackdrop()</code> bends that canvas in every browser, with no opt-in. <code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> also blur it. Glass in one <code>data-droplet-glass-group</code> container merges with near glass at the same depth over that canvas. Glass with <code>data-droplet-glass-bridge</code> merges with near glass at its depth in any group. It keeps its shape where the two overlap and draws on top.
         </p>
         <p>
-          Over the rest of the page, each browser does something different. Chromium and Firefox bend the page only after the page opts in, and each one has a separate opt-in. A page can use both.
+          Over the rest of the page, each browser does something different. Chromium and Firefox bend the page only after the page enables an opt-in, and each browser has a separate opt-in. A page can use both.
         </p>
         <div class="table-scroll">
           <table>
@@ -445,7 +444,7 @@ defineCompat(); // only if some markup still says &lt;jelly-*&gt;</code></pre>
               <tr>
                 <th scope="row">Chromium</th>
                 <td>Call <code>setGlassRefraction(true)</code> from <code>droplet-ui/backdrop</code>. It applies to one document, the current one unless you pass <code>{ document }</code>. Glass then bends all the content behind it.</td>
-                <td><code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> blur the page. <code>clear</code> paints its fill, rim, and glare, and the page shows through unchanged.</td>
+                <td><code>tinted</code>, <code>frosted</code>, and <code>seaglass</code> blur the page. <code>clear</code> paints its fill, rim, and glare while leaving the page unchanged.</td>
                 <td><code>refract</code></td>
               </tr>
               <tr>
@@ -467,10 +466,10 @@ defineCompat(); // only if some markup still says &lt;jelly-*&gt;</code></pre>
           <code>quality</code> sets when the blur and the bend over the page run. At <code>high</code>, they run at all times. At <code>medium</code>, the default, they run only while the surface moves or a floating panel is open. At <code>low</code>, they do not run. A card at rest at the default quality does not blur or bend the page, and its <code>renderingTier</code> is <code>tint</code>. Glass over a registered backdrop bends at every quality.
         </p>
         <p>
-          Refraction in Chromium costs much more frame time than the blur. For this reason, it stays off until the page calls <code>setGlassRefraction(true)</code>. <code>setGlassRefraction(false)</code> turns it off again. A glass surface larger than 1,500,000 CSS px² does not bend the page. While the document scrolls, glass does not bend the page, and it bends again about 150 ms after the scroll stops.
+          Refraction in Chromium costs much more frame time than the blur. For this reason, it stays off until the page calls <code>setGlassRefraction(true)</code>. <code>setGlassRefraction(false)</code> disables it again. A glass surface larger than 1,500,000 CSS px² does not bend the page. While the document scrolls, glass does not bend the page, and it bends again about 150 ms after the scroll stops.
         </p>
         <p>
-          The glass guard watches the frame time that glass costs in each document, and it is on by default. When glass costs too much, the guard first makes lenses refract at 0.75 and then 0.5 of the scene resolution. The edge, fill, and light of each lens always draw at the full resolution of the canvas. Then it caps the quality of all glass at <code>medium</code>, and then at <code>low</code>. When the cost falls, it steps back up after a wait. <code>setGlassGuard(false)</code> from <code>droplet-ui/backdrop</code> turns it off for one document. Glass then goes back to full resolution and full quality at once, and the guard stops its judgments. In every case, at most 12 glass layers per document blur while they move. A 13th moving layer shows its tint and rim until another layer stops.
+          The glass guard watches the frame time that glass costs in each document, and it is on by default. When glass costs too much, the guard first makes lenses refract at 0.75 and then 0.5 of the scene resolution. The edge, fill, and light of each lens always draw at the full resolution of the canvas. Then it caps the quality of all glass at <code>medium</code>, and then at <code>low</code>. When the cost falls, it steps back up one step at a time after a wait. <code>setGlassGuard(false)</code> from <code>droplet-ui/backdrop</code> disables it for one document. Glass then returns to full resolution and full quality at once, and the guard stops its judgments. In every case, at most 12 glass layers per document blur while they move. A 13th moving layer shows its tint and rim until another layer stops.
         </p>
         <p>
           In Firefox, one glass surface bends at most 2 marked elements. If more are under it, it bends the 2 that are last in document order. A marked element must be in the document tree, and glass does not find one inside a shadow root. Glass ignores a marked element that contains it. Give each marked element a background, or the bent copy shows on top of the blurred original. Many glass surfaces that scroll over one marked element cost much frame time in Firefox.
@@ -479,23 +478,23 @@ defineCompat(); // only if some markup still says &lt;jelly-*&gt;</code></pre>
           A glass panel that can blur or bend the page is a stacking context from its first show at <code>medium</code> or <code>high</code> quality. It is also the containing block of positioned content inside it. A glass panel, such as a popover or a dialog, around a <code>droplet-collapsible</code> sets <code>--droplet-glass-ink</code> and <code>--droplet-glass-highlight</code> for its text. A page element with an opaque background between the two must set both properties to <code>initial</code>, as it sets <code>color</code>.
         </p>
         <p>
-          Forced colors and reduced transparency make glass opaque, and its <code>renderingTier</code> is <code>opaque</code>. With reduced transparency, the glass fill is fully opaque and the label keeps a readable ink. With forced colors, the component paints in the system colors, as it does without glass. The root attribute <code>data-droplet-transparency</code> overrides the <code>prefers-reduced-transparency</code> media query: <code>reduce</code> turns reduced transparency on, and <code>no-preference</code> turns it off. In a browser without the media query, the attribute works. Forced colors always wins. A change to the attribute or to either OS setting applies while the page runs.
+          Forced colors and reduced transparency make glass opaque, and its <code>renderingTier</code> is <code>opaque</code>. With reduced transparency, the glass fill is fully opaque and the label keeps a readable ink. With forced colors, the component paints in the system colors, as it does without glass. The root attribute <code>data-droplet-transparency</code> overrides the <code>prefers-reduced-transparency</code> media query: <code>reduce</code> enables reduced transparency, and <code>no-preference</code> disables it. In a browser without the media query, the attribute works. Forced colors always wins. A change to the attribute or to either OS setting applies while the page runs.
         </p>
         <p>
-          Each element that can take glass has a read-only <code>renderingTier</code> property, and the API reference lists its values. When the tier, the effective quality, or the lens scale changes, the element fires <code>droplet-renderingchange</code>. The event bubbles, crosses shadow roots, and cannot be canceled. An element fires at most one per frame, after the paints, with its final state. <code>event.detail</code> holds <code>tier</code>, <code>quality</code>, <code>lensScale</code>, and <code>reason</code>. <code>tier</code> is <code>null</code> when the material stops being glass, and <code>lensScale</code> (1, 0.75, or 0.5) is the fraction of the scene resolution that the lens refracts at. The edge, fill, and light of the lens draw at the full resolution of the canvas. A <code>jelly-*</code> tag and an element out of the document fire nothing. <code>reason</code> is the first of these that applies:
+          Each element that can take glass has a read-only <code>renderingTier</code> property, and the API reference lists its values. When the tier, the effective quality, or the lens scale changes, the element fires <code>droplet-renderingchange</code>. The event bubbles, crosses shadow roots, and cannot be canceled. An element fires at most one per frame, after the paints, with its final state. <code>event.detail</code> holds <code>tier</code>, <code>quality</code>, <code>lensScale</code>, and <code>reason</code>. <code>tier</code> is <code>null</code> when the material stops being glass. <code>lensScale</code> (1, 0.75, or 0.5) is the fraction of the scene resolution at which the lens refracts. The edge, fill, and light of the lens draw at the full resolution of the canvas. A <code>jelly-*</code> tag and an element out of the document fire nothing. <code>reason</code> is the first of these that applies:
         </p>
         <ul>
-          <li><code>preference</code>: forced colors or reduced transparency turned on or off.</li>
+          <li><code>preference</code>: forced colors or reduced transparency became active or inactive.</li>
           <li><code>attribute</code>: the material, <code>quality</code>, <code>contrast</code>, a material knob, or <code>disabled</code> changed.</li>
           <li><code>guard</code>: the glass guard changed the effective quality or the lens scale.</li>
           <li><code>backdrop</code>: a registered backdrop started or stopped drawing the glass, or a <code>data-droplet-glass-source</code> mark changed what Firefox bends.</li>
-          <li><code>motion</code>: the surface started or stopped moving, or a panel opened or closed, so the blur turned on or off. A scroll that pauses the bend, and its end, also give <code>motion</code>.</li>
+          <li><code>motion</code>: the surface started or stopped moving, or a panel opened or closed, so the blur started or stopped. A scroll that pauses the bend, and its end, also give <code>motion</code>.</li>
           <li><code>ready</code>: the bend's displacement map finished or failed, so the glass started or stopped bending the page.</li>
         </ul>
       </section>
 
       <footer>
-        Droplet UI is a fork of <a href="https://github.com/jelly-org/ui">Jelly UI</a> by bmson, MIT licensed. This is the one page in these docs that names Jelly on purpose, everywhere; the rest of the site uses the Droplet names.
+        Droplet UI is a fork of <a href="https://github.com/jelly-org/ui">Jelly UI</a> by bmson, MIT licensed. This is the one page in these docs that names Jelly on purpose, everywhere. The rest of the site uses the Droplet names.
       </footer>
     </main>
 

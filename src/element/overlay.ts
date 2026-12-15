@@ -96,6 +96,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     }
   }
 
+  /** Read-only. Returns the current slotted trigger. */
   get trigger (): HTMLElement {
     const slot = this.shadowRoot?.querySelector('slot[name="trigger"]') as HTMLSlotElement | null;
 
@@ -113,6 +114,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     trigger.setAttribute('aria-expanded', this.isOpen ? 'true' : 'false');
   }
 
+  /** Closes an open overlay or opens a closed overlay. */
   toggle (): void {
     if (this.isOpen) {
       this.close();
@@ -121,6 +123,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     }
   }
 
+  /** Opens the overlay if the element has a connection to the document. On `droplet-menu`, it focuses the first enabled item when one exists. */
   open (): void {
     if (this.isOpen || !this.isConnected) {
       return;
@@ -168,6 +171,7 @@ export abstract class DropletAnchoredOverlay extends DropletIntensityElement {
     this.glassSurface?.remeasure();
   }
 
+  /** Closes the overlay and restores focus to the trigger by default. */
   close ({ returnFocus = true }: { returnFocus?: boolean } = {}): void {
     if (!this.isOpen) {
       return;

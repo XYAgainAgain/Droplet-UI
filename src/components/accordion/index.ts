@@ -16,13 +16,13 @@ import accordionStyles         from './accordion.css?inline';
  *
  * @slot - The `<droplet-collapsible>` items.
  *
- * @attr {boolean} single - Opening one item closes the others.
- * @attr {"small"|"medium"|"large"} size - Size propagated to the items.
- * @attrset color
- * @attrset glass
+ * @attr {boolean} single - Opening one item closes the other open items. Adding `single` later keeps only the first open item.
+ * @attr {"small"|"medium"|"large"} size - Propagates the size to child collapsibles that do not set a size.
+ * @attrset color-panel
+ * @attrset glass-inflow
  *
- * @fires toggle - When a child collapsible opens or closes. The event bubbles from the child.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ open: boolean }>} toggle - Fires when a child collapsible opens or closes. The event bubbles from the child.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and lens scale. The `renderingTier` property describes the tiers and values. The migration guide lists the reasons.
  */
 export class DropletAccordion extends DropletPlainElement {
 
@@ -120,6 +120,7 @@ export class DropletAccordion extends DropletPlainElement {
     return item.parentElement?.closest(`${anyTag('accordion')}, ${anyTag('collapsible')}`) === this;
   }
 
+  /** Focuses the first item. */
   override focus (options?: FocusOptions): void {
     this.querySelector<DropletCollapsible>(anyTag('collapsible'))?.focus(options);
   }

@@ -13,11 +13,11 @@ import labelStyles           from './label.css?inline';
  *
  * @slot - The label text.
  *
- * @attr {string} for - Id of the control this label names.
- * @attr {boolean} required - Shows a required marker and sets `aria-required`.
- * @attr {"small"|"medium"|"large"} size - Label typography scale.
+ * @attr {string} for - Id of the control to name and focus on click.
+ * @attr {boolean} required - Shows the required marker. It sets `aria-required="true"` on the target when the target has no `aria-required` attribute.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Label typography scale.
  *
- * @csspart label - The label element.
+ * @csspart label - The inner label element.
  */
 export class DropletLabel extends DropletPlainElement {
 
@@ -86,6 +86,7 @@ export class DropletLabel extends DropletPlainElement {
     }
   }
 
+  /** Read-only. The element that the `for` attribute resolves to. */
   get target (): HTMLElement | null {
     const id = this.getAttribute('for');
 

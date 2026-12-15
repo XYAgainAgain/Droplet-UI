@@ -12,9 +12,9 @@ import breadcrumbsStyles     from './breadcrumbs.css?inline';
  *
  * @element droplet-breadcrumbs
  *
- * @slot - The trail items. The last item is the current page.
+ * @slot - Trail items, one per child. The last child is always the current page. Earlier children become links to their `href`, or to `#` when they have none.
  *
- * @attr {"small"|"medium"|"large"} size - Typography scale.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the typography scale.
  */
 export class DropletBreadcrumbs extends DropletPlainElement {
 
@@ -85,6 +85,7 @@ export class DropletBreadcrumbs extends DropletPlainElement {
     }
   }
 
+  /** Focuses the first link in the breadcrumb trail. */
   override focus (options?: FocusOptions): void {
     this.shadowRoot?.querySelector('a')?.focus(options);
   }

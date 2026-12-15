@@ -39,6 +39,120 @@ test('every tag has a showcase playground unless it only lives inside another on
   }
 });
 
+const GLOBAL_ATTRS = new Set([
+  'accesskey', 'autocapitalize', 'autocorrect', 'autofocus', 'class', 'contenteditable',
+  'customelementregistry', 'dir', 'draggable', 'enterkeyhint', 'exportparts', 'headingoffset',
+  'headingreset', 'hidden', 'id', 'inert', 'inputmode', 'is', 'itemid', 'itemprop', 'itemref',
+  'itemscope', 'itemtype', 'lang', 'nonce', 'part', 'popover', 'role', 'slot', 'spellcheck',
+  'style', 'tabindex', 'title', 'translate', 'virtualkeyboardpolicy', 'writingsuggestions',
+]);
+const ARIA_ATTRS = new Set([
+  'aria-activedescendant', 'aria-atomic', 'aria-autocomplete', 'aria-braillelabel',
+  'aria-brailleroledescription', 'aria-busy', 'aria-checked', 'aria-colcount', 'aria-colindex',
+  'aria-colindextext', 'aria-colspan', 'aria-controls', 'aria-current', 'aria-describedby',
+  'aria-description', 'aria-details', 'aria-disabled', 'aria-dropeffect', 'aria-errormessage',
+  'aria-expanded', 'aria-flowto', 'aria-grabbed', 'aria-haspopup', 'aria-hidden', 'aria-invalid',
+  'aria-keyshortcuts', 'aria-label', 'aria-labelledby', 'aria-level', 'aria-live', 'aria-modal',
+  'aria-multiline', 'aria-multiselectable', 'aria-orientation', 'aria-owns', 'aria-placeholder',
+  'aria-posinset', 'aria-pressed', 'aria-readonly', 'aria-relevant', 'aria-required',
+  'aria-roledescription', 'aria-rowcount', 'aria-rowindex', 'aria-rowindextext', 'aria-rowspan',
+  'aria-selected', 'aria-setsize', 'aria-sort', 'aria-valuemax', 'aria-valuemin', 'aria-valuenow',
+  'aria-valuetext',
+]);
+// The toaster's tone feeds dropletToast(), not an attribute
+const NOT_ATTRIBUTES = { 'droplet-toaster': new Set(['tone']) };
+const isKnownAttr = (name, attrs) => name.startsWith('aria-')
+  ? ARIA_ATTRS.has(name)
+  : GLOBAL_ATTRS.has(name) || name.startsWith('data-') || attrs.has(name);
+const hasTarget = (name) => typeof name === 'string' && name.trim() !== '';
+
+function parseStringLiteralUnion(typeText) {
+  if (typeof typeText !== 'string') return null;
+  const parts = typeText.split('|').map((part) => part.trim());
+  const literals = new Set();
+  for (const part of parts) {
+    const match = part.match(/^(['"])([^'"]*)\1$/);
+    if (!match) return null;
+    literals.add(match[2]);
+  }
+  return literals;
+}
+
+function readLiteralUnions() {
+  const unions = new Map();
+  for (const file of readdirSync(join(ROOT, 'src'), { recursive: true })) {
+    if (!file.endsWith('.ts') || file.endsWith('.test.ts')) continue;
+    const source = readFileSync(join(ROOT, 'src', file), 'utf8');
+    for (const [, name, body] of source.matchAll(/export type (\w+)\s*=\s*([^;]+);/g)) {
+      const values = parseStringLiteralUnion(body.trim().replace(/^\|\s*/, ''));
+      if (values) unions.set(name, values);
+    }
+  }
+  return unions;
+}
+
+test('every playground control and bind targets a manifest attribute and valid enum options', async () => {
+  const { PLAYGROUNDS } = await load('docs/showcase/playgrounds.js');
+  const byTag = new Map(elements.map((d) => [d.tagName, d]));
+  const literalUnions = readLiteralUnions();
+  const problems = [];
+
+  for (const [tag, entry] of Object.entries(PLAYGROUNDS)) {
+    const decl = byTag.get(tag);
+    if (!decl) {
+      problems.push(`${tag}: tag is not listed in custom-elements.json`);
+      continue;
+    }
+    const attrs = new Map((decl.attributes ?? []).map((a) => [a.name, a]));
+
+    for (const control of entry.controls ?? []) {
+      const attr = control?.attr;
+      if (!hasTarget(attr)) {
+        problems.push(`${tag}: control has no attr target`);
+        continue;
+      }
+      if (NOT_ATTRIBUTES[tag]?.has(attr)) continue;
+
+      let target = attr;
+      if (entry.aliases && Object.hasOwn(entry.aliases, attr)) {
+        const alias = entry.aliases[attr];
+        target = typeof alias === 'string' ? alias : alias?.attr;
+        if (!hasTarget(target)) {
+          problems.push(`${tag}: alias for control "${attr}" has no attr target`);
+          continue;
+        }
+      }
+
+      if (!isKnownAttr(target, attrs)) {
+        problems.push(`${tag}: control "${attr}" writes unknown attribute "${target}"`);
+        continue;
+      }
+
+      if (control.kind === 'enum' && Array.isArray(control.options)) {
+        const typeText = attrs.get(target)?.type?.text;
+        const allowed = literalUnions.get(typeText?.trim()) ?? parseStringLiteralUnion(typeText);
+        if (!allowed) continue;
+        for (const option of control.options) {
+          if (!allowed.has(option)) {
+            problems.push(`${tag}: control "${attr}" option "${option}" is not in "${target}" (${typeText})`);
+          }
+        }
+      }
+    }
+
+    for (const binding of entry.bind ?? []) {
+      const event = binding?.event ?? '(unknown)';
+      if (!hasTarget(binding?.attr)) {
+        problems.push(`${tag}: bind for "${event}" has no attr target`);
+      } else if (!isKnownAttr(binding.attr, attrs)) {
+        problems.push(`${tag}: bind for "${event}" writes unknown attribute "${binding.attr}"`);
+      }
+    }
+  }
+
+  assert.equal(problems.length, 0, problems.join('\n'));
+});
+
 test('every package entry and component subpath exists in the build', () => {
   const targets = [pkg.main, pkg.module, pkg.types];
   for (const [key, value] of Object.entries(pkg.exports)) {

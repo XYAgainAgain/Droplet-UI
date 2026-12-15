@@ -20,11 +20,11 @@ interface PageButtonOptions {
  *
  * @element droplet-pagination
  *
- * @attr {number} total - Total page count.
- * @attr {number} page - The current page. The first page is 1.
- * @attr {"small"|"medium"|"large"} size - Button size.
+ * @attr {number} [total=1] - Total page count.
+ * @attr {number} [page=1] - The current page. The first page is 1. The element clamps the value into the valid page range.
+ * @attr {"small"|"medium"|"large"} [size=small] - Button size. The element passes this size to the child buttons.
  *
- * @fires change - With `detail.page` when the page changes.
+ * @fires {CustomEvent<{ page: number }>} change - Fires when the page changes. `detail.page` holds the new page number.
  */
 export class DropletPagination extends DropletPlainElement {
 
@@ -79,10 +79,12 @@ export class DropletPagination extends DropletPlainElement {
     }
   }
 
+  /** Read-only. Returns the total page count. */
   get total (): number {
     return Math.min(Number.MAX_SAFE_INTEGER, Math.max(1, parseInt(this.getAttribute('total') ?? '', 10) || 1));
   }
 
+  /** Gets or sets the current page. */
   get page (): number {
     return Math.min(this.total, Math.max(1, parseInt(this.getAttribute('page') ?? '', 10) || 1));
   }
@@ -201,6 +203,7 @@ export class DropletPagination extends DropletPlainElement {
     }
   }
 
+  /** Focuses the current page button, or the first enabled page button when none is current. */
   override focus (options?: FocusOptions): void {
     const current = this.shadowRoot!.querySelector('[aria-current]') as HTMLElement | null;
     const first   = [...this.shadowRoot!.querySelectorAll<HTMLElement>(this.buttonTag)].find((b) => !b.hasAttribute('disabled'));

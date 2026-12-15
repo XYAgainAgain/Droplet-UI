@@ -72,6 +72,7 @@
 
   --display: var(--droplet-font-display);
   --body:    var(--droplet-font-text);
+  --prose:   "Atkinson Hyperlegible Next", system-ui, -apple-system, "Segoe UI", sans-serif;
   /* Un-layered, so it beats @layer droplet and reaches kbd and snippet; the rest mirrors src/theme/tokens.ts */
   --droplet-font-mono: "Syne Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --mono:    var(--droplet-font-mono);
@@ -95,9 +96,9 @@
 :not(:defined) { visibility: hidden; }
 
 droplet-button:not(:defined)      { display: inline-block; min-width: 168px; height: 62px; }
-droplet-switch:not(:defined)      { display: inline-flex;  align-items: center; min-height: 39px; padding-inline-start: 74px; font: 600 15.5px/1 var(--body); }
-droplet-chip:not(:defined)        { display: inline-flex;  align-items: center; min-height: 36px; padding-inline: 17px; font: 600 14px/1 var(--body); }
-droplet-badge:not(:defined)       { display: inline-flex;  align-items: center; min-height: 30px; padding-inline: 12px; font: 640 14px/1 var(--body); }
+droplet-switch:not(:defined)      { display: inline-flex;  align-items: center; min-height: 39px; padding-inline-start: 74px; font: 600 15.5px/1 var(--droplet-font-text); }
+droplet-chip:not(:defined)        { display: inline-flex;  align-items: center; min-height: 36px; padding-inline: 17px; font: 600 14px/1 var(--droplet-font-text); }
+droplet-badge:not(:defined)       { display: inline-flex;  align-items: center; min-height: 30px; padding-inline: 12px; font: 640 14px/1 var(--droplet-font-text); }
 droplet-icon-button:not(:defined) { display: inline-block; width: 40px; height: 40px; }
 
 html {

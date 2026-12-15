@@ -11,11 +11,11 @@ interface SegmentParent extends HTMLElement {
  *
  * @element droplet-segment
  *
- * @slot - The segment's visible label.
+ * @slot - The segment's visible label text.
  *
- * @attr {string} value - Submitted value. Default: the trimmed text.
- * @attr {boolean} selected - Whether this segment is initially selected.
- * @attr {boolean} disabled - Whether this segment cannot be selected.
+ * @attr {string} value - The value the parent reports and submits when the user selects this segment. Default: the trimmed text.
+ * @attr {boolean} selected - Marks the initially selected segment.
+ * @attr {boolean} disabled - Makes the segment unselectable.
  */
 export class DropletSegment extends DropletPlainElement {
 
@@ -27,16 +27,19 @@ export class DropletSegment extends DropletPlainElement {
     return ['value', 'selected', 'disabled'];
   }
 
+  /** Read-only. The resolved value of this segment. */
   get value (): string {
     return this.hasAttribute('value')
       ? this.getAttribute('value') ?? ''
       : (this.textContent ?? '').trim();
   }
 
+  /** Read-only. The visible label from the text content. */
   get label (): string {
     return (this.textContent ?? '').trim();
   }
 
+  /** Read-only. The disabled state of this segment. */
   get disabled (): boolean {
     return this.hasAttribute('disabled');
   }

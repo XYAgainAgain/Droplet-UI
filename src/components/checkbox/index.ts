@@ -20,31 +20,33 @@ import checkboxStyles       from './checkbox.css?inline';
  *
  * @element droplet-checkbox
  *
- * @slot - The label text shown beside the box.
+ * @slot - The visible label text beside the box. It joins the click target and the accessible name.
  *
- * @attr {boolean} checked - Whether the box is checked.
- * @attr {boolean} indeterminate - Shows the mixed (dash) state. A user toggle clears it.
- * @attr {boolean} disabled - Disables the control and removes it from the tab order.
- * @attr {string} label - Accessible name when there is no slotted label.
- * @attr {string} value - Form value submitted while checked. Default: "on".
- * @attr {string} name - Form field name submitted with the control's value.
- * @attr {boolean} required - The checkbox is invalid (`valueMissing`) while unchecked, which blocks form submission.
- * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Checked fill hue.
+ * @attr {boolean} [checked=false] - Whether the checkbox is checked. This attribute reflects the property, and user toggles update it.
+ * @attr {boolean} [indeterminate=false] - Shows the mixed state with a dash mark. The native input reports `aria-checked="mixed"`. A user toggle clears it automatically.
+ * @attr {boolean} [disabled=false] - Disables the control. It dims the box, removes it from the tab order, and ignores pointer input.
+ * @attr {string} label - Explicit accessible name for the inner input's `aria-label`. It overrides the slotted text for assistive technology.
+ * @attr {string} [value=on] - The form value the control submits while checked. The control submits nothing while unchecked. Default: `"on"`.
+ * @attr {string} name - Field name for form submission with the control's value. The control uses native form association through `ElementInternals`.
+ * @attr {boolean} [required=false] - Marks the checkbox invalid (`validity.valueMissing`) while unchecked, so a form does not submit until the box is checked. A form reset returns the box to its markup state. An ancestor `<fieldset disabled>` disables the box, and a `<label for>` naming it toggles it.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale (box 28/32/38 px). The control accepts the `sm`, `md`, and `lg` aliases and canonicalizes them in place.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Checked fill hue from theme tokens. When unset, the control uses the theme accent.
  * @attrset color
  * @attrset intent
  * @attrset physics
- * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
+ * @attr {"none"} idle - Has no effect because this control never steps its main surface at rest. It has no resting ripple, flare, or drift under any feel, and `"none"` changes nothing. The control accepts it so shared markup and scopes stay valid.
  *
- * @fires change - When the checked state changes through user interaction.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires after every user toggle. It bubbles and crosses shadow roots. Programmatic changes do not fire it.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame, after the paints. The glass guard can lower the quality and the lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart wrap - The label wrapper.
- * @csspart input - The visually-hidden native checkbox.
+ * @csspart wrap - The `<label>` row that wraps the box and label text.
+ * @csspart input - The visually-hidden native checkbox input.
+ * @csspart droplet - The canvas from `DropletElement` that paints the soft-body square.
  *
  * @cssprop [--droplet-checkbox-size=32px] - Box size.
  * @cssprop [--droplet-on] - Checked fill color.
  * @cssprop [--droplet-checkbox-mark] - Check-mark color.
+ * @prop {boolean} checked - Gets or sets the checked state. It reflects the `checked` attribute.
  */
 export class DropletCheckbox extends ScalePop(Checkable(DropletElement)) {
 
@@ -273,6 +275,7 @@ export class DropletCheckbox extends ScalePop(Checkable(DropletElement)) {
     }
   }
 
+  /** Gets or sets the mixed state. It reflects the `indeterminate` attribute. */
   get indeterminate (): boolean {
     return this.hasAttribute('indeterminate');
   }

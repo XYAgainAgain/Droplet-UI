@@ -39,31 +39,33 @@ const SWITCH_SIZES: Record<Size, SwitchSize> = {
  *
  * @element droplet-switch
  *
- * @slot - The label text shown beside the switch.
+ * @slot - The visible label text beside the switch track.
  *
- * @attr {boolean} checked - Whether the switch is on.
- * @attr {boolean} disabled - Disables the control and removes it from the tab order.
- * @attr {string} label - Accessible name when there is no slotted label.
- * @attr {string} value - Form value submitted while on. Default: "on".
- * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} required - The switch is invalid (`valueMissing`) while off, which blocks form submission.
- * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - On-state track hue.
+ * @attr {boolean} [checked=false] - Whether the switch is on. This attribute reflects the property, and taps, drags, and keyboard toggles update it.
+ * @attr {boolean} [disabled=false] - Disables the switch. It dims the control, removes it from the tab order, and ignores pointer input.
+ * @attr {string} label - Explicit accessible name for the inner input's `aria-label`. It overrides the slotted text for assistive technology.
+ * @attr {string} [value=on] - The form value the switch submits while on. The switch submits nothing while off. Default: `"on"`.
+ * @attr {string} name - Field name for form submission with the switch's value. The switch uses native form association through `ElementInternals`.
+ * @attr {boolean} [required=false] - Marks the switch invalid (`validity.valueMissing`) while off, blocking form submission until the switch is on. A form reset returns the switch to its markup state. An ancestor `<fieldset disabled>` disables the switch, and a `<label for>` naming it toggles it.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size and track geometry: 50×28, 62×34, or 74×40 px. Accepts the `sm`, `md`, and `lg` aliases.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - On-state track hue from theme tokens. When unset, the switch uses the theme accent. Explicit variants also pair the thumb foreground with the variant's on-color.
  * @attrset color
  * @attrset intent
  * @attrset physics
  * @attrset idle
  *
- * @fires change - When the on/off state changes through user interaction.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires when a tap, drag release, or `Space`/`Enter` press changes the on/off state. It bubbles and crosses shadow roots. Programmatic changes and drags that return to the original state do not fire it.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame, after the paints. The glass guard can lower the quality and the lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart wrap - The label wrapper.
- * @csspart track - The capsule track drag surface.
- * @csspart input - The visually-hidden native checkbox (role="switch").
+ * @csspart wrap - The `<label>` row that wraps the track and label text.
+ * @csspart track - The capsule drag surface for the track. The canvas paints behind it.
+ * @csspart input - The visually-hidden native checkbox with `role="switch"`.
+ * @csspart droplet - The canvas from `DropletElement` that paints the track and thumb bodies.
  *
  * @cssprop [--droplet-on] - On-state track color.
  * @cssprop [--droplet-off] - Off-state track color.
  * @cssprop [--droplet-switch-thumb-on] - Thumb color when on.
+ * @prop {boolean} checked - Gets or sets the on state. It reflects the `checked` attribute.
  */
 export class DropletSwitch extends Checkable(DropletElement) {
 

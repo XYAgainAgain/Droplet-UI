@@ -18,21 +18,21 @@ interface SlideFrames {
  *
  * @element droplet-drawer
  *
- * @slot - The drawer's content.
+ * @slot - The drawer sheet content.
  *
- * @attr {boolean} open - Whether the drawer is shown.
- * @attr {"end"|"start"|"right"|"left"|"bottom"} side - Which edge it slides from.
- * @attr {string} label - Accessible name. When unset, the control uses the first heading.
- * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
- * @attrset color
- * @attrset glass
+ * @attr {boolean} open - Controls whether the drawer stays open. The element reflects this attribute. Removing the attribute closes the drawer at once. Setting the `open` property to `false` plays the closing slide before the attribute clears.
+ * @attr {"end"|"start"|"right"|"left"|"bottom"} [side=end] - Sets which edge the sheet slides from. `end` and `start` follow reading direction.
+ * @attr {string} label - Accessible name for the drawer. When you omit it, the drawer uses the first `h1`–`h3` heading or `data-drawer-title` element. It follows that heading while open.
+ * @attr {number} intensity - Controls how far the opening animation overshoots before it settles (0–1). When you omit it, the element behaves as at `0.5`. At `0.5` and above, the overshoot stays at full strength. Below `0.5`, the overshoot fades to almost none at `0`. The opening animation always plays. Reduced motion skips the animation.
+ * @attrset color-panel
+ * @attrset glass-floating
  *
- * @fires open - When the drawer opens.
- * @fires close - When the drawer closes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} open - Fires when the drawer opens.
+ * @fires {CustomEvent<null>} close - Fires when the drawer closes.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the glass rendering tier, effective quality, or lens scale changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and the lens scale. The `renderingTier` property describes the tiers. The migration guide lists the reasons.
  *
- * @csspart backdrop - The dimmed backdrop.
- * @csspart sheet - The drawer surface.
+ * @csspart backdrop - The dimming backdrop.
+ * @csspart sheet - The floating sheet surface of the drawer.
  * @csspart close - The close button.
  *
  * @cssprop [--droplet-drawer-padding=22px] - Inner padding.

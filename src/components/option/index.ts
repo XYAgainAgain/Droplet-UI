@@ -11,11 +11,11 @@ interface OptionParent extends HTMLElement {
  *
  * @element droplet-option
  *
- * @slot - The option's visible label.
+ * @slot - The option's visible label text. The parent escapes plain text before rendering, so markup displays literally and never parses.
  *
- * @attr {string} value - Submitted value. Default: the trimmed text.
- * @attr {boolean} selected - Whether this option is initially selected.
- * @attr {boolean} disabled - Whether this option cannot be selected.
+ * @attr {string} value - The value the parent select submits and reflects when the user chooses this option. When omitted, it uses the trimmed text content instead.
+ * @attr {boolean} [selected=false] - Marks this option as the initial and current selection. The parent select updates it as the user picks options so only the chosen option keeps it.
+ * @attr {boolean} [disabled=false] - Makes the option unselectable. The parent select dims its row, skips it during keyboard navigation, and ignores clicks on it.
  */
 export class DropletOption extends DropletPlainElement {
 
@@ -27,6 +27,7 @@ export class DropletOption extends DropletPlainElement {
     return ['value', 'selected', 'disabled'];
   }
 
+  /** The `value` attribute, or the trimmed text content when omitted. Setting it writes the `value` attribute. */
   get value (): string {
     return this.hasAttribute('value')
       ? this.getAttribute('value') ?? ''
@@ -37,10 +38,12 @@ export class DropletOption extends DropletPlainElement {
     this.setAttribute('value', String(value));
   }
 
+  /** Read-only. The trimmed text content for the trigger and the listbox row. */
   get label (): string {
     return (this.textContent ?? '').trim();
   }
 
+  /** Read-only. `true` when the `disabled` attribute is present. */
   get disabled (): boolean {
     return this.hasAttribute('disabled');
   }

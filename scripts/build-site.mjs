@@ -30,10 +30,12 @@ for (const file of ['droplet.js', 'droplet.js.map', 'droplet-backdrop.js', 'drop
 }
 copyFileSync(join(root, 'package.js'), join(site, 'package.js'));
 
-// The three pages copy to their public URLs below
+// The three pages copy to their public URLs below; the README and the content sources stay out (data.js ships)
 const skip = new Set([
   join(root, 'docs', 'README.md'),
   join(root, 'docs', 'content', 'content.js'),
+  join(root, 'docs', 'content', 'shared.js'),
+  join(root, 'docs', 'content', 'components'),
   join(root, 'docs', 'showcase', 'index.html'),
   join(root, 'docs', 'api', 'index.html'),
   join(root, 'docs', 'migration', 'index.html'),

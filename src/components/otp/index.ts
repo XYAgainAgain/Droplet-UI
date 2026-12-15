@@ -21,19 +21,20 @@ import { hostRelink } from '../../theme/relink.js';
  *
  * @element droplet-otp
  *
- * @attr {number} length - Number of digit boxes. Default: 6.
- * @attr {string} label - Accessible name for the group.
- * @attr {string} name - Form field name submitted with the joined code.
- * @attr {boolean} disabled - Disables all boxes.
- * @attr {boolean} required - The control is invalid (`valueMissing`) until every box is filled.
- * @attr {"small"|"medium"|"large"} size - Box size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue.
+ * @attr {number} tabindex - A negative value removes every digit box from the Tab order, while pointer and script focus still work. Removing the attribute restores the default. `jelly-otp` discards this attribute, as Jelly UI did.
+ * @attr {number} [length=6] - Number of digit boxes to render. Changing it rebuilds the boxes.
+ * @attr {string} label - Accessible name for the digit group. The default is `"One-time code"`.
+ * @attr {string} name - Form field name that submits with the joined code through `ElementInternals`.
+ * @attr {boolean} [disabled=false] - Disables every digit box. The control observes changes live.
+ * @attr {boolean} [required=false] - Makes the control invalid (`validity.valueMissing`) until every box holds a digit, because a partial code is not usable. A form reset clears the boxes. An ancestor `<fieldset disabled>` disables every box.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Box size and density scale.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Caret and focus accent hue from theme tokens. Without a variant, the control uses the theme's `--droplet-color-background-accent`.
  * @attrset color
  * @attrset intent
  *
- * @fires input - On every change.
- * @fires change - When the code becomes complete.
- * @fires complete - With `detail.value` when every box is filled.
+ * @fires {CustomEvent<null>} input - Fires on every digit change.
+ * @fires {CustomEvent<null>} change - Fires when the code reaches full length, matching the other form controls.
+ * @fires {CustomEvent<{ value: string }>} complete - Fires when every box holds a digit, with the joined code in `detail.value`.
  */
 export class DropletOtp extends FormAria(FormSurface(HTMLElementBase)) {
 
@@ -321,6 +322,7 @@ export class DropletOtp extends FormAria(FormSurface(HTMLElementBase)) {
     }
   }
 
+  /** Gets or sets the joined code across all digit boxes. */
   get value (): string {
     return this.pendingValue ?? this.boxes.map((box) => box.value).join('');
   }
@@ -341,6 +343,7 @@ export class DropletOtp extends FormAria(FormSurface(HTMLElementBase)) {
     this.updateValidity();
   }
 
+  /** Focuses the first digit box. */
   override focus (options?: FocusOptions): void {
     this.boxes?.[0]?.focus(options);
   }

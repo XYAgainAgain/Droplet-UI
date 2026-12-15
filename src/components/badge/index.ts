@@ -13,23 +13,24 @@ import variantStyles    from '../../styles/variants.css?inline';
  *
  * @element droplet-badge
  *
- * @slot - The badge content (text or a count).
+ * @slot - The badge content, such as a count or short text.
  *
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Sets the fill and label color pair from the theme tokens. Explicit variants use their paired on-color. Defaults to the theme accent.
  * @attrset color
  * @attrset intent
- * @attr {"small"|"medium"|"large"} size - Badge scale.
- * @attr {boolean} outline - Renders a hollow pill with a colored rim.
- * @attr {boolean} instant - Skips the fill crossfade when the variant changes.
- * @attr {boolean} live - Announces content changes to assistive technology.
- * @attr {boolean} squish - Makes the badge spring on a pointer press, and on Enter or Space while focused. It adds no role and fires no click, because a badge is not a button.
- * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the pill scale: `small` is 20px tall, `medium` is 24px tall, and `large` is 30px tall.
+ * @attr {boolean} outline - Renders a hollow pill with a transparent fill, a rim in the variant color, and a neutral text label. Useful for unselected options beside a filled option.
+ * @attr {boolean} instant - Skips the fill crossfade and applies a new variant immediately. Useful for badges whose selection changes rapidly, such as on scroll.
+ * @attr {boolean} live - Adds `role="status"` and `aria-live="polite"` so assistive technology announces content and count changes.
+ * @attr {boolean} squish - Makes the badge spring on a pointer press like `droplet-button`, and on `Enter` or `Space` while focused with `tabindex`. `Space` never scrolls the page, and a held key does not retrigger. It adds no role and fires no click, because a badge is not a button. A press on a slotted link or button still reaches that element. Also available as the `squish` property.
+ * @attr {"pill"|"square"} [shape=pill] - Sets the membrane silhouette. `square` uses a rounded-rectangle radius of about 0.32 × height, matching `droplet-icon-button`'s default square. Any other value or an omitted attribute keeps the full pill. The element observes this attribute live and reshapes the membrane in place.
  * @attrset physics
  * @attrset idle
  *
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. The event bubbles, crosses shadow roots, and listeners cannot cancel it. It fires at most once per frame, after paints finish. The glass guard can lower the quality and lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart badge - The inner pill.
+ * @csspart badge - The inner pill content span.
+ * @csspart droplet - The canvas from the `DropletElement` base.
  *
  * @cssprop [--droplet-badge-radius=999px] - Corner radius of the painted pill.
  */
@@ -52,6 +53,7 @@ export class DropletBadge extends DropletElement {
     return ['live', 'shape', 'squish', ...DropletElement.AXIS_ATTRIBUTES];
   }
 
+  /** Reflects the `squish` attribute. */
   get squish (): boolean {
     return this.hasAttribute('squish');
   }

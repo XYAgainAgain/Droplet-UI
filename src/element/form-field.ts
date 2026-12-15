@@ -555,6 +555,7 @@ export abstract class DropletFormField extends FormSurface(DropletElement) imple
   }
 
   // The `value` attribute is only the default
+  /** Gets the live text value from the native control once it exists. Setting the value marks it dirty and updates the submitted form value. The setter fires no event. On a `file` field, any value other than `""` throws `InvalidStateError`. */
   get value (): string {
     return this.control ? this.control.value : this.pendingValue ?? this.defaultValue;
   }
@@ -639,6 +640,7 @@ export abstract class DropletFormField extends FormSurface(DropletElement) imple
     }
   }
 
+  /** Moves programmatic focus to the native input in `droplet-input` or the native textarea in `droplet-textarea`. */
   override focus (options?: FocusOptions): void {
     this.control?.focus(options);
   }

@@ -38,31 +38,29 @@ const DIR_SELECTOR = (): boolean => (dirSelector ??= typeof CSS !== 'undefined' 
  *
  * @element droplet-snippet
  *
- * @slot - The text to show and copy. A slotted `<code>` element is fine.
+ * @slot - The text to show and copy. A slotted `<code>`, `<pre>`, `<kbd>`, or `<samp>` element takes the snippet's font.
  *
- * @attr {string} value - Text to copy when it must differ from the shown text. When unset, the snippet copies the shown text.
- * @attr {boolean} multiline - Keeps line breaks and spacing as authored, and scrolls long content. Without it, the text is one trimmed line that scrolls sideways.
- * @attr {boolean} disabled - Disables the copy button. The text stays readable and selectable.
- * @attr {string} label - Accessible name of the copy button. Default: "Copy". Overrides `aria-label`.
- * @attr {string} copied-label - Announced after a copy. Default: "Copied".
- * @attr {string} failed-label - Announced when the clipboard refuses. Default: "Couldn’t copy".
- * @attr {string} text-label - Accessible name of the text area while it overflows and scrolls. When unset, the snippet uses the start of the text.
- * @attr {"small"|"medium"|"large"} size - Text size, padding, and radius.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue. When unset, the control paints the theme surface.
- * @attr {string} color - Any CSS color for the fill. Overrides `intent` and `variant`. Text on it turns white or near-black, whichever reads better.
+ * @attr {string} value - Sets the text to copy when it must differ from the shown text. When unset, the snippet copies the shown text. On one line, it trims the text and collapses runs of whitespace. Under `multiline`, it copies the text as authored.
+ * @attr {boolean} multiline - Keeps line breaks and spacing as authored. Long content scrolls both ways up to `--droplet-snippet-max-height`. Without this attribute, the text stays on one trimmed line and scrolls sideways when it overflows.
+ * @attr {boolean} disabled - Disables the copy button and `copy()`, dimming only the button. The text stays readable and selectable.
+ * @attr {string} [label=Copy] - Sets the accessible name of the copy button. It overrides a host `aria-label`. When unset, the snippet forwards a host `aria-label` to the button.
+ * @attr {string} [copied-label=Copied] - Sets the text that the snippet announces to screen readers through a polite status region after a successful copy. Set `copied-label` and `failed-label` to translate the snippet.
+ * @attr {string} failed-label - Sets the text that the snippet announces when the clipboard refuses the write. Default: `Couldn’t copy`. The button briefly shows an error mark instead of the check mark.
+ * @attr {string} text-label - Sets the accessible name of the text area while it overflows and becomes a scrollable region with a Tab stop. When unset, the snippet names the region with its first 80 characters. Set this attribute to translate or shorten that name.
+ * @attr {"ltr"|"rtl"|"auto"} dir - The snippet observes this global HTML attribute so a direction change on the snippet moves the painted button with the real one. The button always sits at the inline end. The text keeps the direction of its content.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the text size, padding, radius, and button size: 12.5 px, 14 px, or 15.5 px text.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Sets the fill and label color pair through theme tokens. Omitting `variant`, `intent`, and `color` paints the theme surface with the default text color, like a card.
+ * @attr {string} color - Fills the snippet with any CSS color the browser understands, such as `#beef69`, `oklch()`, or a named color. It overrides `intent` and `variant`. Text on it turns white or near-black, whichever has stronger contrast. The element ignores an invalid color and logs one console warning.
  * @attrset intent
  * @attrset physics
  * @attrset idle
  *
- * @prop {string} value - The text that a copy writes: the `value` attribute, or the shown text when there is none. Setting null clears the override.
- * @prop {boolean} disabled - Reflects `disabled`.
- * @prop {boolean} multiline - Reflects `multiline`.
+ * @fires {CustomEvent<{ text: string }>} copied - Fires after a successful copy with the copied text in `detail.text`. It bubbles and is composed so a page can show a toast. You cannot cancel it, and it never fires after a failed copy. The name avoids the native `copy` event that the browser fires for clipboard actions.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and lens scale. The `renderingTier` property describes the tiers and values. The migration guide lists the reasons.
  *
- * @fires copied - After a successful copy. `detail.text` is the copied text. The event bubbles, is composed, and is not cancelable.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
- *
- * @csspart text - The scrolling text area.
- * @csspart button - The inner native copy <button>.
+ * @csspart text - The scrolling text area. It takes a Tab stop only while its content overflows.
+ * @csspart button - The inner native copy `<button>`.
+ * @csspart droplet - The canvas from the `DropletElement` base.
  *
  * @cssprop [--droplet-snippet-font] - Font family. Default: the theme's mono stack.
  * @cssprop [--droplet-snippet-font-size=14px] - Text size.
@@ -86,6 +84,7 @@ export class DropletSnippet extends DropletElement {
 
   static override REPLAYED: readonly string[] = [...DropletElement.REPLAYED, 'value', 'disabled', 'multiline'];
 
+  /** The inner native copy button. Available after first connection. */
   button!: HTMLButtonElement;
   text!: HTMLElement;
   status!: HTMLElement;
@@ -121,6 +120,7 @@ export class DropletSnippet extends DropletElement {
     return ['disabled', 'label', 'text-label', 'multiline', 'size', 'dir', ...FORWARDED_ARIA, ...DropletElement.AXIS_ATTRIBUTES];
   }
 
+  /** Gets or sets the text that a copy writes: the `value` attribute, or the shown text when unset. Setting a string reflects to the attribute. Setting `null` removes the override. */
   get value (): string {
     const override = this.getAttribute('value');
 
@@ -147,6 +147,7 @@ export class DropletSnippet extends DropletElement {
     return this.multiline ? shown : shown.replace(/\s+/g, ' ').trim();
   }
 
+  /** Reflects the `disabled` attribute. */
   get disabled (): boolean {
     return this.hasAttribute('disabled');
   }
@@ -155,6 +156,7 @@ export class DropletSnippet extends DropletElement {
     this.toggleAttribute('disabled', Boolean(value));
   }
 
+  /** Reflects the `multiline` attribute. */
   get multiline (): boolean {
     return this.hasAttribute('multiline');
   }
@@ -167,7 +169,7 @@ export class DropletSnippet extends DropletElement {
     return this.hasAttribute('disabled');
   }
 
-  /** Writes `value` to the clipboard. Resolves true on success, and false when the clipboard refuses or the snippet is disabled. It never throws. It resolves when the clipboard answers, while the bulge from a successful copy still travels along the box. */
+  /** Writes `value` to the clipboard. Resolves `true` on success, and `false` when the clipboard refuses or the snippet is disabled. It never throws. A successful copy also sends a bulge along the box from the button to the far end on every feel. The bulge uses the same push that `droplet-input` gives a keystroke. A box too narrow for the bulge to travel gets one push in the middle instead. `spread` and `viscosity` shape the bulge, and `intensity` fades it below `0.5`. `intensity` `0`, reduced motion, or a refused copy sends no bulge. Only the latest `copy()` on a connected snippet sends the bulge. The promise and the `copied` event report the clipboard's answer at once, while the bulge still travels. Browsers allow the clipboard write only in a secure context. Outside Chromium with the `clipboard-write` permission, browsers also require a user activation such as a click, so call `copy()` from an event handler. A plain-HTTP page uses a selection copy instead. */
   async copy (): Promise<boolean> {
     if (this.effectivelyDisabled) {
       return false;
@@ -731,6 +733,7 @@ export class DropletSnippet extends DropletElement {
     }
   }
 
+  /** Focuses the copy button. */
   override focus (options?: FocusOptions): void {
     this.button?.focus(options);
   }

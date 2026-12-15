@@ -13,16 +13,18 @@ import variantStyles    from '../../styles/variants.css?inline';
  *
  * @element droplet-spinner
  *
- * @attr {"dots"|"blob"} type - Spinner flavor.
- * @attr {"small"|"medium"|"large"} size - Spinner size.
- * @attr {string} label - Accessible loading label. Default: "Loading".
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue.
+ * @attr {"dots"|"blob"} [type=dots] - Sets the spinner flavor.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the spinner size and scale.
+ * @attr {string} [label=Loading] - Accessible loading label for the `role="status"` element.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Sets the fill hue through the theme tokens. Defaults to the theme accent.
  * @attrset color
  * @attrset intent
  * @attrset physics
- * @attr {"none"} idle - "none" stops the resting ripple of a `type="blob"` spinner under the liquid, plasma, and gas feels. The dots have no resting motion.
+ * @attr {"none"} idle - Controls resting motion. `none` stops the resting ripple of a `type="blob"` spinner under the `liquid`, `plasma`, and `gas` feels. The `dots` type has no resting motion. If you omit the attribute, the feel decides. The `plasma` ripple sometimes produces a flare. The flare bulges and launches a small rim wave. The `gas` billow drifts and turns without spinning. Reduced motion, `quality="low"`, and `intensity="0"` also stop the ripple. It stops when the control is outside the viewport or the tab is hidden. At most 12 controls on a page ripple at once.
  *
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. The event bubbles, crosses shadow roots, and listeners cannot cancel it. It fires at most once per frame, after paints finish. The glass guard can lower the quality and lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
+ *
+ * @csspart droplet - The canvas for `type="blob"`, from the `DropletElement` base.
  *
  * @cssprop [--droplet-fill] - Dot or blob color.
  */

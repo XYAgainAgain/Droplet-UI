@@ -94,18 +94,20 @@ function shortcutsOff (el: Element): boolean {
  *
  * @element droplet-kbd
  *
- * @slot - The key label (a letter, symbol, or icon).
+ * @slot - The key legend, such as a letter, symbol, or icon.
  *
- * @attr {string} key - A `KeyboardEvent.key` value to mirror document-wide, with optional leading modifiers (`Meta+k`, `Control+Shift+p`). The keycap ignores the key while the user types in a field. It also ignores the key when Ctrl, Alt, or Meta is held and the value does not name that modifier. Inside a `data-droplet-shortcuts="off"` scope it ignores every key (WCAG 2.1.4).
- * @attr {boolean} decorative - Makes the key a visual hint only, with no role and no tab stop. It can then sit inside a button, and the button's accessible name still includes the key text.
- * @attr {"small"|"medium"|"large"} size - Keycap size.
+ * @attr {string} key - Mirrors a physical key's `KeyboardEvent.key` value document-wide, with optional leading modifiers, for example `k`, `Meta`, `Meta+k`, or `Control+Shift+p`. The keycap ignores the key while the user types in a field. It also ignores the key when the user holds `Control`, `Alt`, or `Meta` without naming that modifier. Inside a `data-droplet-shortcuts="off"` scope, it ignores every key (WCAG 2.1.4).
+ * @attr {boolean} decorative - Makes the keycap a visual hint only, with no button role and no default Tab stop. The cap can sit inside a real button whose accessible name keeps the key text.
+ * @attr {number} tabindex - A non-decorative keycap is a Tab stop by default. The element keeps an authored value, and setting `decorative` leaves it in place. `jelly-kbd` resets `tabindex` to `0` and removes it under `decorative`, as Jelly UI did.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the keycap size: 24 px, 28 px, or 34 px tall.
  * @attrset physics
  * @attrset idle
  *
- * @fires click - When the keyboard activates a non-decorative keycap: Enter on keydown, Space on keyup.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {MouseEvent} click - Fires when the keyboard activates a non-decorative keycap: `Enter` on `keydown`, `Space` on `keyup`. A pointer click on the host fires the native `MouseEvent`, not a `CustomEvent`.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and lens scale. The `renderingTier` property describes the tiers and values. The migration guide lists the reasons.
  *
- * @csspart cap - The keycap surface.
+ * @csspart cap - The keycap surface. It moves down 2 px during a press.
+ * @csspart droplet - The canvas from the `DropletElement` base.
  */
 export class DropletKbd extends DropletElement {
 

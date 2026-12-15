@@ -16,14 +16,15 @@ import radioGroupStyles      from './radio-group.css?inline';
  *
  * @element droplet-radio-group
  *
- * @slot - The `<droplet-radio>` items.
+ * @slot - The `<droplet-radio>` items. Other content is valid, but group semantics target radios.
  *
- * @attr {string} label - The group's legend and accessible name.
- * @attr {"horizontal"|"vertical"} direction - Item flow direction.
- * @attr {"small"|"medium"|"large"} size - Size propagated to the radios.
+ * @attr {string} label - Legend text above the items. The group links it as its accessible name.
+ * @attr {"horizontal"|"vertical"} [direction=horizontal] - Item flow layout: a wrapping row (`horizontal`, default) or a stacked column (`vertical`).
+ * @attr {"small"|"medium"|"large"} size - Scales the legend and gaps and passes the size to child `<droplet-radio>` elements without a `size`, including later slotted radios. Accepts the `sm`, `md`, and `lg` aliases.
+ * @attr {number} tabindex - A negative value removes the group's radios from the Tab order. A radio still takes focus by pointer or script, and arrow keys still work. A non-negative value makes the group a Tab stop, like a native `fieldset`. `jelly-radio-group` ignores this attribute, as Jelly UI did.
  *
- * @csspart legend - The legend text.
- * @csspart items - The radiogroup container.
+ * @csspart legend - The legend text element.
+ * @csspart items - The `role="radiogroup"` flex container that holds the slotted radios.
  */
 export class DropletRadioGroup extends DropletPlainElement {
 

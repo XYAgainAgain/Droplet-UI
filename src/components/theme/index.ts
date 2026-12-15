@@ -117,8 +117,8 @@ function watchAncestors (theme: DropletTheme): void {
  *
  * @slot - The subtree the theme applies to.
  *
- * @attr {"light"|"dark"|"auto"} mode - Forces a color scheme, or follows the OS.
- * @attr {string} accent - A named hue or any CSS color that re-tints the accent.
+ * @attr {"light"|"dark"|"auto"} [mode=auto] - Color scheme for this subtree. `light` and `dark` force a scheme. `auto` follows the operating system and updates live when it changes.
+ * @attr {string} accent - Overrides `--droplet-color-background-accent` to re-tint the accent for this subtree. A palette name, such as `mint`, maps through the active token set. Any valid CSS color applies directly, including alpha-bearing colors. Invalid colors keep the theme accent. An accent reading a token or `currentColor`, such as `var(--brand)`, follows ancestor changes. It tracks inline styles, classes, and slot changes. It does not detect stylesheet edits, `:hover`, or media queries on an ancestor.
  */
 export class DropletTheme extends DropletPlainElement {
 
@@ -209,6 +209,7 @@ export class DropletTheme extends DropletPlainElement {
     }
   }
 
+  /** The requested mode. Reflects the `mode` attribute. */
   get mode (): ThemeMode {
     const mode = this.getAttribute('mode');
 
@@ -219,6 +220,7 @@ export class DropletTheme extends DropletPlainElement {
     this.setAttribute('mode', value);
   }
 
+  /** Reflects the `accent` attribute as written, or `null` when the attribute is absent. */
   get accent (): string | null {
     return this.getAttribute('accent');
   }
@@ -231,6 +233,7 @@ export class DropletTheme extends DropletPlainElement {
     }
   }
 
+  /** The mode in effect right now, with `auto` resolved against the OS. Read-only. */
   get resolvedMode (): 'light' | 'dark' {
     if (this.mode !== 'auto') {
       return this.mode;
@@ -240,6 +243,7 @@ export class DropletTheme extends DropletPlainElement {
   }
 
   // A :host rule rather than inline host styles, so a consumer's inline tokens still win
+  /** Re-applies the resolved token set. Runs automatically on attribute and OS scheme changes. */
   sync (always = true): void {
     if (!this.tokenStyle) {
       return;

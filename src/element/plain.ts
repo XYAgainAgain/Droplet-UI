@@ -22,7 +22,7 @@ export abstract class DropletPlainElement extends HTMLElementBase {
   // The controller that renders glassTargets(); null while the material is not glass
   glassSurface: GlassSurface | null = null;
 
-  /** How the glass renders; null when the material is not glass. */
+  /** Read-only. Reports the glass rendering tier. At `lens`, the shader of the canvas you supply to `registerBackdrop()` draws the glass and bends that canvas. At `refract`, Chromium bends the page behind the glass. At `mirror`, Firefox bends the marked elements behind the glass. At `blur`, the glass blurs the page without bending it. `tinted`, `frosted`, and `seaglass` also blur at `lens`, `refract`, and `mirror`. At `tint`, the glass paints its fill, rim, and glare without blur or refraction. At `opaque`, forced colors or reduced transparency hides the page behind the glass. The tier is `null` for a material other than glass or a `jelly-*` tag. The element fires `droplet-renderingchange` when the tier, effective quality, or lens scale changes. The glass guard can lower the effective quality and the lens scale. The event fires at most once per frame, after painting. It bubbles and crosses shadow roots. You cannot cancel it. Its `detail` contains `tier`, `quality`, `lensScale`, and `reason`. The migration guide lists the reasons. */
   get renderingTier (): RenderingTier | null {
     return this.glassSurface?.tier ?? null;
   }

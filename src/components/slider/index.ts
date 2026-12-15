@@ -46,29 +46,30 @@ const SLIDER_SIZES = thumbSizes(200, 240, 300);
  *
  * @element droplet-slider
  *
- * @attr {number} value - Current value. Default: 50.
- * @attr {number} min - Minimum value. Default: 0.
- * @attr {number} max - Maximum value. Default: 100.
- * @attr {number} step - Step increment. Default: 1.
- * @attr {string} label - Accessible name for the control.
- * @attr {string} aria-valuetext - Spoken in place of the number. The control forwards it to the inner input, so update it when the value changes.
- * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disables the control and removes it from the tab order.
- * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {string} origin - Where the accent fill starts: "start", "center", "end", or a value between min and max. Default: "start".
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent fill hue.
+ * @attr {number} [value=50] - Current value. The inner native range input clamps it to `[min, max]`, and updating it moves the soft-body thumb.
+ * @attr {number} [min=0] - Lower bound of the range.
+ * @attr {number} [max=100] - Upper bound of the range.
+ * @attr {number} [step=1] - Step increment for keyboard stepping. A missing attribute acts as `1`. When the step is non-positive or invalid, keyboard steps use 1/100 of the span instead.
+ * @attr {string} label - Accessible name for the control. The slider sets `aria-label` on the hidden native input to this text. Provide this or an external label.
+ * @attr {string} aria-valuetext - Text the control announces in place of the number, such as `"Sunrise"` or `"$40"`. The slider forwards it to the hidden native input, so update it in an `input` listener. Removing it clears only forwarded text, so the input reads its number again unless code set text on the input directly.
+ * @attr {string} name - Form field name that submits with the value through `ElementInternals`.
+ * @attr {boolean} [disabled=false] - Disables the control at 50% opacity, blocks pointer events, and removes it from the tab order. The control still reports its form value.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale: 200×30, 240×36, or 300×44 host, 9/12/14 px track, and 24/28/34 px thumb. `--droplet-slider-width` overrides the width. The control accepts `sm`, `md`, and `lg` and rewrites them in place.
+ * @attr {"start"|"center"|"end"|number} [origin=start] - Where the accent fill starts. `start` fills from the inline-start edge like a native range, and `end` fills from the far edge. `center` fills outward from the middle of the span. A number fills from that value, clamped to `[min, max]`, such as `origin="0"` on a -1–1 slider. That makes a signed control read as a push either way. The fill mirrors in RTL, and any other text reads as `start`.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue for the fill and thumb from theme tokens so dark mode adapts. Without a variant, the control uses the theme's `--droplet-color-background-accent`.
  * @attrset color
  * @attrset intent
  * @attrset physics
- * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
+ * @attr {"none"} idle - Has no effect because this control has no resting ripple, flare, or drift under any feel. The control accepts it so shared markup and scopes stay valid. The thumb still carries waves from `ripple()`.
  *
- * @fires input - Continuously while the value changes, by drag or arrow keys.
- * @fires change - When the value is committed.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} input - Fires continuously while the value changes from dragging or keyboard stepping. It bubbles and crosses shadow boundaries. Read `element.value` for the current value.
+ * @fires {CustomEvent<null>} change - Fires on pointer release after a drag or after each keyboard step. A canceled drag restores the starting value. It fires `input` only when that changes the value, and never fires `change`. It bubbles and crosses shadow boundaries.
+ * @fires {CustomEvent<{ tier: string | null, quality: string, lensScale: number, reason: string }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame after paint. The glass guard can lower the quality and the lens scale. `renderingTier` describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart wrap - The positioning wrapper.
- * @csspart track - The track drag surface.
- * @csspart input - The visually-hidden native range input.
+ * @csspart wrap - Positioning container spanning the host.
+ * @csspart track - Drag-surface strip aligned with the painted track. It sets `touch-action: none` and extends the pointer target to 24 px tall.
+ * @csspart input - Visually hidden native `<input type="range">`. It becomes visible and fully interactive in forced-colors mode.
+ * @csspart droplet - Canvas from `DropletElement` that paints the track, accent fill, and thumb.
  *
  * @cssprop [--droplet-accent] - Filled-track and thumb color.
  * @cssprop [--droplet-track] - Empty-track color.
@@ -627,6 +628,7 @@ export class DropletSlider extends FormControl(DropletElement) implements DragHo
     this.updateFromInput();
   }
 
+  /** Gets or sets the current value. Setting it updates the thumb position, ARIA attributes, and the form value. */
   get value (): string {
     return this.input ? this.input.value : this.getAttribute('value') || this.storedValue || '50';
   }
@@ -641,6 +643,7 @@ export class DropletSlider extends FormControl(DropletElement) implements DragHo
     }
   }
 
+  /** Reflects the `origin` attribute. Reading returns `start`, `center`, `end`, or a numeric string, or `start` for any other text. Setting a string or number writes the attribute, and `null` removes it. */
   get origin (): string {
     const raw = (this.getAttribute('origin') ?? '').trim().toLowerCase();
 
@@ -659,6 +662,7 @@ export class DropletSlider extends FormControl(DropletElement) implements DragHo
     }
   }
 
+  /** Moves focus to the hidden native range input, which is the keyboard target. */
   override focus (options?: FocusOptions): void {
     this.input?.focus(options);
   }

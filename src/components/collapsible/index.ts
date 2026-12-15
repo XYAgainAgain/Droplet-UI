@@ -25,16 +25,16 @@ const REPLAYED = ['open', 'quality', 'palette', 'material'] as const;
  *
  * @element droplet-collapsible
  *
- * @slot header - The clickable header content.
+ * @slot header - The clickable header label or content.
  * @slot - The collapsible panel content.
  *
- * @attr {boolean} open - Whether the panel is expanded.
- * @attr {"small"|"medium"|"large"} size - Padding and typography scale.
- * @attrset color
- * @attrset glass
+ * @attr {boolean} open - Sets the expanded state of the panel. The `open` property reflects this attribute.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the padding, typography, and density scale.
+ * @attrset color-panel
+ * @attrset glass-inflow
  *
- * @fires toggle - Each time the panel's open state changes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ open: boolean }>} toggle - Fires once each time the panel opens or closes.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and lens scale. The `renderingTier` property describes the tiers and values. The migration guide lists the reasons.
  *
  * @csspart header - The header button.
  */
@@ -118,10 +118,12 @@ export class DropletCollapsible extends DropletPlainElement {
     }
   }
 
+  /** Toggles or sets the open state. Fires `toggle` only when the state changes. */
   toggle (force?: boolean): void {
     this.toggleAttribute('open', force ?? !this.open);
   }
 
+  /** Gets or sets the expanded state. */
   get open (): boolean {
     return this.hasAttribute('open');
   }
@@ -154,6 +156,7 @@ export class DropletCollapsible extends DropletPlainElement {
     writeNamedAxis(this, 'material', value);
   }
 
+  /** Focuses the header button. */
   override focus (options?: FocusOptions): void {
     this.head?.focus(options);
   }

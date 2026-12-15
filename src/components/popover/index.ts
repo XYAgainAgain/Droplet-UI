@@ -12,18 +12,18 @@ import popoverStyles         from './popover.css?inline';
  * @slot trigger - The element that toggles the panel.
  * @slot content - The panel's content.
  *
- * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
- * @attr {"small"|"medium"|"large"} size - Panel size.
- * @attr {string} label - Accessible name for the panel.
- * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
- * @attrset color
- * @attrset glass
+ * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} [placement=bottom] - Preferred side for the panel. When the viewport clips that side and the opposite side has room, it flips to the opposite side.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the panel size scale.
+ * @attr {string} label - Accessible name for the panel dialog.
+ * @attr {number} intensity - Controls how far the opening animation overshoots before it settles (0–1). When you omit it, the element behaves as at `0.5`. At `0.5` and above, the overshoot stays at full strength. Below `0.5`, the overshoot fades to almost none at `0`. The opening animation always plays. Reduced motion skips the animation.
+ * @attrset color-panel
+ * @attrset glass-floating
  *
- * @fires open - When the panel opens.
- * @fires close - When the panel closes.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} open - Fires when the panel opens.
+ * @fires {CustomEvent<null>} close - Fires when the panel closes.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the glass rendering tier, effective quality, or lens scale changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and the lens scale. The `renderingTier` property describes the tiers. The migration guide lists the reasons.
  *
- * @csspart panel - The floating panel.
+ * @csspart panel - The floating panel with `role="dialog"` and `aria-modal="false"`.
  */
 export class DropletPopover extends DropletAnchoredOverlay {
 

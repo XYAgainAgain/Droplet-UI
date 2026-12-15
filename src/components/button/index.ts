@@ -31,23 +31,23 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  *
  * @element droplet-button
  *
- * @slot - The button's label content (text, icons).
+ * @slot - The button's text label and/or icon elements. Slotted `svg` and `img` elements use `pointer-events: none` so presses always land on the button.
  *
- * @attr {boolean} disabled - Disables the button and removes it from the tab order. A disabled ancestor fieldset does the same.
- * @attr {string} label - Accessible name for a button with no text label. Overrides `aria-label`.
- * @attr {"button"|"submit"|"reset"} type - Native button behavior. Default: `button`. `submit` and `reset` act on the owner form.
- * @attr {string} form - Id of the owner form, when the button sits outside it.
- * @attr {string} name - Submitted as `name=value` when this button submits the form.
- * @attr {string} value - Submitted as `name=value` when this button submits the form.
- * @attr {string} formaction - Overrides the form's `action` for a submission from this button.
- * @attr {"get"|"post"|"dialog"} formmethod - Overrides the form's `method` for a submission from this button.
- * @attr {string} formenctype - Overrides the form's `enctype` for a submission from this button.
- * @attr {string} formtarget - Overrides the form's `target` for a submission from this button.
- * @attr {boolean} formnovalidate - Skips constraint validation for a submission from this button.
- * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square silhouette.
- * @attr {boolean} block - Stretches the button to the full width of its container.
- * @attr {"small"|"medium"|"large"} size - Control size. Accepts the aliases `sm`, `md`, and `lg`.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill and label color pair.
+ * @attr {boolean} disabled - Disables the inner native button and removes it from the tab order. It dims the host to 55% opacity and blocks pointer events. A disabled ancestor fieldset does the same.
+ * @attr {string} label - Accessible name mapped to `aria-label` on the inner native button for icon-only buttons whose slotted content has no text. It overrides `aria-label`. The element observes it live, and removing it removes the inner `aria-label` unless the host sets `aria-label`.
+ * @attr {"button"|"submit"|"reset"} [type=button] - Native button behavior. `submit` calls `requestSubmit()` on the owner `<form>` with a native stand-in submitter. `reset` calls `reset()` on the owner `<form>`. The element observes it live.
+ * @attr {string} form - ID of the owner `<form>` when the button sits outside it. Without it, the nearest ancestor form owns the button.
+ * @attr {string} name - Submits as `name=value` when this button submits its form. A native stand-in button carries it, so `SubmitEvent.submitter` and `new FormData(form, event.submitter)` include it. Read the `FormData` synchronously inside the `submit` listener.
+ * @attr {string} value - Value paired with `name` in the submission. The form submits it as `name=value` when this button submits the form.
+ * @attr {string} formaction - Overrides the form's `action`, as on a native submit button. It applies only when this button submits the form.
+ * @attr {"get"|"post"|"dialog"} formmethod - Overrides the form's `method`, as on a native submit button. It applies only when this button submits the form.
+ * @attr {string} formenctype - Overrides the form's `enctype`, as on a native submit button. It applies only when this button submits the form.
+ * @attr {string} formtarget - Overrides the form's `target`, as on a native submit button. It applies only when this button submits the form.
+ * @attr {boolean} formnovalidate - Skips constraint validation when this button submits the form, as on a native submit button.
+ * @attr {"pill"|"square"} [shape=pill] - Membrane silhouette. `square` replaces the pill with a rounded square whose radius is 0.32 × the button height. Any other value or no value keeps the full pill. The element observes it live and reshapes the membrane in place.
+ * @attr {boolean} block - Renders the button as a full-width block element that stretches across its container.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size. Sets heights of 42, 62, or 72 px with matching min-width, inline padding, and font size. Accepts the aliases `sm`, `md`, and `lg`.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill and label color pair resolved through theme tokens so the same markup adapts to dark mode. Omitting `variant` uses the theme accent and on-accent pair (azure when uncustomized). Each explicit variant uses a matching contrast pair.
  * @attrset color
  * @attrset intent
  * @attrset physics
@@ -66,11 +66,11 @@ const SUBMITTER_ATTRIBUTES = ['name', 'value', 'formaction', 'formenctype', 'for
  * @prop {HTMLFormElement | null} form - The form owner. Read-only.
  * @prop {NodeList} labels - The `<label>` elements associated with the button. Read-only.
  *
- * @fires click - When the button is activated. This is the native event, which bubbles and is composed.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {PointerEvent | MouseEvent} click - Fires when the user activates the button with a pointer tap, `Enter`, or `Space`. While `href` is set, `Space` does not activate it. This native event from the inner button retargets to the host, bubbles, and crosses shadow roots.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, the effective quality, or the lens scale of the glass changes. It bubbles, crosses shadow roots, and cannot be canceled. It fires at most once per frame, after the paints. The glass guard can lower the quality and the lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart button - The inner native <button>, or the <a> that replaces it while `href` is set.
- * @csspart droplet - The canvas the soft body is painted on.
+ * @csspart button - The inner native `<button>`, or the `<a>` that replaces it while `href` is set.
+ * @csspart droplet - The canvas that paints the soft body, inherited from `DropletElement`.
  * @csspart jelly - The same canvas under its Jelly UI part name.
  *
  * @cssprop [--droplet-button-height=62px] - Control height.
@@ -90,6 +90,7 @@ export class DropletButton extends DropletElement {
     'formAction', 'formMethod', 'formEnctype', 'formTarget', 'formNoValidate',
   ];
 
+  /** The inner native shadow-DOM `<button>`, available after first connect. While `href` is set, an `<a>` takes its place in the shadow root. */
   button!: HTMLButtonElement;
 
   link!: LinkControl;
@@ -467,6 +468,7 @@ export class DropletButton extends DropletElement {
     }
   }
 
+  /** Routes programmatic focus to the inner native button, or to the inner link while `href` is set. The browser also delegates host focus automatically. */
   override focus (options?: FocusOptions): void {
     this.link?.control.focus(options);
   }

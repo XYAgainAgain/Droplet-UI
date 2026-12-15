@@ -31,6 +31,7 @@ export function Checkable<TBase extends Ctor<DropletElement>> (Base: TBase): TBa
 
     defaultCheckedValue: boolean | null = null;
 
+    /** Gets or sets the control's active state. It reflects the `checked` attribute. */
     get checked (): boolean {
       return this.hasAttribute('checked');
     }
@@ -39,6 +40,7 @@ export function Checkable<TBase extends Ctor<DropletElement>> (Base: TBase): TBa
       this.toggleAttribute('checked', Boolean(value));
     }
 
+    /** Gets or sets the submitted form value. The default is `"on"`. */
     get value (): string {
       return this.getAttribute('value') ?? 'on';
     }
@@ -62,6 +64,7 @@ export function Checkable<TBase extends Ctor<DropletElement>> (Base: TBase): TBa
       super.connectedCallback();
     }
 
+    /** Moves focus to the hidden native input on `droplet-checkbox` or `droplet-switch`. On `droplet-radio`, it focuses the inner `role="radio"` control. */
     override focus (options?: FocusOptions): void {
       this.formAnchor()?.focus(options);
     }

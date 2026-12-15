@@ -73,17 +73,17 @@ function pointerFocused (tooltip: Element): boolean {
  *
  * @element droplet-tooltip
  *
- * @slot - The trigger element the tooltip describes.
- * @slot content - Rich tooltip content. An alternative to the `text` attribute.
+ * @slot - The trigger element that the tooltip describes.
+ * @slot content - Rich bubble content. It replaces the `text` attribute.
  *
- * @attr {string} text - The tooltip text.
- * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} placement - Preferred side.
- * @attr {"small"|"medium"|"large"} size - Bubble size.
- * @attr {number} intensity - How far the opening animation overshoots, 0–1. Below 0.5 the overshoot fades, to almost none at 0. The opening itself always plays.
- * @attrset color
- * @attrset glass
+ * @attr {string} text - The tooltip text. The element observes this attribute live.
+ * @attr {"top"|"bottom"|"left"|"right"|"start"|"end"} [placement=top] - Preferred side for the bubble. When the viewport clips that side and the opposite side has room, it flips to the opposite side. `start` and `end` follow reading direction.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the bubble size scale.
+ * @attr {number} intensity - Controls how far the opening animation overshoots before it settles (0–1). When you omit it, the element behaves as at `0.5`. At `0.5` and above, the overshoot stays at full strength. Below `0.5`, the overshoot fades to almost none at `0`. The opening animation always plays. Reduced motion skips the animation.
+ * @attrset color-panel
+ * @attrset glass-floating
  *
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the glass rendering tier, effective quality, or lens scale changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and the lens scale. The `renderingTier` property describes the tiers. The migration guide lists the reasons.
  */
 export class DropletTooltip extends DropletIntensityElement {
 
@@ -254,6 +254,7 @@ export class DropletTooltip extends DropletIntensityElement {
     }
   }
 
+  /** Shows the bubble, then positions and tracks the trigger. Does nothing unless the element is connected. */
   show (): void {
     if (!this.isConnected) return;
 
@@ -299,6 +300,7 @@ export class DropletTooltip extends DropletIntensityElement {
     return bubble.matches(':popover-open');
   }
 
+  /** Hides the bubble and stops tracking the trigger. */
   hide (): void {
     clearTimeout(this.closeTimer);
 

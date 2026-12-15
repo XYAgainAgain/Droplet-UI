@@ -22,21 +22,21 @@ const MIRRORED_STYLES = [
  *
  * @element droplet-textarea
  *
- * @attr {string} value - The default value. The `value` property holds the live value.
- * @attr {string} placeholder - Placeholder text.
- * @attr {number} rows - Initial visible rows.
- * @attr {string} label - Accessible name for the field.
- * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disables the field and removes it from the tab order.
- * @attr {boolean} readonly - Makes the field read-only.
- * @attr {boolean} required - The field must have a value to submit.
- * @attr {number} minlength - Minimum length of a user-entered value.
- * @attr {number} maxlength - Maximum length of a user-entered value.
- * @attr {string} inputmode - Virtual keyboard hint.
- * @attr {string} enterkeyhint - Label hint for the virtual keyboard's Enter key.
- * @attr {string} autocomplete - Native autocomplete hint.
- * @attr {boolean} no-autofill - Disables browser and password-manager autofill for the field.
- * @attr {"small"|"medium"|"large"} size - Control size.
+ * @attr {string} [value=""] - Default text value. While clean, changing this attribute replaces the content, updates the submitted form value, and adjusts the height. The `value` property holds the live value.
+ * @attr {string} placeholder - Hint text that appears while the field is empty. The field paints it in the muted text token color.
+ * @attr {number} rows - Initial visible rows for the inner textarea. Auto-sizing still grows the field with content.
+ * @attr {string} label - Accessible name for the field. The control sets `aria-label` on the inner native textarea to this text.
+ * @attr {string} name - Form field name that submits with the value through `ElementInternals`.
+ * @attr {boolean} [disabled=false] - Disables the inner textarea, removes it from the tab order, and paints the surface with the platinum token.
+ * @attr {boolean} [readonly=false] - Makes the inner textarea read-only while keeping it focusable.
+ * @attr {boolean} required - Requires a value to submit. The control forwards this to the inner native textarea and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). An empty field reports `valueMissing`.
+ * @attr {number} minlength - Minimum length of user-entered text. The control forwards this to the inner native textarea and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). Shorter text reports `tooShort`.
+ * @attr {number} maxlength - Maximum length of user-entered text. The control forwards this to the inner native textarea and enforces constraint validation (`validity`, `checkValidity()`, `:invalid`, `:state(user-invalid)`). The inner textarea stops accepting text past this length.
+ * @attr {string} inputmode - Virtual keyboard hint that the control forwards to the inner textarea.
+ * @attr {string} enterkeyhint - Label hint for the virtual keyboard's Enter key. The control forwards it to the inner textarea.
+ * @attr {string} autocomplete - Native autocomplete hint that the control forwards to the inner textarea. The control ignores it while `no-autofill` is present.
+ * @attr {boolean} [no-autofill=false] - Suppresses browser and password-manager autofill. It sets `autocomplete="off"`, disables `autocorrect`, `autocapitalize`, and `spellcheck`, and sets the opt-out attributes common password managers respect.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale. Host width is 280, 320, or 380 px across `small`, `medium`, and `large`. Min-height is 76, 96, or 124 px. The control accepts `sm`, `md`, and `lg` and rewrites them in place, including on dynamic changes.
  * @attrset physics
  * @attrset idle
  *
@@ -56,15 +56,17 @@ const MIRRORED_STYLES = [
  * @prop {string} validationMessage - The current validation message. Read-only.
  * @prop {boolean} willValidate - Whether the field takes part in constraint validation. Read-only.
  *
- * @fires change - When the value is committed. This is the native `change` event.
- * @fires input - On every keystroke. This is the native `input` event, which bubbles and is composed.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires from the host when the user commits the value. It is a composed, bubbling `CustomEvent` because native `change` does not cross shadow boundaries.
+ * @fires {Event} input - Fires on every edit after the form value updates and the height adjusts. This is the native `input` event, which bubbles and crosses shadow boundaries.
+ * @fires {CustomEvent<{ tier: string | null, quality: string, lensScale: number, reason: string }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame after paint. The glass guard can lower the quality and the lens scale. `renderingTier` describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart textarea - The native textarea element.
- * @csspart ring - The forced-colors focus-ring fallback.
+ * @csspart droplet - Canvas from `DropletElement` that paints the soft body, fill, border, and focus ring.
+ * @csspart textarea - The inner native `<textarea>` element.
+ * @csspart ring - Forced-colors fallback for the focus ring. It stays transparent outside forced-colors mode because the canvas paints the ring.
  *
  * @cssprop [--droplet-textarea-max-height=240px] - Cap for the auto-grow height.
  * @cssprop [--droplet-fill] - Resting surface fill.
+ * @prop {string} value - Gets the live text value from the native textarea once it exists. Setting the value marks it dirty and updates the submitted form value. The setter fires no event. Setting the value also adjusts the height.
  */
 export class DropletTextarea extends DropletFormField {
 

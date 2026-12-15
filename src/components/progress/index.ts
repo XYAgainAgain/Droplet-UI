@@ -30,18 +30,20 @@ const PROGRESS_SIZES: Record<string, ProgressSize> = {
  *
  * @element droplet-progress
  *
- * @attr {number} value - Current value.
- * @attr {number} max - Maximum value. Default: 100.
- * @attr {boolean} indeterminate - Shows a busy blob instead of a value.
- * @attr {string} label - Accessible name for the bar.
- * @attr {"small"|"medium"|"large"} size - Bar size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Fill hue.
+ * @attr {number} [value=0] - Current value.
+ * @attr {number} [max=100] - Maximum value.
+ * @attr {boolean} indeterminate - Enables busy mode without a value. A soft blob travels along the track. With reduced motion, the blob stays centered.
+ * @attr {string} label - Accessible name for the progressbar.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the bar size and track height: `small` is 10px, `medium` is 14px, and `large` is 18px.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue for the fill.
  * @attrset color
  * @attrset intent
  * @attrset physics
  * @attrset idle
  *
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. The event bubbles, crosses shadow roots, and listeners cannot cancel it. It fires at most once per frame, after paints finish. The glass guard can lower the quality and lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
+ *
+ * @csspart droplet - The canvas from the `DropletElement` base.
  *
  * @cssprop [--droplet-accent] - Fill color.
  * @cssprop [--droplet-track] - Empty-track color.
@@ -105,6 +107,7 @@ export class DropletProgress extends DropletElement {
     this.trackH = this.body ? this.body.height : this.sizeConfig.track;
   }
 
+  /** Gets or sets the busy mode without a value. */
   get indeterminate (): boolean {
     return this.hasAttribute('indeterminate');
   }
@@ -286,6 +289,7 @@ export class DropletProgress extends DropletElement {
     this.readValue();
   }
 
+  /** Gets or sets the current value. */
   get value (): number {
     return parseFloat(this.getAttribute('value') ?? '') || 0;
   }

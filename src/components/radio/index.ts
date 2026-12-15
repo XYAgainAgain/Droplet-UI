@@ -26,30 +26,33 @@ import radioStyles          from './radio.css?inline';
  *
  * @element droplet-radio
  *
- * @slot - The label text shown beside the control.
+ * @slot - The visible label text beside the control. The control links it with `aria-labelledby` as the accessible name.
  *
- * @attr {boolean} checked - Whether this radio is selected.
- * @attr {boolean} disabled - Disables the control and removes it from the group's tab order.
- * @attr {boolean} required - Makes the whole group invalid (`valueMissing`) until one of its radios is selected.
- * @attr {string} name - Groups radios that share the same value under one root.
- * @attr {string} label - Accessible name when there is no slotted label.
- * @attr {string} value - Form value submitted while selected. Default: "on".
- * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Selected fill hue.
+ * @attr {boolean} [checked=false] - Whether this radio is selected. Selecting one deselects the rest of its group.
+ * @attr {boolean} [disabled=false] - Disables the radio. It dims the control, skips it during arrow navigation, and removes it from the group's tab order.
+ * @attr {boolean} [required=false] - Marks each enabled radio in the group invalid (`valueMissing`) while no radio in the group is checked, as native radios do. A form reset returns each radio to its markup state.
+ * @attr {string} form - Associates the radio with a form by id, as on native controls. Radios group by tree, name, and form owner, so the same name in two forms makes two groups.
+ * @attr {string} name - Group key for mutually exclusive radios. Radios with the same `name` under one document or shadow root form a group.
+ * @attr {string} label - Sets `aria-label` on the inner radio. Nonempty slotted text still names the radio, because it is referenced through `aria-labelledby`.
+ * @attr {string} [value=on] - The form value the radio submits while selected. Default: `"on"`.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale (28/32/38 px). The control accepts the `sm`, `md`, and `lg` aliases and canonicalizes them in place.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Selected fill hue from theme tokens. When unset, the control uses the theme accent.
  * @attrset color
  * @attrset intent
  * @attrset physics
- * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
+ * @attr {"none"} idle - Has no effect because this control never steps its main surface at rest. It has no resting ripple, flare, or drift under any feel, and `"none"` changes nothing. The control accepts it so shared markup and scopes stay valid.
  *
- * @fires change - When selection changes through user interaction.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires when the user selects this radio by click, `Space`/`Enter`, or arrow keys. It bubbles and crosses shadow roots.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame, after the paints. The glass guard can lower the quality and the lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart wrap - The label wrapper.
- * @csspart control - The focusable radio control.
+ * @csspart wrap - The label row that wraps the control and text. The whole row is clickable.
+ * @csspart control - The circular `role="radio"` element that carries focus.
+ * @csspart droplet - The canvas from `DropletElement` that paints the soft-body circle.
  *
  * @cssprop [--droplet-radio-size=32px] - Control size.
  * @cssprop [--droplet-on] - Selected fill color.
  * @cssprop [--droplet-radio-dot-color] - Center dot color.
+ * @prop {boolean} checked - Gets or sets the selected state. It reflects the `checked` attribute. Setting it to `true` on a connected radio deselects other connected radios in the group.
  */
 export class DropletRadio extends ScalePop(Checkable(DropletElement)) {
 

@@ -25,19 +25,20 @@ const TONE_ICONS: Record<string, IconName> = {
  *
  * @element droplet-alert
  *
- * @slot - The alert message.
+ * @slot - The alert message and body. A `<strong>` first line reads as a title.
  *
- * @attr {"info"|"success"|"warning"|"danger"} tone - The alert tone, which sets its color.
- * @attr {boolean} dismissible - Shows a dismiss button.
- * @attr {"small"|"medium"|"large"} size - Banner size.
+ * @attr {"info"|"success"|"warning"|"danger"} [tone=info] - Sets the alert tone, icon, and color. Each tone maps to a theme token: `info` uses azure, `success` uses mint, `warning` uses amber, and `danger` uses rose.
+ * @attr {boolean} dismissible - Shows a dismiss button with a ✕ icon. Activating it fires `dismiss` and removes the alert.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the banner size and density scale.
  * @attrset physics
  * @attrset idle
  *
- * @fires dismiss - When the alert is dismissed.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} dismiss - Fires when the user or `dismiss()` closes the alert. The event bubbles and crosses shadow roots.
+ * @fires {CustomEvent<{ tier: RenderingTier | null, quality: Quality, lensScale: number, reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. The event bubbles, crosses shadow roots, and listeners cannot cancel it. It fires at most once per frame, after paints finish. The glass guard can lower the quality and lens scale. The `renderingTier` property describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart box - The banner surface.
+ * @csspart box - The banner surface and layout box with `role="alert"`.
  * @csspart close - The dismiss button.
+ * @csspart droplet - The canvas from the `DropletElement` base.
  *
  * @cssprop [--tone] - The tone color for the fill wash and the edge.
  */
@@ -136,6 +137,7 @@ export class DropletAlert extends DropletElement {
     close.addEventListener('click', () => this.dismiss());
   }
 
+  /** Runs a quick left-right shake on the alert. */
   shake (): void {
     if (this.reducedMotion || !this.body) {
       return;
@@ -147,6 +149,7 @@ export class DropletAlert extends DropletElement {
     this.requestFrame();
   }
 
+  /** Fires `dismiss`, fades the alert, and removes the element. */
   dismiss (): void {
     emit(this, 'dismiss');
 

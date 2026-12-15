@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { documentationWarningsFailBuild } from './docs-drift.mjs';
+import { SHADOWING_FAILS, documentationWarningsFailBuild } from './docs-drift.mjs';
 
-test('allows up to three documentation warnings', () => {
-  for (const count of [0, 1, 2, 3]) {
-    assert.equal(documentationWarningsFailBuild(count), false);
-  }
+test('passes with zero documentation warnings', () => {
+  assert.equal(documentationWarningsFailBuild(0), false);
 });
 
-test('fails at four documentation warnings', () => {
-  assert.equal(documentationWarningsFailBuild(4), true);
+test('fails at one documentation warning', () => {
+  assert.equal(documentationWarningsFailBuild(1), true);
+});
+
+test('exports SHADOWING_FAILS as a boolean', () => {
+  assert.equal(typeof SHADOWING_FAILS, 'boolean');
 });

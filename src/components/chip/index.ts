@@ -19,25 +19,26 @@ import chipStyles        from './chip.css?inline';
  *
  * @slot - The chip label.
  *
- * @attr {boolean} selectable - Makes the chip a toggle button.
- * @attr {boolean} selected - Whether the chip is selected. Applies to selectable chips only.
- * @attr {boolean} removable - Shows a ✕ button that removes the chip.
- * @attr {boolean} disabled - Disables interaction.
- * @attr {"pill"|"square"} shape - Full pill (default) or rounded-square.
- * @attr {"small"|"medium"|"large"} size - Chip size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Selected fill hue.
+ * @attr {boolean} selectable - Makes the chip a toggle button with `aria-pressed`.
+ * @attr {boolean} selected - Sets the selected toggle state. Applies to `selectable` chips only.
+ * @attr {boolean} removable - Shows the ✕ remove button that removes the chip.
+ * @attr {boolean} disabled - Disables all interaction.
+ * @attr {"pill"|"square"} [shape=pill] - Sets the membrane silhouette. `square` uses a smaller rounded-rectangle radius that matches `droplet-button` and `droplet-badge`. Any other value or no value keeps the full pill. The element observes changes live.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Sets the capsule size: 30 px, 36 px, or 42 px tall.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Sets the selected fill hue. Uses the theme accent color when unset.
  * @attrset color
  * @attrset intent
  * @attrset physics
  * @attrset idle
  *
- * @fires change - When a selectable chip toggles.
- * @fires remove - Before a removable chip animates out. Cancelable.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} change - Fires when a `selectable` chip toggles its selection.
+ * @fires {CustomEvent<null>} remove - Fires before a `removable` chip exits. You can cancel it. Calling `preventDefault()` keeps the chip in the DOM. Otherwise the chip animates out, unless reduced motion is on.
+ * @fires {CustomEvent<{ tier: RenderingTier | null; quality: Quality; lensScale: number; reason: RenderingReason }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles and crosses shadow roots. You cannot cancel it. It fires at most once per frame, after painting. The glass guard can lower the effective quality and lens scale. The `renderingTier` property describes the tiers and values. The migration guide lists the reasons.
  *
- * @csspart chip - The capsule.
+ * @csspart chip - The capsule layout.
  * @csspart main - The label or toggle button.
  * @csspart remove - The ✕ remove button.
+ * @csspart droplet - The canvas from the `DropletElement` base.
  */
 export class DropletChip extends DropletElement {
 
@@ -326,6 +327,7 @@ export class DropletChip extends DropletElement {
     this.requestFrame();
   }
 
+  /** Gets or sets the selected toggle state. */
   get selected (): boolean {
     return this.hasAttribute('selected');
   }
@@ -334,8 +336,9 @@ export class DropletChip extends DropletElement {
     this.toggleAttribute('selected', !!value);
   }
 
+  /** Focuses the main button, or the remove button when the chip is not selectable. */
   override focus (options?: FocusOptions): void {
-    (this.main || this.removeButton)?.focus(options);
+    (this.hasAttribute('selectable') ? this.main : this.removeButton)?.focus(options);
   }
 
 }

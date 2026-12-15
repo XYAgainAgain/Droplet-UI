@@ -353,10 +353,12 @@ export abstract class DropletModal extends DropletIntensityElement {
     return wasTop;
   }
 
+  /** Focuses the dialog surface on `droplet-dialog` or the sheet on `droplet-drawer`. */
   override focus (options?: FocusOptions): void {
     this.surface?.focus(options);
   }
 
+  /** Gets or sets the open state. Setting `false` plays the closing motion before the `open` attribute clears. */
   get open (): boolean {
     return this.hasAttribute('open');
   }

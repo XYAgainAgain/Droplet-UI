@@ -249,8 +249,8 @@ export const PLAYGROUNDS = {
   'droplet-resizable': {
     inner: '<div class="pg-pane">One</div><div class="pg-pane">Two</div><div class="pg-pane">Three</div>',
     wrap: 'fill',
-    controls: [pick('direction', ['row', 'vertical', 'both'])],
-    aliases: { direction: { attr: 'direction', off: 'row' } },
+    controls: [pick('direction', ['horizontal', 'vertical', 'both'])],
+    aliases: { direction: { attr: 'direction', off: 'horizontal' } },
   },
 
   // Overlays

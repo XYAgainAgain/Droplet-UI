@@ -253,7 +253,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   glossKnob = MATTE.sharpness;
   glassHost: GlassHost | null = null;
 
-  /** How the glass renders; null when the material is not glass. */
+  /** Read-only. Reports the glass rendering tier. At `lens`, the shader of the canvas you supply to `registerBackdrop()` draws the glass and bends that canvas. At `refract`, Chromium bends the page behind the glass. At `mirror`, Firefox bends the marked elements behind the glass. At `blur`, the glass blurs the page without bending it. `tinted`, `frosted`, and `seaglass` also blur at `lens`, `refract`, and `mirror`. At `tint`, the glass paints its fill, rim, and glare without blur or refraction. At `opaque`, forced colors or reduced transparency hides the page behind the glass. The tier is `null` for a material other than glass or a `jelly-*` tag. The element fires `droplet-renderingchange` when the tier, effective quality, or lens scale changes. The glass guard can lower the effective quality and the lens scale. The event fires at most once per frame, after painting. It bubbles and crosses shadow roots. You cannot cancel it. Its `detail` contains `tier`, `quality`, `lensScale`, and `reason`. The migration guide lists the reasons. */
   get renderingTier (): RenderingTier | null {
     return this.glassHost?.tier ?? null;
   }
@@ -1874,7 +1874,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     if (this.body.mode === 'droplet') engine.prioritize(this);
   }
 
-  /** Sends a wave around the rim from `at`, and the wave rebounds. `at` is radians from the center (0 at the right, clockwise, the top by default) or a viewport point such as a PointerEvent. On a slider or range the thumb carries the wave, and a point picks the nearer thumb. It does nothing under reduced motion, on a `jelly-*` tag, or on a control with no stepped body (checkbox, radio, dots spinner). A feel with no `pokeWave` (gel, solid, goo) needs a `strength`, as in `ripple(undefined, 1)`. */
+  /** Sends a wave both ways around the rim from `at`. The fronts meet on the opposite side and rebound. The feel's `bounce`, `viscosity`, and `spread` govern the wave. For an angle, give `at` in radians from the center, clockwise from `0` on the right. The default angle points up. You can also pass a viewport point such as a `PointerEvent`. A press or keyboard activation launches a wave on a `liquid`, `plasma`, or `gas` control with a stepped body. A feel without `pokeWave`, such as `gel`, `solid`, or `goo`, requires a `strength`. For example, use `ripple(undefined, 1)`. The call has no effect if you pass a `strength` that is not a positive finite number. It has no effect under reduced motion, on `jelly-*` tags, or on controls without a stepped body. The checkbox box and radio dot have no stepped body. A spinner with `type="dots"` uses SVG and has no stepped body. On `droplet-slider`, the thumb carries the wave. On `droplet-range`, an angle sends a wave around both thumbs and a point selects the nearer thumb. */
   ripple (at: number | { x: number; y: number } = -Math.PI / 2, strength?: number): void {
     const given   = strength !== undefined;
     const targets = this.reducedMotion || !this.motionProfile.pressWave || (given && !(Number.isFinite(strength) && strength > 0)) ? [] : this.waveTargets().filter((target) => given || target.body.config.pokeWave > 0);

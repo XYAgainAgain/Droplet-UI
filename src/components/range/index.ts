@@ -45,31 +45,32 @@ const RANGE_SIZES = thumbSizes(220, 260, 320);
  *
  * @element droplet-range
  *
- * @attr {number} low - Lower bound of the selection.
- * @attr {number} high - Upper bound of the selection.
- * @attr {number} min - Minimum value. Default: 0.
- * @attr {number} max - Maximum value. Default: 100.
- * @attr {number} step - Step increment. Default: 1.
- * @attr {string} label - Accessible name for the control.
- * @attr {string} aria-valuetext - Spoken in place of the number on both thumbs. The control forwards it to each thumb, so update it when the values change.
- * @attr {string} low-valuetext - Spoken in place of the minimum thumb's number. Overrides `aria-valuetext`. It names the thumb, so describe the sorted values when low > high swaps the bounds.
- * @attr {string} high-valuetext - Spoken in place of the maximum thumb's number. Overrides `aria-valuetext`. It names the thumb, as `low-valuetext` does.
- * @attr {string} name - Form field name submitted with the value.
- * @attr {boolean} disabled - Disables the control and removes it from the tab order.
- * @attr {"small"|"medium"|"large"} size - Control size.
- * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent fill hue.
+ * @attr {number} low - Lower selected value. The control clamps it to `[min, max]`, snaps it to the step grid, and keeps it at or below `high`. Defaults to `min`.
+ * @attr {number} high - Upper selected value. The control clamps it to `[min, max]`, snaps it to the step grid, and keeps it at or above `low`. Defaults to `max`.
+ * @attr {number} [min=0] - Lower bound of the whole range. Changing it live re-clamps the current `low` and `high` values.
+ * @attr {number} [max=100] - Upper bound of the whole range. Changing it live re-clamps the current `low` and `high` values.
+ * @attr {number|"any"} [step=1] - Step increment from `min`. Drags, keyboard steps, and `low` and `high` values land on this grid like a native range. `step="any"` disables snapping so drags stay continuous. A non-positive or invalid step acts as `1`.
+ * @attr {string} label - Accessible name prefix for the two knobs. With `label="Price"`, they announce as `"Price minimum"` and `"Price maximum"`. Without it, they announce as `"Minimum"` and `"Maximum"`.
+ * @attr {string} aria-valuetext - Text both knobs announce in place of their numbers. The control forwards it to each knob, so update it as the values change. Without it or a per-thumb attribute, each knob announces its number.
+ * @attr {string} low-valuetext - Text the minimum knob announces in place of its number, such as `"$120"`. It overrides `aria-valuetext`. Update it on `input`. It names the knob, not the `low` attribute: when `low` exceeds `high`, the bounds swap, so describe the sorted values.
+ * @attr {string} high-valuetext - Text the maximum knob announces in place of its number. It overrides `aria-valuetext`. Update it on `input`. Like `low-valuetext`, it names the knob.
+ * @attr {string} name - Form field name. The form-associated element submits its value as `"low,high"`.
+ * @attr {boolean} [disabled=false] - Disables the control at 50% opacity and blocks pointer events. The knobs leave the tab order and gain `aria-disabled`.
+ * @attr {"small"|"medium"|"large"} [size=medium] - Control size scale: 220×30, 260×36, or 320×44 host, 9/12/14 px track, and 24/28/34 px knobs. `--droplet-range-width` overrides the width. The control accepts `sm`, `md`, and `lg` and rewrites them in place.
+ * @attr {"white"|"rose"|"amber"|"azure"|"mint"|"platinum"|"graphite"} variant - Accent hue for the interval fill and thumbs from theme tokens so dark mode adapts. Without a variant, the control uses the theme's `--droplet-color-background-accent`.
  * @attrset color
  * @attrset intent
  * @attrset physics
- * @attr {"none"} idle - Has no effect: this control has no resting motion under any feel. It exists so that controls can share markup.
+ * @attr {"none"} idle - Has no effect because this control has no resting ripple, flare, or drift under any feel. The control accepts it so shared markup and scopes stay valid. The thumbs still carry waves from `ripple()`.
  *
- * @fires input - Continuously while a bound changes.
- * @fires change - When a bound is committed.
- * @fires droplet-renderingchange - When the rendering tier, the effective quality, or the lens scale of the glass changes. The `renderingTier` property describes the values.
+ * @fires {CustomEvent<null>} input - Fires continuously as either bound changes from dragging or keyboard stepping. It bubbles and crosses shadow boundaries. Read `element.value` for the `"low,high"` string.
+ * @fires {CustomEvent<null>} change - Fires on pointer release after a drag or after each keyboard step. A canceled drag restores the starting values. It fires `input` only when that changes the value, and never fires `change`. It bubbles and crosses shadow boundaries.
+ * @fires {CustomEvent<{ tier: string | null, quality: string, lensScale: number, reason: string }>} droplet-renderingchange - Fires when the rendering tier, effective quality, or lens scale of the glass changes. It bubbles, crosses shadow roots, and is not cancelable. It fires at most once per frame after paint. The glass guard can lower the quality and the lens scale. `renderingTier` describes the tiers, and the migration guide lists the reasons.
  *
- * @csspart wrap - The positioning wrapper.
- * @csspart track - The track surface.
- * @csspart knob - Each draggable knob.
+ * @csspart wrap - Positioning container spanning the host.
+ * @csspart track - Drag-surface strip aligned with the painted track. It sets `touch-action: none` and extends the pointer target to 24 px tall. Pressing it grabs the nearest knob.
+ * @csspart knob - Two invisible `role="slider"` grab/focus targets over the painted thumbs, one per bound in low/high order.
+ * @csspart droplet - Canvas from `DropletElement` that paints the track, interval fill, and thumbs.
  *
  * @cssprop [--droplet-accent] - Selected-interval fill and thumb color.
  * @cssprop [--droplet-track] - Empty-track color.
@@ -658,10 +659,12 @@ export class DropletRange extends FormControl(DropletElement) implements DragHos
     }
   }
 
+  /** Read-only current interval serialized as `"low,high"`. Set values through the `low` and `high` attributes. */
   get value (): string {
     return this.val.join(',');
   }
 
+  /** Moves focus to the active knob, which is the most recently focused or dragged knob and starts on the high knob. */
   override focus (options?: FocusOptions): void {
     this.knobs?.[this.active]?.focus(options);
   }
