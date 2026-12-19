@@ -1,7 +1,7 @@
 // WGSL sources for the WebGPU lens pass. They mirror glsl.ts function for function and constant for constant, in the same
 // order, so a change to one is a mechanical change to the other; only the bindings, the texture row order, and field()'s struct differ
 import { DARK_FLOOR_LARGE, LIGHT_CEILING_LARGE } from '../fill.js';
-import { CORNER_SLOT, FILL_SLOT, GROW, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NORMAL_GAIN, REACH, TEXT_CAP, TEXT_FAR, TEXT_NEAR } from './glsl.js';
+import { CORNER_SLOT, FILL_SLOT, GROW, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_SLOT, MEMBER_VEC4S, NORMAL_GAIN, REACH, TEXT_CAP, TEXT_FAR, TEXT_NEAR } from './glsl.js';
 
 /** `uLens` is the pack's whole stride as `vec4f`s: the GLSL block, then the draw box at index `LENS_VEC4S`. */
 export const WGSL_LENS_VEC4S = LENS_VEC4S + 1;
@@ -93,15 +93,19 @@ struct Shape { inv: vec4f, center: vec2f, hb: vec2f, r: f32, n: f32, row: i32, p
 
 fn ownShape() -> Shape { return Shape(uLens[0], uLens[1].xy, uLens[2].xy, uLens[2].z, uLens[6].z, i32(uLens[6].w), uLens[7].w, uLens[${CORNER_SLOT}]); }
 
+fn memberAt(slot: i32, i: i32) -> f32 { return uLens[slot + i / 4][i % 4]; }
+
 fn shapeAt(i: i32) -> Shape {
   if (i == 0) { return ownShape(); }
-  let b = ${MATE_SLOT} + 4 * i - 3;
+  let b = ${MATE_SLOT + MEMBER_VEC4S - 4} + 4 * i;
   return Shape(uLens[b], uLens[b + 1].xy, uLens[b + 1].zw, uLens[b + 2].x, uLens[b + 2].y, i32(uLens[b + 2].z), uLens[b + 2].w, uLens[${CORNER_SLOT} + i]);
 }
 
+fn mateRow(i: i32) -> f32 { return uLens[${MATE_SLOT + MEMBER_VEC4S - 2} + 4 * i].z; }
+
 fn fillAt(i: i32) -> vec4f {
   if (i == 0) { return uLens[${FILL_SLOT}]; }
-  return uLens[${MATE_SLOT} + 4 * i];
+  return uLens[${MATE_SLOT + MEMBER_VEC4S - 1} + 4 * i];
 }
 
 fn tableAt(sh: Shape, u: f32) -> vec2f {
@@ -287,7 +291,7 @@ fn terms(sh: Shape, cn: Corner, p: vec2f, s: vec2f, arc: bool, hit: vec4f, at: v
 fn textGap(box: vec4f, p: vec2f) -> f32 { return length(max(max(box.xy - p, p - box.zw), vec2f(0.0))); }
 
 fn textAt(i: i32, sh: Shape, p: vec2f) -> vec2f {
-  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) { return vec2f(0.0); }
+  if (memberAt(${LIMIT_SLOT}, i) == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) { return vec2f(0.0); }
   let at = i32(sh.n);
   let count = textureLoad(uTable, vec2i(at, sh.row), 0).r;
   var s = vec2f(0.0);
@@ -512,26 +516,12 @@ fn merged(uv: vec2f, e: vec2f, css: vec2f) -> Merged {
   var none: Merged;
   let count = uLens[${MATE_SLOT}].x;
   var mates = i32(abs(count));
-  var f: array<f32, ${MATE_CAP + 1}>;
-  var g: array<vec2f, ${MATE_CAP + 1}>;
-  var id: array<f32, ${MATE_CAP + 1}>;
-  var txt: array<vec2f, ${MATE_CAP + 1}>;
-  for (var i = 0; i <= ${MATE_CAP}; i++) {
-    if (i > mates) { break; }
-    let sh = shapeAt(i);
-    let fi = field(sh, uv, e, css);
-    f[i] = fi.dist;
-    g[i] = fi.n;
-    id[i] = f32(sh.row);
-    let at = bodyAt(sh, uv);
-    txt[i] = textAt(i, sh, at);
-  }
-  // As in glsl.ts, a bridge keeps its shape inside itself
-  if (count < 0.0 && f[0] < 0.0) { mates = 0; }
-  for (var i = 1; i <= ${MATE_CAP}; i++) {
-    if (i > mates) { break; }
-    if (select(f[i] < f[0] - 2.0 * TIE, f[i] <= f[0] + TIE, id[i] < id[0])) { return none; }
-  }
+  let id0 = uLens[6].w;
+  var f0 = 0.0;
+  var g0 = vec2f(0.0);
+  var t0 = vec2f(0.0);
+  var next = 1;
+  var folded = false;
   var dist = 0.0;
   var n = vec2f(0.0);
   var fill = vec4f(0.0);
@@ -540,30 +530,49 @@ fn merged(uv: vec2f, e: vec2f, css: vec2f) -> Merged {
   var label = 0.0;
   var share = 0.0;
   var guard = vec4f(0.0);
-  var done = -1.0;
-  for (var r = 0; r <= ${MATE_CAP}; r++) {
-    if (r > mates) { break; }
-    var j = 0;
-    var next = 1e9;
-    for (var i = 0; i <= ${MATE_CAP}; i++) {
-      if (i <= mates && id[i] > done && id[i] < next) { next = id[i]; j = i; }
+  // As in glsl.ts, the lens's field first, then one member folded per pass in pack-index order
+  for (var r = 0; r <= mates + 1; r++) {
+    let own = r > 0 && !folded && (next > mates || id0 < mateRow(next));
+    var j = next;
+    if (r == 0 || own) { j = 0; }
+    var fj = f0;
+    var gj = g0;
+    var sj = t0;
+    if (!own) {
+      let sh = shapeAt(j);
+      let fi = field(sh, uv, e, css);
+      fj = fi.dist;
+      gj = fi.n;
+      sj = textAt(j, sh, bodyAt(sh, uv));
     }
-    done = next;
-    let fj = fillAt(j);
-    let sj = txt[j];
-    let pj = vec4f(fj.rgb * fj.a, fj.a);
-    let lj = uLens[${LIGHT_SLOT}][j];
-    let oj = select(uLens[${MATE_SLOT}][j], uLens[7].z, j == 0);
+    if (r == 0) {
+      f0 = fj;
+      g0 = gj;
+      t0 = sj;
+      // As in glsl.ts, a bridge keeps its shape inside itself
+      if (count < 0.0 && f0 < 0.0) { mates = 0; }
+      continue;
+    }
+    if (own) {
+      folded = true;
+    } else {
+      if (select(fj < f0 - 2.0 * TIE, fj <= f0 + TIE, mateRow(j) < id0)) { return none; }
+      next += 1;
+    }
+    let cj = fillAt(j);
+    let pj = vec4f(cj.rgb * cj.a, cj.a);
+    let lj = memberAt(${LIGHT_SLOT}, j);
+    let oj = select(memberAt(${MATE_SLOT}, j), uLens[7].z, j == 0);
     // As in glsl.ts, the text's shares by max
-    let kj = uLens[${LIMIT_SLOT}][j];
+    let kj = memberAt(${LIMIT_SLOT}, j);
     let ij = select(kj, 0.0, kj > 1.0);
     guard = addGuard(addGuard(guard, ij, sj.x), largeLimit(ij), sj.y);
     label = max(label, select(0.0, max(sj.x, sj.y), kj > 1.0));
     share = max(share, max(sj.x, sj.y));
-    if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
-    let h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
-    dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);
-    n = mix(g[j], n, h);
+    if (r == 1) { dist = fj; n = gj; fill = pj; light = lj; opacity = oj; continue; }
+    let h = clamp(0.5 + 0.5 * (fj - dist) / JOIN, 0.0, 1.0);
+    dist = mix(fj, dist, h) - JOIN * h * (1.0 - h);
+    n = mix(gj, n, h);
     fill = mix(pj, fill, h);
     light = mix(lj, light, h);
     opacity = mix(oj, opacity, h);

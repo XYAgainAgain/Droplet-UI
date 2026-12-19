@@ -1,13 +1,13 @@
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 
 import { engine } from '../../core/engine.js';
 import type { DropletElement } from '../../element/index.js';
 import { mount, raf, settle } from '../../testing/index.js';
 import '../../testing/define-all.js';
 
-import { INK_ATTRIBUTE, themeInk } from './ink.js';
+import { INK_ATTRIBUTE, INK_RGB, TEXT_SHADE_ATTRIBUTE, themeInk } from './ink.js';
 import { Outline } from './outline.js';
-import { backdropBehind, chargeGpu, chargePass, glassStyleChanged, lensDrawn, lensesDrawn, outlineChanged, outlineCovered, outlinesIn, publishOutline, registerBackdrop, takeGlassCost, unpublishOutline } from './registry.js';
+import { backdropBehind, chargeGpu, chargePass, glassStyleChanged, glassStyleGeneration, lensDrawn, lensesDrawn, outlineChanged, outlineCovered, outlinesIn, publishOutline, quietly, registerBackdrop, takeGlassCost, unpublishOutline } from './registry.js';
 import type { BackdropClip, BackdropFrame, BackdropHandle } from './registry.js';
 
 const engineState = engine as unknown as { running: boolean };
@@ -69,6 +69,17 @@ function record (canvas: HTMLCanvasElement, scope?: Element, during?: (frame: Ba
 const last = (recorder: Recorder): Recorder['frames'][number] | undefined => recorder.frames.at(-1);
 
 const CANVAS = '<canvas style="position:fixed;left:0;top:0;width:400px;height:300px"></canvas>';
+const PROBE = 'glass-quiet-probe';
+
+customElements.get(PROBE) ?? customElements.define(PROBE, class extends HTMLElement {
+  static observedAttributes = ['data-x'];
+
+  attributeChangedCallback (_: string, __: string | null, value: string | null): void {
+    if (value === 'color') this.style.color = 'red';
+    else if (value === 'nest') quietly(this, 'data-y', () => this.setAttribute('data-y', ''));
+  }
+});
+
 const box = (style: string): string => `<div style="position:fixed;${style};width:80px;height:40px;border-radius:12px"></div>`;
 
 describe('the backdrop registry', () => {
@@ -115,8 +126,14 @@ describe('the backdrop registry', () => {
     expect(outlineCovered(inside)).toBe(true);
     expect(outlineCovered(outside)).toBe(false);
 
+    const gen = glassStyleGeneration(document);
+
     backdrop.handle.unregister();
     expect(outlineCovered(inside)).toBe(false);
+
+    expect(gen).toBeGreaterThan(0);
+    record(host.firstElementChild as HTMLCanvasElement);
+    expect(glassStyleGeneration(document)).toBeGreaterThanOrEqual(gen);
   });
 
   test('a glass card takes the lens tier, and reports made inside render() reach its next frame and its ink', async () => {
@@ -341,7 +358,7 @@ describe('the backdrop registry', () => {
     const outline = plain(shell.firstElementChild!);
     let opacity = -1;
 
-    record(host.firstElementChild as HTMLCanvasElement, undefined, (frame) => { opacity = frame.lenses[0]?.opacity ?? -1; });
+    const backdrop = record(host.firstElementChild as HTMLCanvasElement, undefined, (frame) => { opacity = frame.lenses[0]?.opacity ?? -1; });
     await until(() => Math.abs(opacity - 0.5) < 1e-3);
 
     const fade = shell.animate([{ opacity: 1 }, { opacity: 0.2 }], { duration: 400, fill: 'forwards' });
@@ -351,6 +368,27 @@ describe('the backdrop registry', () => {
     await fade.finished;
     await until(() => Math.abs(opacity - 0.1) < 1e-3);
     expect(outlineCovered(outline)).toBe(true);
+
+    backdrop.animate = true;
+    backdrop.handle.request();
+    await new Promise((done) => setTimeout(done, 400));
+    const short = shell.animate([{ opacity: 1 }, { opacity: 0.6 }], { duration: 40, fill: 'forwards' });
+
+    short.finish();
+    await until(() => Math.abs(opacity - 0.3) < 1e-3);
+
+    await new Promise((done) => setTimeout(done, 400));
+    short.cancel();
+    (short.effect as KeyframeEffect).setKeyframes([{ opacity: 1 }, { opacity: 0.8 }]);
+    short.play();
+    short.finish();
+    await until(() => Math.abs(opacity - 0.4) < 1e-3);
+
+    backdrop.animate = false;
+    await until(() => !engineState.running);
+    // The first fill replaced the 400 ms fade, which an engine without replaceable animations keeps
+    short.cancel();
+    await until(() => Math.abs(opacity - 0.5) < 1e-3 || Math.abs(opacity - 0.1) < 1e-3);
   });
 
   test('a lens follows a glass dialog panel that fades in inside its shadow root', async () => {
@@ -464,6 +502,53 @@ describe('the backdrop registry', () => {
     expect(last(backdrop)!.lenses).toEqual([]);
   });
 
+  test('glass a class brings back from past the sight margin is covered again', async () => {
+    const host = track('<style>.away { left: 5000px !important }</style>' + CANVAS + '<div class="away" style="position:fixed;left:20px;top:20px;width:80px;height:40px"></div>');
+    const panel = host.children[2]!;
+    const outline = plain(panel);
+
+    record(host.children[1] as HTMLCanvasElement);
+    await settle(8);
+    expect(outlineCovered(outline)).toBe(false);
+
+    panel.classList.remove('away');
+    await until(() => outlineCovered(outline));
+  });
+
+  test('a query container that a sibling resizes restyles the glass inside it', async () => {
+    const host = track('<style>.q { border-radius: 2px } @container (max-width: 300px) { .q { border-radius: 12px } }</style>' + CANVAS
+      + '<div style="position:fixed;left:0;top:0;width:400px;display:flex"><div style="flex:1;container-type:inline-size"><div class="q" style="width:80px;height:40px"></div></div><div style="width:50px"></div></div>');
+    const row = host.children[2]!;
+    const outline = plain(row.firstElementChild!.firstElementChild!);
+
+    record(host.children[1] as HTMLCanvasElement);
+    await until(() => outlineCovered(outline) && outline.radius === 2);
+
+    (row.lastElementChild as HTMLElement).style.width = '150px';
+    await until(() => outline.radius === 12);
+
+    const q = row.firstElementChild!.firstElementChild!;
+    const sibling = row.lastElementChild as HTMLElement;
+    const resized = async (width: string): Promise<number> => {
+      await settle(4);
+
+      const gen = glassStyleGeneration(document);
+
+      sibling.style.width = width;
+      await settle(4);
+      return glassStyleGeneration(document) - gen;
+    };
+
+    row.append(q);
+    expect(await resized('60px')).toBe(0);
+
+    row.firstElementChild!.append(q);
+    expect(await resized('150px')).toBeGreaterThan(0);
+
+    unpublishOutline(outline);
+    expect(await resized('60px')).toBe(0);
+  });
+
   test('over a full-window canvas, a box half past the viewport edge stays covered and one fully past it does not', async () => {
     const host = track('<canvas style="position:fixed;inset:0;width:100vw;height:100vh"></canvas>' + box('left:-40px;top:20px') + box('left:-100px;top:100px'));
     const [half, gone] = [plain(host.children[1]!), plain(host.children[2]!)];
@@ -540,6 +625,118 @@ describe('the backdrop registry', () => {
     glassStyleChanged(document);
     await until(() => outline.radius === 2);
     expect(outline.radius).toBe(2);
+  });
+
+  test('a quiet write restyles nothing, a page change queued before it still does, and a text change inside glass walks its text', async () => {
+    const host = track(CANVAS + '<p style="position:fixed;left:20px;top:200px">far</p><div style="position:fixed;left:20px;top:20px;width:160px;height:40px"><span>Hi</span></div>');
+    const [, page, panel] = [...host.children] as HTMLElement[];
+    const outline = plain(panel!);
+
+    record(host.firstElementChild as HTMLCanvasElement);
+    await until(() => outlineCovered(outline) && outline.texts[0] === 1 && !engineState.running);
+
+    let gen = glassStyleGeneration(document);
+
+    quietly(panel!, 'style', () => panel!.style.setProperty('--droplet-shade', '0.5'));
+    page!.style.marginTop = '4px';
+    await settle(4);
+    expect(glassStyleGeneration(document)).toBe(gen);
+
+    page!.setAttribute('data-x', '');
+    quietly(panel!, 'style', () => panel!.style.setProperty('--droplet-shade', '0.25'));
+    await settle(4);
+    expect(glassStyleGeneration(document)).toBeGreaterThan(gen);
+
+    gen = glassStyleGeneration(document);
+    quietly(panel!, 'style', () => {
+      panel!.style.setProperty('--droplet-shade', '0.5');
+      panel!.classList.add('lit');
+    });
+    await settle(4);
+    expect(glassStyleGeneration(document)).toBeGreaterThan(gen);
+
+    const probe = panel!.appendChild(document.createElement(PROBE));
+
+    await settle(4);
+    gen = glassStyleGeneration(document);
+    quietly(probe, 'data-x', () => probe.setAttribute('data-x', 'color'));
+    await settle(4);
+    expect(glassStyleGeneration(document)).toBeGreaterThan(gen);
+
+    gen = glassStyleGeneration(document);
+    quietly(probe, 'data-x', () => probe.setAttribute('data-x', 'nest'));
+    await settle(4);
+    expect(glassStyleGeneration(document)).toBe(gen);
+    probe.remove();
+    await settle(4);
+
+    gen = glassStyleGeneration(document);
+
+    const width = outline.texts[4]! - outline.texts[2]!;
+
+    panel!.querySelector('span')!.firstChild!.textContent = 'Hello there';
+    await until(() => outline.texts[4]! - outline.texts[2]! > width + 10);
+    expect(glassStyleGeneration(document)).toBe(gen);
+  });
+
+  test('glass text glows in whole steps that restyle nothing, eases without repainting its host, and sleeps once it arrives', async () => {
+    const host = track(CANVAS + '<droplet-card material="glass" idle="none" style="position:fixed;left:20px;top:20px;width:200px;height:80px"><span>Glass<i></i></span></droplet-card>');
+    const card = host.querySelector('droplet-card') as DropletElement;
+    const span = card.querySelector('span')!;
+    const ink = themeInk(document);
+    let behind = [...INK_RGB[ink]] as [number, number, number];
+    const backdrop = record(host.firstElementChild as HTMLCanvasElement, undefined, (frame, handle) => {
+      for (const lens of frame.lenses) {
+        for (let j = 0; j < lens.outline.texts[0]!; j++) handle.reportBehind(lens.outline, behind, behind, j);
+      }
+      lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), frame.lenses.length);
+    });
+
+    backdrop.animate = true;
+    backdrop.handle.request();
+    await until(() => span.getAttribute(TEXT_SHADE_ATTRIBUTE)?.startsWith(`${ink} `) === true, 8000);
+
+    const frame = vi.spyOn(card, 'frame');
+    const gen = glassStyleGeneration(document);
+    const rendered = backdrop.frames.length;
+    const shades = new Set<string>();
+
+    await until(() => {
+      shades.add(span.style.getPropertyValue('--droplet-shade'));
+      return backdrop.frames.length > rendered + 60;
+    });
+    frame.mockRestore();
+
+    expect(frame.mock.calls.length).toBeLessThan(20);
+    expect(glassStyleGeneration(document)).toBe(gen);
+    for (const shade of shades) expect(Math.abs(Number(shade) * 20 - Math.round(Number(shade) * 20))).toBeLessThan(1e-6);
+
+    const child = span.querySelector('i')!;
+
+    expect(getComputedStyle(child).getPropertyValue('--droplet-shade').trim()).toBe('0');
+    expect(getComputedStyle(child).textShadow).toBe(getComputedStyle(span).textShadow);
+
+    backdrop.animate = false;
+    await until(() => !engineState.running, 8000);
+    expect(span.getAttribute(TEXT_SHADE_ATTRIBUTE)).toMatch(new RegExp(`^${ink} [1-4]$`));
+
+    behind = [...INK_RGB[ink === 'light' ? 'dark' : 'light']] as [number, number, number];
+    backdrop.animate = true;
+    backdrop.handle.request();
+    await settle(4);
+    backdrop.animate = false;
+    await until(() => !engineState.running, 8000);
+    expect(span.getAttribute(TEXT_SHADE_ATTRIBUTE) ?? 'none').toBe('none');
+    expect(span.style.getPropertyValue('--droplet-shade')).toBe('');
+  });
+
+  test('an opaque thumb beside a glass track publishes no outline', async () => {
+    const host = track('<droplet-switch material="glass" checked>On</droplet-switch>');
+    const toggle = host.firstElementChild as DropletElement;
+
+    await until(() => [...outlinesIn(document)].some((outline) => outline.owner === toggle), 8000);
+    await settle(4);
+    expect([...outlinesIn(document)].filter((outline) => outline.owner === toggle)).toHaveLength(1);
   });
 
   test('flattening is 0 over an even backdrop and under contrast="none", and full over black and white', async () => {

@@ -45,7 +45,24 @@ test('size-aware reach deepens a press inside a big body and leaves a 64 px body
   };
 
   expect(Math.abs(peak(60, 'droplet') / peak(240, 'droplet') - 1), 'a 60 Hz display converges on 240 Hz').toBeLessThan(0.07);
+  expect(Math.abs(peak(30, 'droplet') / peak(240, 'droplet') - 1), 'late frames stretch their steps and stay close').toBeLessThan(0.07);
   expect(Math.abs(peak(60, 'jelly') / peak(240, 'jelly') - 1), 'Jelly UI stepping stays rate-bound').toBeGreaterThan(0.15);
+
+  const substeps = (dt: number, tempo = 1, mode: 'droplet' | 'jelly' = 'droplet'): number => {
+    const body = new DropletBody({ ...small, config: { tempo } });
+    const step = body.updateMembrane.bind(body);
+    let count  = 0;
+
+    body.mode = mode;
+    body.updateMembrane = (h) => { count++; step(h); };
+    body.update(dt);
+
+    return count;
+  };
+
+  expect([1 / 240, 1 / 144, 1 / 60, 1 / 30, 0.033, 1].map((dt) => substeps(dt)), 'a late frame costs no more than a 60 Hz one').toEqual([1, 2, 4, 4, 4, 6]);
+  expect([substeps(1 / 60, 4), substeps(1 / 30, 4), substeps(1 / 30, 0.1)]).toEqual([16, 16, 1]);
+  expect([1 / 60, 1 / 30].map((dt) => substeps(dt, 1, 'jelly'))).toEqual([1, 2]);
 
   const wake = new DropletBody(small);
   const start = performance.now();
@@ -463,4 +480,90 @@ test('a body switched to jelly rebuilds a circular-cornered rest, and its rim wa
   expect(body.smoothing).toBe(0);
   expect(body.rim.perimeter).toBeCloseTo(length, 9);
   expect(body.rim.perimeter).toBeGreaterThan(smooth);
+});
+
+test('a body at an exact rest skips its step, and its motion stays bit-identical to one that steps every frame', () => {
+  class Stepping extends DropletBody {
+    override restsExactly (): boolean { return false; }
+  }
+
+  const config = { ...resolveConfig({ feel: 'liquid' }).config };
+  const fast = new DropletBody({ width: 62, height: 34, radius: 17, config });
+  const full = new Stepping({ width: 62, height: 34, radius: 17, config });
+
+  Object.assign(full.idleMotion, { ...fast.idleMotion, host: full });
+  const values = (body: DropletBody): unknown[] => [...Object.values(body.state), ...body.membrane.flatMap((p) => [p.d, p.v, p.z, p.zv]), body.stepCount];
+  const same = (): boolean => { const other = values(full); return values(fast).every((value, i) => Object.is(value, other[i])); };
+  const dts = [1 / 165, 1 / 60, 1 / 240, 0.033, 0, 1 / 120];
+  const membrane = fast.updateMembrane.bind(fast);
+  let calls = 0;
+  let skipped = 0;
+  let identical = true;
+
+  fast.updateMembrane = (h) => { calls++; membrane(h); };
+
+  const run = (frames: number, act: (body: DropletBody, i: number) => void = () => {}): void => {
+    for (let i = 0; i < frames; i++) {
+      const dt = dts[i % dts.length]!;
+
+      act(fast, i);
+      act(full, i);
+      const before = calls;
+
+      fast.update(dt);
+      full.update(dt);
+      if (calls === before) skipped++;
+      identical &&= same();
+    }
+  };
+
+  run(60);
+  expect.soft(skipped, 'a never-touched body skips almost every step').toBe(59);
+
+  run(120, (body, i) => body.idle(dts[i % dts.length]!, 1));
+  run(60);
+  run(30, (body, i) => { if (i === 0) body.pressAtLocal(4, 2, 1.12); if (i === 20) body.release(); });
+  run(120);
+  run(40, (body, i) => { body.leanAmount = i < 20 ? 0.5 : 0; body.lean = 1; });
+  fast.resize(70, 34, 17);
+  full.resize(70, 34, 17);
+  run(60);
+
+  expect(identical).toBe(true);
+
+  const disturbances: Array<[string, (body: DropletBody) => void]> = [
+    ['a zero-time step after a raised base area proves nothing', (body) => { body.baseArea *= 1.02; body.update(0); }],
+    ['an in-place move of the outermost point changes the area that drives pressure', (body) => {
+      body.membrane.reduce((tip, p) => (p.x > tip.x ? p : tip)).x += 0.5;
+    }],
+    ['a vanishing step rounds a slight pressure push to 0 and proves nothing for the next', (body) => {
+      body.config.tempo = 1;
+      body.baseArea *= 1 + 1e-6;
+      body.update(Number.MIN_VALUE);
+    }],
+    ['a non-enumerable pressure is part of the rest key', (body) => {
+      const pressure = body.config.pressure;
+
+      Object.defineProperty(body.config, 'pressure', { value: 0, enumerable: false, writable: true });
+      body.baseArea *= 1.02;
+      body.update(1 / 240);
+      body.update(1 / 240);
+      body.config.pressure = pressure;
+    }],
+  ];
+
+  for (const mode of ['droplet', 'jelly'] as const) for (const [name, disturb] of disturbances) {
+    const [still, stepping] = [new DropletBody({ width: 62, height: 34, radius: 17, config }), new Stepping({ width: 62, height: 34, radius: 17, config })];
+
+    for (const body of [still, stepping]) {
+      body.mode = mode;
+      body.update(1 / 240);
+      body.update(1 / 240);
+      disturb(body);
+      for (let i = 0; i < 30; i++) body.update(1 / 240);
+    }
+
+    expect.soft(still.membrane.some((p) => p.d !== 0), `${mode}: ${name}`).toBe(true);
+    expect.soft(values(still).every((value, i) => Object.is(value, values(stepping)[i])), `${mode}: ${name}`).toBe(true);
+  }
 });

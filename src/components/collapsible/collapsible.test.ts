@@ -5,6 +5,7 @@ import { mount, settle } from '../../testing/index.js';
 import { defineAll } from '../../register.js';
 import { installScopeBridge } from '../../cascade/index.js';
 import { DropletCollapsible, defineCollapsible } from './index.js';
+import { JellyCollapsible } from '../../compat/index.js';
 
 defineAll({ strict: false });
 
@@ -111,20 +112,42 @@ describe('droplet-collapsible contracts', () => {
     host.remove();
   });
 
-  it('emits one toggle for an open change made while disconnected', async () => {
+  it('does not emit for an open attribute on a parser-created element', async () => {
+    const host = document.createElement('div');
+    const seen = vi.fn();
+    host.addEventListener('toggle', seen);
+    host.innerHTML = '<droplet-collapsible open><span slot="header">H</span>B</droplet-collapsible>';
+    document.body.appendChild(host);
+    await settle();
+
+    const el = host.firstElementChild as DropletCollapsible;
+    expect(el.matches(':state(open)')).toBe(true);
+    expect(seen).not.toHaveBeenCalled();
+    host.remove();
+  });
+
+  it('keeps an open set before the first connect quiet, then emits for later changes', async () => {
     const el = document.createElement('droplet-collapsible') as DropletCollapsible;
     const seen = vi.fn();
     el.addEventListener('toggle', seen);
 
     el.open = true;
-    expect(seen).toHaveBeenCalledTimes(1);
-    expect(seen.mock.calls[0]![0].detail).toEqual({ open: true });
-
     document.body.appendChild(el);
     await settle();
-    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen).not.toHaveBeenCalled();
     expect(el.matches(':state(open)')).toBe(true);
+
     el.remove();
+    el.open = false;
+    expect(seen).toHaveBeenCalledTimes(1);
+    expect(seen.mock.calls[0]![0].detail).toEqual({ open: false });
+
+    JellyCollapsible.define({ strict: false });
+    const legacy = document.createElement('jelly-collapsible') as DropletCollapsible;
+    const heard = vi.fn();
+    legacy.addEventListener('toggle', heard);
+    legacy.open = true;
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 
   it('reads quality from the nearest scope and lets the element attribute win', async () => {

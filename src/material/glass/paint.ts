@@ -1,3 +1,4 @@
+import { traceRing } from '../../element/painter.js';
 import type { PointRing } from '../../element/painter.js';
 import type { Light } from '../../light/index.js';
 import { defaultRig } from '../../light/rig.js';
@@ -690,6 +691,32 @@ function drawSurface (target: CanvasRenderingContext2D, path: Path2D, points: Po
 // The rest layer's key for no label region; NaN would never match
 const NO_LABEL = 1e30;
 
+// Paths a caller hands over empty, for tracePath() to fill only where something draws with them
+const untraced = new WeakSet<Path2D>();
+let drewLast = true;
+
+export function deferredPath (): Path2D {
+  const path = new Path2D();
+
+  untraced.add(path);
+  return path;
+}
+
+/* The path, traced from `points` the first time it's needed */
+export function tracePath (path: Path2D, points: PointRing, tension: number): Path2D {
+  if (untraced.delete(path)) traceRing(path, points, tension);
+
+  return path;
+}
+
+/* False when the paintGlass() since the last read left its canvas untouched; true when none ran, so a missed call clears */
+export function glassDrew (): boolean {
+  const drew = drewLast;
+
+  drewLast = true;
+  return drew;
+}
+
 // True when the outline matches the last one painted; otherwise records it and spends the rest layer
 function unmoved (shade: GlassShade, { x, y, length }: PointRing): boolean {
   let same = shade.lastLength === length;
@@ -716,7 +743,9 @@ function unmoved (shade: GlassShade, { x, y, length }: PointRing): boolean {
    `handed` leaves the fill and light to the lens; `tension` is the curve traceRing() drew the path with; inside `label` the light takes `capped`, and with no label all of it does; `help` keeps `alpha` to the text */
 export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points: PointRing, fill: string, alpha: number, shade: GlassShade | undefined, span: GlassSpan | undefined, bounds: Bounds, gain: number, handed = false, sheen: Readonly<Sheen> | null = null, tension = 1, capped = gain, label: Readonly<Bounds> | null = null, help: Readonly<TextHelp> | null = null): void {
   // A handed surface with no span draws nothing; Firefox stalls its WebGL work when a never-drawn layer canvas is drawn each frame
-  if (handed && !(span && span.to !== span.from)) return;
+  drewLast = !(handed && !(span && span.to !== span.from));
+
+  if (!drewLast) return;
 
   const base = ctx.globalAlpha;
 
@@ -745,7 +774,7 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
           const lc    = layer.getContext('2d');
 
           if (!lc) {
-            drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
+            drawSurface(ctx, tracePath(path, points, tension), points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
             return;
           }
 
@@ -756,7 +785,7 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
           lc.clearRect(0, 0, w, h);
           lc.setTransform(m.a, 0, 0, m.d, m.e - x0, m.f - y0);
           // Each step takes the caller's alpha, as the live path applies it, so a faded body looks the same from either
-          drawSurface(lc, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
+          drawSurface(lc, tracePath(path, points, tension), points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
           key[0] = m.a;
           key[1] = m.d;
           key[2] = m.e;
@@ -794,5 +823,5 @@ export function paintGlass (ctx: CanvasRenderingContext2D, path: Path2D, points:
     }
   }
 
-  drawSurface(ctx, path, points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
+  drawSurface(ctx, tracePath(path, points, tension), points, fill, alpha, sheen, tension, span, bounds, gain, base, handed, capped, label, help);
 }

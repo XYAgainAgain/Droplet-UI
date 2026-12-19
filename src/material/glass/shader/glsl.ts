@@ -6,35 +6,38 @@ import { NORMAL_GAIN, REFERENCE_HEIGHT } from './reference.js';
 
 export { NORMAL_GAIN, REFERENCE_HEIGHT };
 
-/** `vec4`s in `uLens`; pack.test.ts lists each slot. */
-export const LENS_VEC4S = 38;
+/** Mates per packed lens at most: a bridge's limit, as pack.ts picks them. */
+export const MATE_CAP = 11;
 
-/** Mates per packed lens. */
-export const MATE_CAP = 3;
+/** `vec4`s of a run of one float per member, the lens's and then each mate's. */
+export const MEMBER_VEC4S = Math.ceil((MATE_CAP + 1) / 4);
 
 /** The smooth minimum's join radius `k`, CSS px: the Studio's `mergeRate` 0.05 of the reference height. */
 export const JOIN = 0.05 * REFERENCE_HEIGHT;
 
-/** The `uLens` slot that holds the mate count, then each mate's host opacity; the mates follow it. */
+/** The `uLens` slot of the member run that holds the mate count, then each mate's host opacity; the mates follow it, 4 `vec4`s each, in pack order. */
 export const MATE_SLOT = 14;
 
 /** The `uLens` slot of the fill a host left to the lens: sRGB-encoded color, then alpha. */
-export const FILL_SLOT = 27;
+export const FILL_SLOT = MATE_SLOT + MEMBER_VEC4S + 4 * MATE_CAP;
 
-/** The `uLens` slot of the light scales of the glare and Fresnel a host left to the lens: the lens's, then each mate's. */
-export const LIGHT_SLOT = 28;
+/** The `uLens` slot of the member run of the light scales of the glare and Fresnel a host left to the lens. */
+export const LIGHT_SLOT = FILL_SLOT + 1;
 
-/** The `uLens` slot of each member's ink limit on protected glass, the lens's then each mate's: light ink's luminance ceiling, minus dark ink's floor, `NO_INK` with no ink known, or 0 unprotected. */
-export const LIMIT_SLOT = 29;
+/** The `uLens` slot of the member run of each ink limit on protected glass: light ink's luminance ceiling, minus dark ink's floor, `NO_INK` with no ink known, or 0 unprotected. */
+export const LIMIT_SLOT = LIGHT_SLOT + MEMBER_VEC4S;
 
 /** The limit of a protected member whose ink is not known yet; above any ceiling, so the shaders can tell it apart. */
 export const NO_INK = 2;
 
 /** The `uLens` slots of each member's corners, the lens's then each mate's: the top and side transitions' turns in radians (0 for a circular arc), then their unit-radius lengths. */
-export const CORNER_SLOT = 30;
+export const CORNER_SLOT = LIMIT_SLOT + MEMBER_VEC4S;
 
 /** The `uLens` slots of the union of each member's text boxes in body px, min x and y, then max x and y: the lens's, then each mate's. */
-export const LABEL_SLOT = 34;
+export const LABEL_SLOT = CORNER_SLOT + MATE_CAP + 1;
+
+/** `vec4`s in `uLens`; pack.test.ts lists each slot. */
+export const LENS_VEC4S = LABEL_SLOT + MATE_CAP + 1;
 
 /** Off: no pixel in a text box moves toward an ink limit, on the lens or the canvas; the text's ink and shadow are the levers. The pack withholds the ink limit, so the shaders keep every read and binding. */
 export const TEXT_HELP = false;
@@ -138,14 +141,19 @@ struct Shape { vec4 inv; vec2 center; vec2 hb; float r; float n; int row; float 
 
 Shape ownShape() { return Shape(uLens[0], uLens[1].xy, uLens[2].xy, uLens[2].z, uLens[6].z, int(uLens[6].w), uLens[7].w, uLens[${CORNER_SLOT}]); }
 
+// Member i's float in the run at slot: the lens's at 0, then its mates'
+float memberAt(int slot, int i) { return uLens[slot + i / 4][i % 4]; }
+
 // The lens at 0, then its mates
 Shape shapeAt(int i) {
   if (i == 0) return ownShape();
-  int b = ${MATE_SLOT} + 4 * i - 3;
+  int b = ${MATE_SLOT + MEMBER_VEC4S - 4} + 4 * i;
   return Shape(uLens[b], uLens[b + 1].xy, uLens[b + 1].zw, uLens[b + 2].x, uLens[b + 2].y, int(uLens[b + 2].z), uLens[b + 2].w, uLens[${CORNER_SLOT} + i]);
 }
 
-vec4 fillAt(int i) { return i == 0 ? uLens[${FILL_SLOT}] : uLens[${MATE_SLOT} + 4 * i]; }
+float mateRow(int i) { return uLens[${MATE_SLOT + MEMBER_VEC4S - 2} + 4 * i].z; }
+
+vec4 fillAt(int i) { return i == 0 ? uLens[${FILL_SLOT}] : uLens[${MATE_SLOT + MEMBER_VEC4S - 1} + 4 * i]; }
 
 vec2 tableAt(Shape sh, float u) {
   float f = floor(u);
@@ -334,7 +342,7 @@ float textGap(vec4 box, vec2 p) { return length(max(max(box.xy - p, p - box.zw),
 // The share of normal text, then large text, protecting member i at body point p, from the text boxes after its row;
 // none while the pack withholds its limit, so no pixel near text flattens or clamps
 vec2 textAt(int i, Shape sh, vec2 p) {
-  if (uLens[${LIMIT_SLOT}][i] == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) return vec2(0.0);
+  if (memberAt(${LIMIT_SLOT}, i) == 0.0 || textGap(uLens[${LABEL_SLOT} + i], p) >= ${TEXT_FAR.toFixed(1)}) return vec2(0.0);
   int at = int(sh.n);
   float count = texelFetch(uTable, ivec2(at, sh.row), 0).r;
   vec2 s = vec2(0.0);
@@ -572,31 +580,12 @@ bool merged(vec2 uv, vec2 e, vec2 css, out Merged m) {
   m = Merged(0.0, vec2(0.0), vec4(0.0), 0.0, 1.0, vec4(0.0), 0.0, 0.0);
   float count = uLens[${MATE_SLOT}].x;
   int mates = int(abs(count));
-  float f[${MATE_CAP + 1}];
-  vec2 g[${MATE_CAP + 1}];
-  float id[${MATE_CAP + 1}];
-  vec2 txt[${MATE_CAP + 1}];
-  // One call site for the lens and its mates, so every member's field is the same arithmetic in every owner's draw
-  for (int i = 0; i <= ${MATE_CAP}; i++) {
-    if (i > mates) break;
-    Shape sh = shapeAt(i);
-    vec2 gi;
-    f[i] = field(sh, uv, e, css, gi);
-    g[i] = gi;
-    id[i] = float(sh.row);
-    vec2 at = bodyAt(sh, uv);
-    txt[i] = textAt(i, sh, at);
-  }
-  // A bridge (a negative count) keeps its shape inside itself, so a body it overlaps cannot swallow it
-  if (count < 0.0 && f[0] < 0.0) mates = 0;
-  for (int i = 1; i <= ${MATE_CAP}; i++) {
-    if (i > mates) break;
-    // The member with the smallest field draws the pixel, the lower index on a tie; the uneven margins make two
-    // owners that round apart both draw it rather than neither
-    if (id[i] < id[0] ? f[i] <= f[0] + TIE : f[i] < f[0] - 2.0 * TIE) return false;
-  }
-  // Folded in pack-index order, since the smooth minimum is not associative and every owner must get one field;
-  // the gradient, fill, and light take the fold's weights, so no step falls on the ownership line
+  float id0 = uLens[6].w;
+  float f0 = 0.0;
+  vec2 g0 = vec2(0.0);
+  vec2 t0 = vec2(0.0);
+  int next = 1;
+  bool folded = false;
   float dist = 0.0;
   vec2 n = vec2(0.0);
   vec4 fill = vec4(0.0);
@@ -607,29 +596,49 @@ bool merged(vec2 uv, vec2 e, vec2 css, out Merged m) {
   // Each ink's limit, and its text's share by max, not the fold's weights: beside a member's text its ink rules at full
   // strength, whatever a mate's distance or ink
   vec4 guard = vec4(0.0);
-  float done = -1.0;
-  for (int r = 0; r <= ${MATE_CAP}; r++) {
-    if (r > mates) break;
-    int j = 0;
-    float next = 1e9;
-    for (int i = 0; i <= ${MATE_CAP}; i++) {
-      if (i <= mates && id[i] > done && id[i] < next) { next = id[i]; j = i; }
+  // Pass 0 reads the lens's field for the ownership tests; each later pass folds one member in pack-index order, which the
+  // mates arrive in, as the smooth minimum is not associative. One field() call keeps every owner's arithmetic the same
+  for (int r = 0; r <= mates + 1; r++) {
+    bool own = r > 0 && !folded && (next > mates || id0 < mateRow(next));
+    int j = r == 0 || own ? 0 : next;
+    float fj = f0;
+    vec2 gj = g0;
+    vec2 sj = t0;
+    if (!own) {
+      Shape sh = shapeAt(j);
+      fj = field(sh, uv, e, css, gj);
+      sj = textAt(j, sh, bodyAt(sh, uv));
     }
-    done = next;
-    vec4 fj = fillAt(j);
-    vec2 sj = txt[j];
-    vec4 pj = vec4(fj.rgb * fj.a, fj.a);
-    float lj = uLens[${LIGHT_SLOT}][j];
-    float oj = j == 0 ? uLens[7].z : uLens[${MATE_SLOT}][j];
-    float kj = uLens[${LIMIT_SLOT}][j];
+    if (r == 0) {
+      f0 = fj;
+      g0 = gj;
+      t0 = sj;
+      // A bridge (a negative count) keeps its shape inside itself, so a body it overlaps cannot swallow it
+      if (count < 0.0 && f0 < 0.0) mates = 0;
+      continue;
+    }
+    if (own) {
+      folded = true;
+    } else {
+      // The member with the smallest field draws the pixel, the lower index on a tie; the uneven margins make two
+      // owners that round apart both draw it rather than neither
+      if (mateRow(j) < id0 ? fj <= f0 + TIE : fj < f0 - 2.0 * TIE) return false;
+      next += 1;
+    }
+    // The gradient, fill, and light take the fold's weights, so no step falls on the ownership line
+    vec4 cj = fillAt(j);
+    vec4 pj = vec4(cj.rgb * cj.a, cj.a);
+    float lj = memberAt(${LIGHT_SLOT}, j);
+    float oj = j == 0 ? uLens[7].z : memberAt(${MATE_SLOT}, j);
+    float kj = memberAt(${LIMIT_SLOT}, j);
     float ij = kj > 1.0 ? 0.0 : kj;
     guard = addGuard(addGuard(guard, ij, sj.x), largeLimit(ij), sj.y);
     label = max(label, kj > 1.0 ? max(sj.x, sj.y) : 0.0);
     share = max(share, max(sj.x, sj.y));
-    if (r == 0) { dist = f[j]; n = g[j]; fill = pj; light = lj; opacity = oj; continue; }
-    float h = clamp(0.5 + 0.5 * (f[j] - dist) / JOIN, 0.0, 1.0);
-    dist = mix(f[j], dist, h) - JOIN * h * (1.0 - h);
-    n = mix(g[j], n, h);
+    if (r == 1) { dist = fj; n = gj; fill = pj; light = lj; opacity = oj; continue; }
+    float h = clamp(0.5 + 0.5 * (fj - dist) / JOIN, 0.0, 1.0);
+    dist = mix(fj, dist, h) - JOIN * h * (1.0 - h);
+    n = mix(gj, n, h);
     fill = mix(pj, fill, h);
     light = mix(lj, light, h);
     opacity = mix(oj, opacity, h);

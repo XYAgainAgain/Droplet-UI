@@ -618,6 +618,8 @@ function gpuPool (device, ready) {
   let sized = '';
   let first = null;
   let disposed = false;
+  // One readback is in flight at a time, so its MAP_READ buffer is reused until the size changes
+  let staging = null;
   const module = device.createShaderModule({ code: POOL_WGSL });
   device.createRenderPipelineAsync({
     layout: 'auto',
@@ -666,7 +668,14 @@ function gpuPool (device, ready) {
       targets[0].group = first.group;
       const last = targets[targets.length - 1];
       const rowBytes = Math.ceil((last.w * 4) / 256) * 256;
-      const buffer = device.createBuffer({ size: rowBytes * 2 * last.h, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const bytes = rowBytes * 2 * last.h;
+      if (!staging || staging.busy || staging.size !== bytes) {
+        if (staging && !staging.busy) staging.buffer.destroy();
+        staging = { buffer: device.createBuffer({ size: bytes, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST }), size: bytes, busy: false };
+      }
+      const stage = staging;
+      const buffer = stage.buffer;
+      stage.busy = true;
       const encoder = device.createCommandEncoder();
       for (const t of targets) {
         const pass = encoder.beginRenderPass({ colorAttachments: [{ view: t.view, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }] });
@@ -686,13 +695,15 @@ function gpuPool (device, ready) {
         const data = new Uint8Array(width4 * 2 * last.h);
         for (let r = 0; r < 2 * last.h; r++) data.set(mapped.subarray(r * rowBytes, r * rowBytes + width4), r * width4);
         buffer.unmap();
-        buffer.destroy();
+        if (staging === stage) stage.busy = false;
+        else buffer.destroy();
         p.buffer = null;
         p.ms = performance.now() - t0;
         landed(p, data);
       }, () => {
         if (p.buffer !== buffer) return;
         buffer.destroy();
+        if (staging === stage) staging = null;
         p.buffer = null;
         landed(p, null);
       });
@@ -701,11 +712,14 @@ function gpuPool (device, ready) {
     poll: () => null,
     free (p) {
       p.buffer?.destroy();
+      if (p.buffer && staging?.buffer === p.buffer) staging = null;
       p.buffer = null;
     },
     dispose () {
       disposed = true;
       pipeline = null;
+      if (staging && !staging.busy) staging.buffer.destroy();
+      staging = null;
       for (const t of targets) {
         t.texture.destroy();
         t.uniform.destroy();

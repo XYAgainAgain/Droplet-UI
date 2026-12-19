@@ -4,7 +4,7 @@ import { DARK_FLOOR, LIGHT_CEILING } from './fill.js';
 import { lightLevel } from './paint.js';
 import { backdropBehind } from './registry.js';
 import type { BackdropClip, BackdropFrame } from './registry.js';
-import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, NO_INK, TEXT_HELP } from './shader/glsl.js';
+import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, MEMBER_VEC4S, NO_INK, TEXT_HELP } from './shader/glsl.js';
 
 /** Floats per packed lens: the `uLens` block, then the draw box in CSS uv. */
 export const LENS_STRIDE = LENS_VEC4S * 4 + 4;
@@ -20,6 +20,8 @@ const CUT = 0.5;
 
 // A mate counts while the bounding boxes' gap is under the join radius; its pull is 0 there, and a neck forms only under half
 const REACH = JOIN;
+// Nearest group mates a lens that is not a bridge keeps, beside every bridge in reach
+const GROUP_MATES = 3;
 // CSS px the folded field can sink below the nearest member's, by mate count: the most each owner's draw box grows
 const NECK = [0];
 
@@ -32,7 +34,7 @@ const FAR: readonly number[] = [1e6, 1e6, 1e6, 1e6];
 const darkest: [number, number, number] = [0, 0, 0];
 const brightest: [number, number, number] = [1, 1, 1];
 
-/** One frame's lenses as uniform blocks, plus the displacement rows they read; grown by doubling and never shrunk. A lens in a group carries up to `MATE_CAP` mates: the nearest packed members of its group at its depth whose bounding boxes lie within `JOIN` CSS px of its own. */
+/** One frame's lenses as uniform blocks, plus the displacement rows they read; grown by doubling and never shrunk. A bridge takes every mate in reach at its depth, up to `MATE_CAP`. */
 export class LensPack {
 
   data = new Float32Array(LENS_STRIDE * 4);
@@ -359,43 +361,52 @@ export class LensPack {
     return true;
   }
 
-  /* Picks the nearest members of the lens's group at its depth, nearest first and the lower index on a tie; a bridge pairs with every lens at its depth */
+  /* Picks the lens's mates: for a bridge every lens at its depth, otherwise every bridge and then the nearest members of its group */
   private choose (index: number, view: DOMRectReadOnly): void {
-    const group = this.groups[index]!;
-    const bridge = this.bridges[index] === 1;
     let found = 0;
 
-    if (group !== 0 || this.bridged) {
-      const b = 4 * index;
-
-      for (let j = 0; j < this.count; j++) {
-        if (j === index || this.depths[j] !== this.depths[index]) continue;
-        if (!(bridge || this.bridges[j] === 1 || (group !== 0 && this.groups[j] === group))) continue;
-
-        const c = 4 * j;
-        const gx = Math.max(0, this.bounds[c]! - this.bounds[b + 2]!, this.bounds[b]! - this.bounds[c + 2]!) * view.width;
-        const gy = Math.max(0, this.bounds[c + 1]! - this.bounds[b + 3]!, this.bounds[b + 1]! - this.bounds[c + 3]!) * view.height;
-        const gap = Math.hypot(gx, gy);
-
-        if (!(gap < REACH)) continue;
-
-        let k = Math.min(found, MATE_CAP - 1);
-
-        if (found === MATE_CAP && !(gap < this.gaps[k]!)) continue;
-
-        for (; k > 0 && gap < this.gaps[k - 1]!; k--) {
-          this.near[k] = this.near[k - 1]!;
-          this.gaps[k] = this.gaps[k - 1]!;
-        }
-
-        this.near[k] = j;
-        this.gaps[k] = gap;
-        found = Math.min(found + 1, MATE_CAP);
-      }
+    if (this.groups[index] !== 0 || this.bridged) {
+      if (this.bridged) found = this.gather(index, view, 0, MATE_CAP, true);
+      if (this.bridges[index] !== 1) found += this.gather(index, view, found, Math.min(GROUP_MATES, MATE_CAP - found), false);
     }
 
     this.counts[index] = found;
     for (let m = 0; m < found; m++) this.chosen[index * MATE_CAP + m] = this.near[m]!;
+  }
+
+  /* Writes the nearest lenses in reach into near and gaps from `from`, the lower index on a tie, and returns how many, at most `cap`:
+     with `bridging` the lenses a bridge pairs with, otherwise the lens's group members that are not bridges */
+  private gather (index: number, view: DOMRectReadOnly, from: number, cap: number, bridging: boolean): number {
+    const group = this.groups[index]!;
+    const bridge = this.bridges[index] === 1;
+    const b = 4 * index;
+    let found = 0;
+
+    for (let j = 0; j < this.count && cap > 0; j++) {
+      if (j === index || this.depths[j] !== this.depths[index]) continue;
+      if (bridging ? !(bridge || this.bridges[j] === 1) : this.bridges[j] === 1 || group === 0 || this.groups[j] !== group) continue;
+
+      const c = 4 * j;
+      const gx = Math.max(0, this.bounds[c]! - this.bounds[b + 2]!, this.bounds[b]! - this.bounds[c + 2]!) * view.width;
+      const gy = Math.max(0, this.bounds[c + 1]! - this.bounds[b + 3]!, this.bounds[b + 1]! - this.bounds[c + 3]!) * view.height;
+      const gap = Math.hypot(gx, gy);
+
+      if (!(gap < REACH)) continue;
+      if (found === cap && !(gap < this.gaps[from + cap - 1]!)) continue;
+
+      let k = from + Math.min(found, cap - 1);
+
+      for (; k > from && gap < this.gaps[k - 1]!; k--) {
+        this.near[k] = this.near[k - 1]!;
+        this.gaps[k] = this.gaps[k - 1]!;
+      }
+
+      this.near[k] = j;
+      this.gaps[k] = gap;
+      found = Math.min(found + 1, cap);
+    }
+
+    return found;
   }
 
   /* Keeps a mate only when it picked this lens too: a member gives up the pixels a mate's field wins, so that mate must evaluate it there */
@@ -411,31 +422,37 @@ export class LensPack {
     }
 
     this.counts[index] = kept;
+
+    for (let m = 1; m < kept; m++) {
+      const j = this.chosen[index * MATE_CAP + m]!;
+      let k = index * MATE_CAP + m;
+
+      for (; k > index * MATE_CAP && this.chosen[k - 1]! > j; k--) this.chosen[k] = this.chosen[k - 1]!;
+      this.chosen[k] = j;
+    }
   }
 
-  /* Copies the chosen mates into the lens's mate slots and grows its draw box by the neck */
+  /* Copies the chosen mates into the lens's mate slots, in pack order as the shaders fold them, and grows its draw box by the neck */
   private mate (index: number, view: DOMRectReadOnly): void {
     const bridge = this.bridges[index] === 1;
     const found = this.counts[index]!;
 
-    this.outlines[index]!.mates = 0;
-
-    for (let m = 0; m < found; m++) this.near[m] = this.chosen[index * MATE_CAP + m]!;
+    this.outlines[index]!.mates = found;
 
     if (found === 0) {
       return;
     }
 
     const d = this.data;
-    const at = index * LENS_STRIDE + 4 * MATE_SLOT;
+    const base = index * LENS_STRIDE;
+    const at = base + 4 * MATE_SLOT;
 
     // A negative count marks a bridge, which the shaders read as its sign
     d[at] = bridge ? -found : found;
-    this.outlines[index]!.mates = found;
 
     for (let m = 0; m < found; m++) {
-      const from = this.near[m]! * LENS_STRIDE;
-      const to = at + 4 + 16 * m;
+      const from = this.chosen[index * MATE_CAP + m]! * LENS_STRIDE;
+      const to = base + 4 * (MATE_SLOT + MEMBER_VEC4S) + 16 * m;
 
       d.copyWithin(to, from, from + 6);
       d[to + 6] = d[from + 8]!;
@@ -445,10 +462,10 @@ export class LensPack {
       d[to + 10] = d[from + 27]!;
       d[to + 11] = d[from + 31]!;
       d.copyWithin(to + 12, from + 4 * FILL_SLOT, from + 4 * FILL_SLOT + 4);
-      d[index * LENS_STRIDE + 4 * LIGHT_SLOT + 1 + m] = d[from + 4 * LIGHT_SLOT]!;
-      d[index * LENS_STRIDE + 4 * LIMIT_SLOT + 1 + m] = d[from + 4 * LIMIT_SLOT]!;
-      d.copyWithin(index * LENS_STRIDE + 4 * (CORNER_SLOT + 1 + m), from + 4 * CORNER_SLOT, from + 4 * CORNER_SLOT + 4);
-      d.copyWithin(index * LENS_STRIDE + 4 * (LABEL_SLOT + 1 + m), from + 4 * LABEL_SLOT, from + 4 * LABEL_SLOT + 4);
+      d[base + 4 * LIGHT_SLOT + 1 + m] = d[from + 4 * LIGHT_SLOT]!;
+      d[base + 4 * LIMIT_SLOT + 1 + m] = d[from + 4 * LIMIT_SLOT]!;
+      d.copyWithin(base + 4 * (CORNER_SLOT + 1 + m), from + 4 * CORNER_SLOT, from + 4 * CORNER_SLOT + 4);
+      d.copyWithin(base + 4 * (LABEL_SLOT + 1 + m), from + 4 * LABEL_SLOT, from + 4 * LABEL_SLOT + 4);
       d[at + 1 + m] = d[from + 30]!;
     }
 

@@ -165,3 +165,115 @@ test('loop() called from outside while the engine sleeps queues one frame', asyn
   expect(state.running).toBe(false);
   handle.remove();
 });
+
+test('a resting body awake only for caustics runs once a caustic step, and a wake or light motion runs it every tick', async () => {
+  await settle();
+  const runs = { caustic: 0, moving: 0 };
+  let moving = false;
+  const caustic: DropletComponent = { frame () { runs.caustic++; this.causticsPlaying = true; this.lightMoving = moving; return false; } };
+  const glow: DropletComponent = { frame () { runs.moving++; this.lightMoving = true; return false; } };
+  const period = 1000 / engine.causticHz;
+  const t = (Math.floor(performance.now() / period) + 10) * period;
+
+  engine.wake(caustic);
+  engine.wake(glow);
+  loop(t + 1);
+  loop(t + 5);
+  loop(t + 9);
+  expect.soft(runs).toEqual({ caustic: 1, moving: 3 });
+
+  loop(t + period + 1);
+  loop(t + period + 5);
+  expect.soft(runs.caustic).toBe(2);
+  expect.soft(engine.causticStep()).toBe(Math.floor(performance.now() / period));
+
+  engine.wake(caustic);
+  loop(t + period + 9);
+  expect.soft(runs.caustic).toBe(3);
+
+  moving = true;
+  loop(t + 2 * period + 1);
+  loop(t + 2 * period + 5);
+  expect.soft(runs.caustic).toBe(5);
+
+  engine.drop(caustic);
+  engine.drop(glow);
+});
+
+test('a frame that drops itself or throws gets no queue placement, and a wake after it runs it again', async () => {
+  await settle();
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  let mode: 'drop' | 'throw' | 'drop-then-wake' | 'nested' = 'drop';
+  let runs = 0;
+  const self: DropletComponent = {
+    frame () {
+      runs++;
+      this.causticsPlaying = true;
+      this.lightMoving = true;
+      if (mode === 'throw') throw new Error('frame');
+      engine.drop(self);
+      if (mode === 'drop-then-wake') engine.wake(self);
+      if (mode === 'nested') loop(t + 2);
+      return true;
+    },
+  };
+  const period = 1000 / engine.causticHz;
+  let t = (Math.floor(performance.now() / period) + 10) * period;
+  const ticks = (): void => { loop(t + 1); loop(t + 5); loop(t + period + 1); t += 2 * period; };
+
+  engine.wake(self);
+  ticks();
+  expect.soft(runs).toBe(1);
+
+  mode = 'throw';
+  engine.wake(self);
+  ticks();
+  expect.soft(runs).toBe(2);
+  expect.soft(error).toHaveBeenCalledTimes(1);
+
+  mode = 'drop-then-wake';
+  engine.wake(self);
+  ticks();
+  expect.soft(runs).toBe(5);
+
+  mode = 'nested';
+  const other: DropletComponent = { frame: () => false };
+  engine.wake(self);
+  engine.wake(other);
+  ticks();
+  expect.soft(runs).toBe(6);
+
+  engine.drop(self);
+  error.mockRestore();
+});
+
+test('due caustic bodies past one tick\'s budget carry over, none twice in a tick, and frames read the tick\'s step', async () => {
+  await settle();
+  const spin = (ms: number): void => { const end = performance.now() + ms; while (performance.now() < end) { /* busy */ } };
+  const ran: string[][] = [];
+  const steps: number[] = [];
+  const make = (name: string): DropletComponent => ({
+    frame () { ran.at(-1)!.push(name); steps.push(engine.causticStep()); spin(3); this.causticsPlaying = true; return false; },
+  });
+  const bodies = ['a', 'b', 'c', 'd', 'e', 'f'].map(make);
+  const period = 1000 / engine.causticHz;
+  const t = (Math.floor(performance.now() / period) + 10) * period;
+  const tick = (now: number): void => { ran.push([]); loop(now); };
+
+  for (const body of bodies) engine.wake(body);
+  tick(t + 1);
+  tick(t + 5);
+  tick(t + 9);
+  expect.soft(ran.flat()).toHaveLength(6);
+
+  ran.length = 0;
+  steps.length = 0;
+  for (let i = 0; i < 6; i++) tick(t + period + 1 + 4 * i);
+
+  expect.soft(ran[0]!.length).toBeLessThan(6);
+  expect.soft(ran.every((names) => new Set(names).size === names.length)).toBe(true);
+  expect.soft(ran.flat().sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  expect.soft(new Set(steps)).toEqual(new Set([Math.floor((t + period + 1) * engine.causticHz / 1000)]));
+
+  for (const body of bodies) engine.drop(body);
+});

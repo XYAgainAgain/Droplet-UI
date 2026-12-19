@@ -446,7 +446,8 @@ describe('knob stability sweep', () => {
 
   test.each(pairs)('%s × %s', (a, b) => {
     for (const [va, vb] of [[0, 0], [0, 1], [1, 0], [1, 1]] as const) {
-      for (const dt of [1 / 240, 1 / 60, 1 / 30]) {
+      // 4/58 s takes the longest substep a late frame can: MAX_STEP in body.ts
+      for (const dt of [1 / 240, 1 / 60, 1 / 30, 4 / 58]) {
         const { rescued, rested } = settles({ [a]: va, [b]: vb }, dt);
 
         expect(rescued, `${a}=${va} ${b}=${vb} at ${Math.round(1 / dt)} Hz went unstable`).toBe(false);
@@ -460,7 +461,7 @@ describe('knob stability sweep', () => {
       const knobs: Knobs = { softness: mask & 1, intensity: (mask >> 1) & 1, viscosity: (mask >> 2) & 1, bounce: (mask >> 3) & 1, spread: (mask >> 4) & 1 };
       const raw = { pressSize: mask & 32 ? 4 : 1 };
 
-      for (const dt of [1 / 60, 1 / 30]) {
+      for (const dt of [1 / 60, 1 / 30, 4 / 58]) {
         const { rescued, rested } = settles(knobs, dt, raw);
 
         expect(rescued, `${JSON.stringify({ ...knobs, ...raw })} at ${Math.round(1 / dt)} Hz went unstable`).toBe(false);

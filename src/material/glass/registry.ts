@@ -19,7 +19,18 @@ interface Store {
   outlines: Set<Outline>;
   measure: { queue(): void; remove(): void };
   frame: AfterFrameHandle;
+  sight: IntersectionObserver | null;
+  // Frames the sight observer last saw past its margin, and those back from it, whose text may have changed unwalked
+  far: Set<Element>;
+  back: Set<Element>;
+  textSeen: number;
+  // Round-robin over the near outlines: each clean measure walks one outline's text, for changes inside a shadow root
+  turn: number;
+  near: number;
 }
+
+// CSS px past the viewport an outline stays measured: wider than a lens layer's overscan
+const SIGHT_MARGIN = 320;
 
 // Created with a document's first outline and dropped with its last
 const stores = new WeakMap<Document, Store>();
@@ -52,18 +63,60 @@ export function publishOutline (outline: Outline): void {
   let store = stores.get(doc);
 
   if (!store) {
-    store = {
+    const view = doc.defaultView;
+    const made: Store = {
       doc,
       outlines: new Set(),
       measure:  watchMeasure(doc, () => measure(doc)),
       frame:    engine.afterFrame(() => false),
+      sight:    null,
+      far:      new Set(),
+      back:     new Set(),
+      textSeen: -1,
+      turn:     0,
+      near:     0,
     };
-    stores.set(doc, store);
+
+    if (view && 'IntersectionObserver' in view) {
+      const margin = `${SIGHT_MARGIN}px`;
+
+      try {
+        made.sight = new view.IntersectionObserver((entries) => sighted(made, entries), { root: doc, rootMargin: margin, scrollMargin: margin } as IntersectionObserverInit);
+      } catch {
+        // No document root: every outline stays measured
+      }
+    }
+
+    stores.set(doc, store = made);
   }
 
   store.outlines.add(outline);
   joined.set(outline, store);
+  store.sight?.observe(outline.frame);
   store.measure.queue();
+
+  const set = backdrops.get(doc);
+
+  if (set) set.scriptsUntil = performance.now() + SCRIPT_WATCH;
+}
+
+// A box clipped by a scroller near the viewport stays near; only one past the margin rests
+function sighted (store: Store, entries: IntersectionObserverEntry[]): void {
+  let back = false;
+
+  for (const entry of entries) {
+    const bounds = entry.rootBounds;
+    const r = entry.boundingClientRect;
+    const far = !entry.isIntersecting && !(bounds && r.right >= bounds.left && r.left <= bounds.right && r.bottom >= bounds.top && r.top <= bounds.bottom);
+
+    if (far) store.far.add(entry.target);
+    else if (store.far.delete(entry.target)) {
+      store.back.add(entry.target);
+      back = true;
+    }
+  }
+
+  if (back) store.measure.queue();
 }
 
 export function unpublishOutline (outline: Outline): void {
@@ -77,9 +130,26 @@ export function unpublishOutline (outline: Outline): void {
   store.outlines.delete(outline);
   uncover(outline);
 
+  const clip = clippings.get(outline);
+  const set = backdrops.get(store.doc);
+
+  if (clip && set && clip.set === set) {
+    for (const node of clip.queries) unquery(set, node);
+
+    clip.set = null;
+    clip.queries = [];
+  }
+
+  if (![...store.outlines].some((other) => other.frame === outline.frame)) {
+    store.sight?.unobserve(outline.frame);
+    store.far.delete(outline.frame);
+    store.back.delete(outline.frame);
+  }
+
   if (store.outlines.size === 0) {
     store.measure.remove();
     store.frame.remove();
+    store.sight?.disconnect();
     stores.delete(store.doc);
   } else {
     store.frame.request();
@@ -123,6 +193,10 @@ function measure (doc: Document): void {
 
   // With a backdrop registered, its triggers say when a computed radius can have changed
   const restyle = !set || set.radiusSeen !== set.styleGen;
+  // Text and label boxes sit in frame px, so only a restyle, a text change, or a transition inside glass moves them
+  const rewalk = !set || restyle || set.textGen !== store.textSeen || shiftsGlass(set);
+  const turn = store.near > 0 ? store.turn % store.near : -1;
+  let near = 0;
 
   let changed = false;
   let clipped = false;
@@ -151,7 +225,13 @@ function measure (doc: Document): void {
       continue;
     }
 
-    const moved = outline.measureFrame(restyle);
+    // Glass past the margin can't show; the sight observer queues a measure as it nears
+    if (!restyle && store.far.has(outline.frame)) {
+      continue;
+    }
+
+    const index = near++;
+    const moved = outline.measureFrame(restyle, rewalk || index === turn || store.back.has(outline.frame));
     const cut = set ? clipOf(set, outline) : false;
 
     if (moved || cut) {
@@ -167,7 +247,15 @@ function measure (doc: Document): void {
   if (set) {
     set.boxes.clear();
     set.radiusSeen = set.styleGen;
+    store.textSeen = set.textGen;
   }
+
+  // Coverage skipped these while far, even when a restyle measured them
+  const returned = store.back.size > 0;
+
+  store.near = near;
+  store.turn += 1;
+  store.back.clear();
 
   if (changed) {
     store.frame.request();
@@ -175,7 +263,7 @@ function measure (doc: Document): void {
     if (set) store.measure.queue();
   }
   // A page at rest under an animating renderer measures every frame and covers nothing
-  if (changed || clipped || restyle) oweCover(doc);
+  if (changed || clipped || restyle || returned) oweCover(doc);
 }
 
 /* Reads the boxes of the outline's clipping ancestors; true when the box they leave moved */
@@ -183,15 +271,19 @@ function clipOf (set: Backdrops, outline: Outline): boolean {
   let clip = clippings.get(outline);
 
   if (!clip) {
-    clip = { set: null, seen: -1, ancestors: [], axes: [], left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+    clip = { set: null, seen: -1, ancestors: [], axes: [], queries: [], left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
     clippings.set(outline, clip);
   }
 
   if (clip.set !== set || clip.seen !== set.styleGen) {
+    // A list counted by an earlier registry is dropped uncounted
+    const was = clip.set === set ? clip.queries : [];
+
     clip.set = set;
     clip.seen = set.styleGen;
     clip.ancestors.length = 0;
     clip.axes.length = 0;
+    clip.queries = [];
 
     // An out-of-flow box escapes the clips between it and its containing block
     let skip = roleOf(set, outline.owner) & (FIXED | ABSOLUTE);
@@ -200,6 +292,9 @@ function clipOf (set: Backdrops, outline: Outline): boolean {
       if (node.nodeType !== 1 || node === set.doc.documentElement) continue;
 
       const role = roleOf(set, node as Element);
+
+      // A container resized by its other content restyles the glass it queries, with no glass box moving
+      if (role & QUERIES) clip.queries.push(node as Element);
 
       if (skip & FIXED ? !(role & HOLDS_FIXED) : skip & ABSOLUTE ? !(role & HOLDS_ABSOLUTE) : false) continue;
 
@@ -210,6 +305,16 @@ function clipOf (set: Backdrops, outline: Outline): boolean {
       clip.ancestors.push(node as Element);
       clip.axes.push(role & 3);
     }
+
+    // Counted before the old list is released: a count that touched 0 would observe again, and observing fires a restyle
+    for (const node of clip.queries) {
+      const count = set.queried.get(node) ?? 0;
+
+      if (count === 0) set.sizes?.observe(node);
+      set.queried.set(node, count + 1);
+    }
+
+    for (const node of was) unquery(set, node);
   }
 
   let left = -Infinity;
@@ -245,12 +350,25 @@ function clipOf (set: Backdrops, outline: Outline): boolean {
   return true;
 }
 
+function unquery (set: Backdrops, node: Element): void {
+  const count = set.queried.get(node) ?? 0;
+
+  if (count > 1) {
+    set.queried.set(node, count - 1);
+    return;
+  }
+
+  set.queried.delete(node);
+  set.sizes?.unobserve(node);
+}
+
 // Bits of roleOf(): 1 and 2 are the clipped axes (x, y)
 const FIXED = 4;
 const ABSOLUTE = 8;
 const HOLDS_FIXED = 16;
 const HOLDS_ABSOLUTE = 32;
 const STICKY = 64;
+const QUERIES = 128;
 
 function axesOf (set: Backdrops, el: Element): number {
   return roleOf(set, el) & 3;
@@ -287,7 +405,8 @@ function roleOf (set: Backdrops, el: Element): number {
 
   role = axes
     | (style.position === 'fixed' ? FIXED : style.position === 'absolute' ? ABSOLUTE : style.position === 'sticky' ? STICKY : 0)
-    | (holdsFixed ? HOLDS_FIXED | HOLDS_ABSOLUTE : !none && style.position !== 'static' ? HOLDS_ABSOLUTE : 0);
+    | (holdsFixed ? HOLDS_FIXED | HOLDS_ABSOLUTE : !none && style.position !== 'static' ? HOLDS_ABSOLUTE : 0)
+    | (!none && /size/.test(style.containerType ?? '') ? QUERIES : 0);
 
   set.axes.set(el, role);
 
@@ -558,8 +677,23 @@ interface Backdrops {
   lightGen: number;
   // Elements with a transition or animation running over glass, with how many each runs
   moving: Map<Element, number>;
+  // The same for every other element, which can shift glass or the text inside it but change no style glass reads
+  shifting: Map<Element, number>;
+  // Rises on each change that can move text inside glass without a restyle
+  textGen: number;
+  // ms: until when, and from when, measures look for Web Animations
+  scriptsUntil: number;
+  scriptsAt: number;
+  observer: MutationObserver | null;
+  mutated: (records: MutationRecord[]) => void;
+  // Records taken during quiet writes, and how deep they nest; the outermost hands the page's records to mutated()
+  held: MutationRecord[];
+  quiet: number;
   // Web Animations over glass, which fire no start or end event
   scripted: Set<Animation>;
+  // Every Web Animation the scan found over glass, with what it last saw; finish, cancel, and remove restyle through `replayed`
+  heard: Map<Animation, Heard>;
+  replayed: () => void;
   // Viewport CSS px and the root's scroll offset, read with the outlines
   viewW: number;
   viewH: number;
@@ -570,8 +704,16 @@ interface Backdrops {
   // Each sticky ancestor's top and bottom insets, CSS px or NaN for auto, valid for one style generation
   stickies: Map<Element, [number, number]>;
   axesSeen: number;
+  // Size query containers over glass under the size observer, with how many outlines sit in each
+  queried: Map<Element, number>;
   // Each clipping ancestor's padding box, valid for one measure
   boxes: Map<Element, Box>;
+}
+
+interface Heard {
+  state: AnimationPlayState;
+  time: number | string | null;
+  effect: AnimationEffect | null;
 }
 
 interface Box {
@@ -587,9 +729,12 @@ interface Clipping extends Box {
   seen: number;
   ancestors: Element[];
   axes: number[];
+  queries: Element[];
 }
 
 const backdrops = new WeakMap<Document, Backdrops>();
+// Where a document's next registry starts its styleGen, so a cache keyed on an earlier registry's value never matches
+const generations = new WeakMap<Document, number>();
 const covering = new WeakMap<Outline, Cover>();
 const clippings = new WeakMap<Outline, Clipping>();
 
@@ -603,6 +748,10 @@ const BEHIND_STEP = 2 / 255;
 const REPORT_REACH = 8;
 // The backdrop contrast at which flattening is full: past 4.5:1 it competes with the label as hard as AA allows
 const FLATTEN_FULL = Math.log(4.5);
+// Hz measures look for Web Animations at, except for SCRIPT_WATCH ms after a publish or a restyling mutation, when each
+// measure looks, since an overlay's fade starts later
+const SCRIPT_HZ = 15;
+const SCRIPT_WATCH = 300;
 
 
 /** Hands `render` the covered glass outlines at most once a frame, from the engine's after-phase. The library never reads the canvas. `frame.quality` is the glass guard's quality cap, and `frame.lensScale` is its lens scale. */
@@ -774,19 +923,62 @@ function backdropsOf (doc: Document): Backdrops {
   };
   // A text change can move a box but not change a computed style, unless the text is a style sheet's
   const mutated = (records: MutationRecord[]): void => {
-    if (records.some((record) => record.type !== 'characterData' || record.target.parentNode?.nodeName === 'STYLE')) restyle();
-    else queueMeasures(set!);
+    let style = false;
+    let text = false;
+
+    for (const record of records) {
+      if (record.type === 'characterData') {
+        if (record.target.parentNode?.nodeName === 'STYLE') style = true;
+        else text ||= inGlass(set!, record.target);
+      } else if (record.type !== 'attributes' || record.attributeName !== 'style' || moves(set!, record.target as Element) || inGlass(set!, record.target)) {
+        // An inline style restyles only its element and what it holds, so one neither in glass nor around it changes nothing glass reads
+        style = true;
+      }
+
+      if (style) break;
+    }
+
+    if (text) set!.textGen += 1;
+    if (!style) {
+      queueMeasures(set!);
+      return;
+    }
+
+    set!.scriptsUntil = performance.now() + SCRIPT_WATCH;
+    restyle();
   };
   const ended = (event: Event): void => {
-    settleMotion(set!, event.target);
-    restyle();
+    const target = event.target as Element | null;
+
+    settleMotion(set!, target);
+    settleCount(set!.shifting, target);
+
+    if (target?.nodeType === 1 && !moves(set!, target) && !inGlass(set!, target)) queueMeasures(set!);
+    else restyle();
   };
   const begin = (event: Event): void => {
     const target = event.target as Element;
 
-    if (target?.nodeType !== 1 || !moves(set!, target)) return;
+    if (target?.nodeType !== 1) return;
+
+    if (!moves(set!, target)) {
+      set!.shifting.set(target, (set!.shifting.get(target) ?? 0) + 1);
+      return;
+    }
 
     set!.moving.set(target, (set!.moving.get(target) ?? 0) + 1);
+    restyle();
+    for (const backdrop of set!.list) backdrop.engine.request();
+  };
+  // A scroller in glass, or glass that scrolls, moves its text with no mutation
+  const scrolled = (event: Event): void => {
+    const target = event.target as Node | null;
+
+    if (target?.nodeType === 1 && inGlass(set!, target, true)) set!.textGen += 1;
+  };
+  const replayed = (): void => {
+    if (backdrops.get(doc) !== set) return;
+
     restyle();
     for (const backdrop of set!.list) backdrop.engine.request();
   };
@@ -811,23 +1003,32 @@ function backdropsOf (doc: Document): Backdrops {
   doc.addEventListener('animationstart', begin, true);
   doc.addEventListener('transitioncancel', ended, true);
   doc.addEventListener('animationcancel', ended, true);
+  doc.addEventListener('scroll', scrolled, { capture: true, passive: true });
 
   const notch = slotOf(doc);
 
   set = {
-    doc, sizes,
+    doc, sizes, mutated, replayed,
+    observer:    mutations,
+    held:        [],
+    quiet:       0,
     list:        [],
     measure:     watchMeasure(doc, () => measureCanvases(doc)),
     lensScale:   notch.lensScale,
     cap:         notch.cap,
     coverOwed:   false,
-    styleGen:    0,
+    styleGen:    generations.get(doc) ?? 0,
     radiusSeen:  -1,
     qualitySeen: -1,
     lightsSeen:  -1,
     lightGen:    -1,
     moving:      new Map(),
+    shifting:    new Map(),
+    textGen:     0,
+    scriptsUntil: performance.now() + SCRIPT_WATCH,
+    scriptsAt:   -Infinity,
     scripted:    new Set(),
+    heard:       new Map(),
     viewW:       Infinity,
     viewH:       Infinity,
     scrollX:     0,
@@ -835,6 +1036,7 @@ function backdropsOf (doc: Document): Backdrops {
     axes:        new Map(),
     stickies:    new Map(),
     axesSeen:    -1,
+    queried:     new Map(),
     boxes:       new Map(),
     unwatch:     () => {
       mutations?.disconnect();
@@ -849,6 +1051,8 @@ function backdropsOf (doc: Document): Backdrops {
       doc.removeEventListener('animationstart', begin, true);
       doc.removeEventListener('transitioncancel', ended, true);
       doc.removeEventListener('animationcancel', ended, true);
+      doc.removeEventListener('scroll', scrolled, true);
+      for (const animation of set!.heard.keys()) unhear(set!, animation);
     },
   };
   backdrops.set(doc, set);
@@ -897,6 +1101,7 @@ function unregister (backdrop: Backdrop): void {
     set.measure.remove();
     set.unwatch();
     backdrops.delete(set.doc);
+    generations.set(set.doc, set.styleGen + 1);
   } else {
     // Another backdrop may take the lenses this one held
     oweCover(set.doc);
@@ -983,8 +1188,13 @@ function measureCanvases (doc: Document): void {
     return;
   }
 
+  const now = performance.now();
+
   // Here, not at the mutation: an overlay's outline publishes after its open attribute, and its fade starts later still
-  findScripted(set);
+  if (now < set.scriptsUntil || now >= set.scriptsAt) {
+    set.scriptsAt = now + 1000 / SCRIPT_HZ;
+    findScripted(set);
+  }
 
   const lights = set.lightsSeen !== set.styleGen || set.lightGen !== lightGeneration();
 
@@ -1073,7 +1283,12 @@ function cover (set: Backdrops): void {
   for (const outline of outlines) owners.add(outline.owner);
   for (const backdrop of set.list) backdrop.reach = backdrop.scope ? reachOf(backdrop.scope) : -1;
 
+  const far = stores.get(doc)?.far;
+
   for (const outline of outlines) {
+    // Glass past the sight margin, which its last measure left uncovered
+    if (far?.has(outline.frame) && !covering.has(outline)) continue;
+
     const depth = depthOf(outline.owner);
     const prior = covering.get(outline)?.backdrop ?? null;
 
@@ -1804,6 +2019,79 @@ function suspend (backdrop: Backdrop): void {
   oweCover(backdrop.set.doc);
 }
 
+const glassOwners = new Set<Element>();
+
+/* True when `node` sits inside an outline's owner, or with `self` is one, through slots and shadow roots */
+function inGlass (set: Backdrops, node: Node, self = false): boolean {
+  const outlines = stores.get(set.doc)?.outlines;
+
+  if (!outlines?.size) return false;
+
+  glassOwners.clear();
+  for (const outline of outlines) glassOwners.add(outline.owner);
+
+  for (let at: Node | null = self ? node : flatParent(node); at; at = flatParent(at)) {
+    if (glassOwners.has(at as Element)) return true;
+  }
+
+  return false;
+}
+
+// A transition or animation running inside glass can move its text on any frame
+function shiftsGlass (set: Backdrops): boolean {
+  for (const target of set.shifting.keys()) {
+    if (inGlass(set, target)) return true;
+  }
+
+  return false;
+}
+
+/** Runs `write`, one change of `attribute` on `el` that no measure reads, such as a text glow, out of the document observer's sight. Only that change's record is dropped; every other record counts, a custom element's reaction to it included. */
+export function quietly (el: Element, attribute: string, write: () => void): void {
+  const set = backdrops.get(el.ownerDocument);
+  const observer = set?.observer;
+
+  if (!set || !observer) {
+    write();
+    return;
+  }
+
+  const held = set.held;
+
+  for (const record of observer.takeRecords()) held.push(record);
+
+  // A reaction can write quietly too; its drain takes this write's record into `held`, so the search starts here
+  const start = held.length;
+
+  set.quiet += 1;
+
+  try {
+    write();
+  } finally {
+    for (const record of observer.takeRecords()) held.push(record);
+
+    // The write's record queues before any custom element reaction to it runs
+    for (let i = start; i < held.length; i++) {
+      if (held[i]!.target === el && held[i]!.attributeName === attribute) {
+        held.splice(i, 1);
+        break;
+      }
+    }
+
+    if (--set.quiet === 0) {
+      const page = held.splice(0);
+
+      // An empty list would still queue a measure
+      if (page.length && backdrops.get(set.doc) === set) set.mutated(page);
+    }
+  }
+}
+
+/* Rises with each change that can move a computed style in `doc`; -1 with no backdrop, when nothing counts them */
+export function glassStyleGeneration (doc: Document): number {
+  return backdrops.get(doc)?.styleGen ?? -1;
+}
+
 // A transition on an outline's owner, a registered canvas, or an ancestor of either can move glass or its lens
 function moves (set: Backdrops, target: Element): boolean {
   for (const outline of stores.get(set.doc)?.outlines ?? NONE) {
@@ -1818,11 +2106,15 @@ function moves (set: Backdrops, target: Element): boolean {
 }
 
 function settleMotion (set: Backdrops, target: EventTarget | null): void {
-  const count = set.moving.get(target as Element);
+  settleCount(set.moving, target);
+}
+
+function settleCount (counts: Map<Element, number>, target: EventTarget | null): void {
+  const count = counts.get(target as Element);
 
   if (count === undefined) return;
-  if (count > 1) set.moving.set(target as Element, count - 1);
-  else set.moving.delete(target as Element);
+  if (count > 1) counts.set(target as Element, count - 1);
+  else counts.delete(target as Element);
 }
 
 // A removed element may never fire its end event, and an infinite one never does
@@ -1831,11 +2123,16 @@ function stillMoving (set: Backdrops): boolean {
     if (!target.isConnected || !moves(set, target)) set.moving.delete(target);
   }
 
+  for (const target of set.shifting.keys()) {
+    if (!target.isConnected) set.shifting.delete(target);
+  }
+
   for (const animation of set.scripted) {
     if (playing(animation) && targetOf(animation)?.isConnected) continue;
 
     set.scripted.delete(animation);
-    // Its last frame's opacity and box still need a read
+    hear(set, animation);
+    // Its last frame's opacity and box need a read
     set.styleGen += 1;
     queueMeasures(set);
   }
@@ -1843,7 +2140,7 @@ function stillMoving (set: Backdrops): boolean {
   return set.moving.size > 0 || set.scripted.size > 0;
 }
 
-/* Adds running Web Animations on a glass frame or its flat-tree ancestors; CSS transitions and animations come through their events */
+/* Finds new Web Animations on a glass frame or its flat-tree ancestors; CSS transitions and animations come through their events */
 function findScripted (set: Backdrops): void {
   let found = false;
 
@@ -1856,15 +2153,33 @@ function findScripted (set: Backdrops): void {
       const animations = node.nodeType === 1 ? (node as Partial<Element>).getAnimations?.() : undefined;
 
       for (const animation of animations ?? []) {
-        if (set.scripted.has(animation) || 'transitionProperty' in animation || 'animationName' in animation || !playing(animation)) continue;
+        if ('transitionProperty' in animation || 'animationName' in animation) continue;
 
-        set.scripted.add(animation);
+        walked.add(animation);
+
+        if (set.scripted.has(animation)) continue;
+
+        // One that ran its course between scans applies through its fill, so it restyles once; its events tell of a replay
+        if (playing(animation)) set.scripted.add(animation);
+        else if (same(set.heard.get(animation), animation)) continue;
+
+        hear(set, animation);
         found = true;
       }
     }
   }
 
+  // Cancelled, replaced, or no longer over glass: its last fill needs one more read
+  for (const animation of set.heard.keys()) {
+    if (walked.has(animation)) continue;
+
+    unhear(set, animation);
+    set.scripted.delete(animation);
+    found = true;
+  }
+
   read.clear();
+  walked.clear();
 
   if (!found) return;
 
@@ -1874,6 +2189,31 @@ function findScripted (set: Backdrops): void {
 }
 
 const read = new Set<Node>();
+const walked = new Set<Animation>();
+const SETTLES = ['finish', 'cancel', 'remove'] as const;
+
+function hear (set: Backdrops, animation: Animation): void {
+  if (!set.heard.has(animation)) for (const type of SETTLES) animation.addEventListener(type, set.replayed);
+
+  set.heard.set(animation, { state: animation.playState, time: timeOf(animation), effect: animation.effect });
+}
+
+function unhear (set: Backdrops, animation: Animation): void {
+  for (const type of SETTLES) animation.removeEventListener(type, set.replayed);
+
+  set.heard.delete(animation);
+}
+
+function same (heard: Heard | undefined, animation: Animation): boolean {
+  return !!heard && heard.state === animation.playState && heard.time === timeOf(animation) && heard.effect === animation.effect;
+}
+
+// A scroll timeline's time is a CSSNumericValue, a new object on each read
+function timeOf (animation: Animation): number | string | null {
+  const time = animation.currentTime;
+
+  return time === null || typeof time === 'number' ? time : String(time);
+}
 
 function playing (animation: Animation): boolean {
   return animation.playState === 'running' || animation.pending;

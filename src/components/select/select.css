@@ -129,7 +129,7 @@
   transform: rotate(180deg);
 }
 
-/* The panel only fades; frame() unfolds the canvas surface, so rows never scale */
+/* The panel only fades; frame() unfolds the canvas surface, so rows never scale. The offsets mirror PANEL_MARGIN in index.ts */
 .panel {
   position:           absolute;
   inset-inline-start: 0;
@@ -170,6 +170,7 @@
   pointer-events: none;
 }
 
+/* The radius mirrors PANEL_RADIUS in index.ts */
 .panel-mask {
   position:      relative;
   z-index:       1;
@@ -182,6 +183,7 @@
   will-change:   clip-path;
 }
 
+/* The padding mirrors PANEL_PAD in index.ts */
 .list {
   margin:     0;
   padding:    8px;

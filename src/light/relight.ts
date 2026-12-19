@@ -28,6 +28,8 @@ interface Scheduler {
   dirty: Set<Relightable>;
   visible: Set<Relightable>;
   margin: Set<Relightable>;
+  // Stopped animating while out of view; entering view wakes them
+  parked: WeakSet<Relightable>;
   // Budget wakes not yet painted, with when; take clears frameCost and the engine's paint sets it
   woken: Map<Relightable, number>;
   // Firefox and WebKit coarsen performance.now() to about 1 ms, so one reading is 0 or 1 and only the mean holds
@@ -65,7 +67,7 @@ function schedulerFor (doc: Document): Scheduler {
   if (!scheduler) {
     const created: Scheduler = {
       near: null, shown: null, isNear: new WeakMap(), isShown: new WeakMap(), owners: new WeakMap(), watched: new WeakMap(),
-      dirty: new Set(), visible: new Set(), margin: new Set(), woken: new Map(), cost: UNMEASURED_MS, draining: false,
+      dirty: new Set(), visible: new Set(), margin: new Set(), parked: new WeakSet(), woken: new Map(), cost: UNMEASURED_MS, draining: false,
     };
 
     created.near  = observer(doc, MARGIN, (entries) => nearChanged(created, doc, entries));
@@ -123,8 +125,9 @@ function shownChanged (scheduler: Scheduler, entries: IntersectionObserverEntry[
     }
 
     const pending = scheduler.dirty.delete(owner);
+    const parked  = scheduler.parked.delete(owner);
 
-    if (scheduler.visible.delete(owner) || scheduler.margin.delete(owner) || pending) {
+    if (scheduler.visible.delete(owner) || scheduler.margin.delete(owner) || pending || parked) {
       owner.requestFrame();
     }
   }
@@ -256,6 +259,19 @@ export function relight (el: Relightable): void {
   schedule(scheduler, el.ownerDocument);
 }
 
+/* False when detached or off screen, where entering view requests a frame; true when connected and unobserved */
+export function shownOrParked (el: Relightable): boolean {
+  if (!el.isConnected) return false;
+
+  const scheduler = homes.get(el);
+
+  if (!scheduler?.shown || any(el, scheduler.isShown)) return true;
+
+  scheduler.parked.add(el);
+
+  return false;
+}
+
 const wakes = new Map<Relightable, { at: number; timer: ReturnType<typeof setTimeout> }>();
 
 // A held flash-safety rise lands on this repaint, which skips the light signature check
@@ -300,5 +316,6 @@ export function forgetRelight (el: Relightable): void {
   scheduler.dirty.delete(el);
   scheduler.visible.delete(el);
   scheduler.margin.delete(el);
+  scheduler.parked.delete(el);
   scheduler.woken.delete(el);
 }

@@ -59,9 +59,6 @@ function scopeFor (doc: Document): IdleScope {
     if (!doc.hidden) wakeAll(created);
   });
 
-  // The root's data-droplet-motion relays through droplet-motion-change; an OS switch back to full motion does not
-  doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener('change', () => wakeAll(created));
-
   scopes.set(doc, created);
 
   return created;

@@ -8,6 +8,7 @@ import { clamp }                from '../utilities/index.js';
 import { canonicalizeSize }     from '../utilities/index.js';
 import { isRTL }                from '../utilities/index.js';
 import { prefersReducedMotion } from '../utilities/index.js';
+import { mediaList }            from '../utilities/index.js';
 import { parseColor }           from '../utilities/color.js';
 import { rgbOf }                from '../utilities/color.js';
 
@@ -54,6 +55,9 @@ import { watchIdle }             from './idle.js';
 import { buildFrame }            from './painter.js';
 import { projectRing }           from './painter.js';
 import { traceRing }             from './painter.js';
+import { deferredPath }          from '../material/glass/paint.js';
+import { glassDrew }             from '../material/glass/paint.js';
+import { tracePath }             from '../material/glass/paint.js';
 
 import { PressController }       from './press.js';
 import { pointerGeometry }       from './press.js';
@@ -143,11 +147,21 @@ const OVERHANG_SHRINK_DELAY = 1500;
 
 const COLOR_PROBES = 12;
 
-function slackAt (m: DOMMatrix, w: number, h: number, x: number, y: number, slack: number): number {
-  const px = m.a * x + m.c * y + m.e;
-  const py = m.b * x + m.d * y + m.f;
+// m holds a DOMMatrix's a–f: its getters cross into the browser, which a 720-point scan can't afford
+function slackAt (m: Float64Array, w: number, h: number, x: number, y: number, slack: number): number {
+  const px = m[0]! * x + m[2]! * y + m[4]!;
+  const py = m[1]! * x + m[3]! * y + m[5]!;
 
   return Math.min(slack, px, w - px, py, h - py);
+}
+
+const reachMatrix = new Float64Array(6);
+
+// frame() implementations that draw only through paintBody() and clearDrawnCanvas()
+const OWNED_FRAMES = new WeakSet<object>();
+
+export function ownsCanvasFrame (frame: object): void {
+  OWNED_FRAMES.add(frame);
 }
 
 // Exactly colorString's two outputs
@@ -311,6 +325,12 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // "none" stills the resting motion; anything else leaves the feel in charge
   get idle (): 'auto' | 'none' {
     return this.getAttribute('idle')?.trim().toLowerCase() === 'none' ? 'none' : 'auto';
+  }
+
+  // True when every canvas write goes through paintBody() and clearDrawnCanvas(), so a blank canvas can skip its clear;
+  // false after a frame with a custom draw until the next clear, which wipes what canvasDrawn can't see
+  get ownsCanvas (): boolean {
+    return !this.foreignPaint && drawsOwned(this);
   }
 
   set idle (value: string | null | undefined) {
@@ -605,6 +625,9 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // Canvas is decoration: false makes every paint path no-op instead of throwing
   hasContext = false;
   contextLost = false;
+  // True unless the canvas is known blank: cleared, or reallocated, with nothing drawn since
+  canvasDrawn = true;
+  foreignPaint = false;
 
   painterFailed = false;
   asyncPainterWarned = false;
@@ -618,6 +641,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   deferrable = false;
   colorEasing = false;
   lightMoving = false;
+  causticsPlaying = false;
   eased: Record<string, RGBA | undefined> = {};
   colorProbes?: Map<string, { span: HTMLSpanElement; style: CSSStyleDeclaration }>;
   probe?: HTMLSpanElement;
@@ -630,6 +654,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   pressControl = new PressController(this);
   // Windows it hears droplet-motion-change from, so a document move unsubscribes the right ones
   motionViews: Window[] = [];
+  motionQuery: MediaQueryList | null = null;
 
   // Base listeners are bound fields, which leaves handleEvent to subclasses
 
@@ -649,7 +674,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.requestFrame();
   };
 
-  // An in-page reduced-motion preview changes without the OS media query firing
+  // From the root's data-droplet-motion or the OS setting; either can unfreeze a resting body
   onMotionChange = (): void => this.requestFrame();
 
   onWindowResize = (): void => this.applyShape();
@@ -666,6 +691,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   // The restored context comes back untransformed
   onContextRestored = (): void => {
     this.contextLost = false;
+    this.canvasDrawn = false;
     this.removeAttribute('data-droplet-nocanvas');
     this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     // A resize during the loss lands here; applyShape skips the repaint on an unchanged size
@@ -766,6 +792,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const owner = this.ownerDocument.defaultView;
     this.motionViews = owner && owner !== window ? [owner, window] : [window];
     for (const view of this.motionViews) view.addEventListener('droplet-motion-change', this.onMotionChange);
+    this.motionQuery = mediaList(this.ownerDocument, '(prefers-reduced-motion: reduce)');
+    this.motionQuery?.addEventListener('change', this.onMotionChange);
     // Zoom changes the DPR without firing the ResizeObserver
     window.addEventListener('resize', this.onWindowResize, { passive: true });
 
@@ -811,6 +839,8 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     window.removeEventListener('droplet-theme-change', this.onThemeChange);
     for (const view of this.motionViews) view.removeEventListener('droplet-motion-change', this.onMotionChange);
     this.motionViews = [];
+    this.motionQuery?.removeEventListener('change', this.onMotionChange);
+    this.motionQuery = null;
     window.removeEventListener('resize', this.onWindowResize);
 
     this.lightUnsubscribe?.();
@@ -955,7 +985,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.overflows.clear();
 
     try {
-      this.frame(0);
+      paintFrame(this, 0);
     } catch (error) {
       console.error(`${LOG_PREFIX} paint error`, error);
     }
@@ -1025,6 +1055,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     this.canvas.width  = pxW;
     this.canvas.height = pxH;
+    this.canvasDrawn   = false;
 
     this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
@@ -1060,7 +1091,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     // The engine drops a control whose frame throws, so its idle slot goes back to the queue first
     try {
-      keep = this.frame(dt);
+      keep = paintFrame(this, dt);
     } catch (error) {
       forgetIdle(this);
       this.idleWatched = false;
@@ -1226,7 +1257,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     this.frameDt = 0;
 
     try {
-      this.frame(0);
+      paintFrame(this, 0);
     } catch (error) {
       console.error(`${LOG_PREFIX} paint error`, error);
     } finally {
@@ -1260,6 +1291,13 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     }
 
     this.ctx.clearRect(0, 0, this.cssW, this.cssH);
+    this.canvasDrawn  = false;
+    this.foreignPaint = false;
+  }
+
+  // For frames whose every draw goes through paintBody(); Firefox uploads a cleared canvas again even when it was blank
+  clearDrawnCanvas (): void {
+    if (this.canvasDrawn || !this.ownsCanvas) this.clearCanvas();
   }
 
   paintBody (body: DropletBody, options: PaintOptions = {}): void {
@@ -1322,10 +1360,11 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
     const custom  = !this.painterFailed && this.paintSurface !== DropletElement.prototype.paintSurface;
     const objects = custom ? [] : null;
     const points  = projectRing(body, 0, warp, objects);
-    const path    = new Path2D();
+    // Traced on first use; a glass body left to a drawn lens never uses it
+    const path    = deferredPath();
+    const trace   = (): Path2D => tracePath(path, points, this.paintTension);
 
     this.noteReach(ctx, points, border ? border.width / 2 : 0, cssW);
-    traceRing(path, points, this.paintTension);
 
     const frame = objects && buildFrame({
       ctx,
@@ -1334,13 +1373,14 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       dpr:     ctx === this.ctx || cssW <= 0 ? this.dpr : ctx.canvas.width / cssW,
       width:   cssW,
       height:  cssH,
-      path,
+      path:    trace(),
     });
 
     ctx.fillStyle = surface;
 
     const lights = this.litLights();
     const glass  = this.glassHost !== null && this.glassHost.paintBody(body, ctx, path, points, surface, opaque, accent, lights, centerX, centerY, cssW, cssH, scaleX, scaleY);
+    const glazed = glassDrew();
 
     // paintLit or the glass host paints a lit surface entirely, so the painter and matte fill sit out here
     const isolate = lights !== null || glass;
@@ -1364,7 +1404,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     // Outside the save/restore, so a failed painter's half-applied clip can't distort the matte fill
     if (!painted) {
-      ctx.fill(path);
+      ctx.fill(trace());
     }
 
     if (lights && !glass) {
@@ -1376,7 +1416,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       // A custom painter can paint this body again inside redraw, which reuses the scratch ring
       const lit = frame ? { x: points.x.slice(0, points.length), y: points.y.slice(0, points.length), length: points.length } : points;
 
-      this.paintLit(ctx, path, lit, lights, surface, place, (target) => {
+      this.paintLit(ctx, trace(), lit, lights, surface, place, (target) => {
         target.fillStyle = surface;
 
         if (!frame || this.painterFailed) {
@@ -1400,22 +1440,34 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       }, !isolate, !frame, body);
     }
 
-    if (border && !(glass && this.borderIsOutline && this.glassHost!.rimDrawn)) {
-      ctx.lineWidth   = border.width;
-      ctx.strokeStyle = border.color;
+    const stroked = !!border && !(glass && this.borderIsOutline && this.glassHost!.rimDrawn);
+
+    if (stroked) {
+      ctx.lineWidth   = border!.width;
+      ctx.strokeStyle = border!.color;
       ctx.lineJoin    = 'round';
-      ctx.stroke(path);
+      ctx.stroke(trace());
     }
 
     ctx.restore();
+
+    if (ctx === this.ctx && (ring || !glass || stroked || glazed)) this.canvasDrawn = true;
   }
 
   // points are in ctx's current space; records the CSS px the curve, half its stroke, and OVERHANG_MARGIN need past the edge
   noteReach (ctx: CanvasRenderingContext2D, { x, y, length: n }: PointRing, stroke: number, cssW: number): void {
-    const m    = ctx.getTransform();
+    const t0   = ctx.getTransform();
+    const m    = reachMatrix;
     const w    = ctx.canvas.width;
     const h    = ctx.canvas.height;
     const unit = cssW > 0 ? w / cssW : 1;
+
+    m[0] = t0.a;
+    m[1] = t0.b;
+    m[2] = t0.c;
+    m[3] = t0.d;
+    m[4] = t0.e;
+    m[5] = t0.f;
 
     // Control points can overshoot the samples, so bound them the way innerBox() does
     const t = this.paintTension / 6;
@@ -1432,7 +1484,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
       slack = slackAt(m, w, h, x[i2]! - (x[i3]! - x[i]!) * t, y[i2]! - (y[i3]! - y[i]!) * t, slack);
     }
 
-    const widest = Math.max(Math.hypot(m.a, m.b), Math.hypot(m.c, m.d)) / unit;
+    const widest = Math.max(Math.hypot(m[0]!, m[1]!), Math.hypot(m[2]!, m[3]!)) / unit;
     const need   = OVERHANG_MARGIN + stroke * widest - slack / unit;
 
     if (need > 0) {
@@ -1590,7 +1642,7 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
 
     body.update(dt);
 
-    this.clearCanvas();
+    this.clearDrawnCanvas();
     this.paintBody(body, { ring: this.focusRing(), border: this.surfaceBorder(), accent: this.accentFill });
 
     return !body.isResting();
@@ -2002,3 +2054,26 @@ export class DropletElement extends HTMLElementBase implements DropletComponent 
   }
 
 }
+
+// Captured at load, so a wrapper later put on the base prototype also counts as a custom draw
+const BASE_RUN_FRAME     = DropletElement.prototype.runFrame;
+const BASE_DEFAULT_FRAME = DropletElement.prototype.defaultFrame;
+const BASE_PAINT_BODY    = DropletElement.prototype.paintBody;
+
+// Read through the instance on each call, so an instance field or a later wrapper counts as a custom draw
+function drawsOwned (el: DropletElement): boolean {
+  return OWNED_FRAMES.has(el.frame) && el.runFrame === BASE_RUN_FRAME && el.defaultFrame === BASE_DEFAULT_FRAME && el.paintBody === BASE_PAINT_BODY;
+}
+
+// Samples before and after, since a wrapper can remove itself mid-call; a clear inside the frame doesn't undo the mark
+function paintFrame (el: DropletElement, dt: number): boolean {
+  const owned = drawsOwned(el);
+
+  try {
+    return el.frame(dt);
+  } finally {
+    if (!owned || !drawsOwned(el)) el.foreignPaint = true;
+  }
+}
+
+ownsCanvasFrame(DropletElement.prototype.frame);

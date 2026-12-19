@@ -149,6 +149,9 @@ export class Outline {
   private hiddenOf = new WeakMap<Element, boolean>();
   private surfaceOf = new WeakMap<Element, boolean>();
   private writes = 0;
+  // The label element and the frame's layout and viewport sizes at the last walk of its text
+  private walkedEl: Element | null = null;
+  private walked = [0, 0, 0, 0];
 
   /* `measure` reads a plain surface's shape from its frame in the measure phase; canvas bodies capture while painting */
   constructor (readonly owner: Element, readonly frame: Element, readonly measure: boolean = false) {
@@ -265,8 +268,9 @@ export class Outline {
     return out;
   }
 
-  /* Reads the frame's rect, and a plain surface's shape; true when either changed. `restyle` false reuses the last computed radius */
-  measureFrame (restyle = true): boolean {
+  /* Reads the frame's rect, and a plain surface's shape; true when either changed. `restyle` false reuses the last computed
+     radius, and `walk` false the label and text boxes while the frame keeps its size */
+  measureFrame (restyle = true, walk = restyle): boolean {
     const frame = this.frame as HTMLElement;
     const rect = frame.getBoundingClientRect();
     const width = frame.offsetWidth ?? rect.width;
@@ -286,7 +290,7 @@ export class Outline {
       changed = true;
     }
 
-    changed = this.measureLabel(restyle, rect, width, height) || changed;
+    changed = this.measureLabel(restyle, walk, rect, width, height) || changed;
 
     if (this.measure) {
       if (restyle || this.radiusText === null) this.radiusText = getComputedStyle(frame).borderTopLeftRadius;
@@ -302,8 +306,18 @@ export class Outline {
   }
 
   /* A panel's own content box, or the owner's for a canvas body; true when it moved WRITE_THRESHOLD px in the frame */
-  private measureLabel (restyle: boolean, rect: DOMRectReadOnly, width: number, height: number): boolean {
+  private measureLabel (restyle: boolean, walk: boolean, rect: DOMRectReadOnly, width: number, height: number): boolean {
     const el = (this.labelEl?.isConnected ? this.labelEl : this.measure ? this.frame : this.owner) as HTMLElement;
+    const sized = this.walked;
+
+    if (!walk && this.labelBox && this.texts[0]! >= 0 && el === this.walkedEl && width === sized[0] && height === sized[1]
+      && Math.abs(rect.width - sized[2]!) <= WRITE_THRESHOLD && Math.abs(rect.height - sized[3]!) <= WRITE_THRESHOLD) return false;
+
+    this.walkedEl = el;
+    sized[0] = width;
+    sized[1] = height;
+    sized[2] = rect.width;
+    sized[3] = rect.height;
 
     if (restyle || !this.insets) {
       const style = getComputedStyle(el);

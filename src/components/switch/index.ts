@@ -1,4 +1,5 @@
 import { DropletElement }     from '../../element/index.js';
+import { ownsCanvasFrame }    from '../../element/index.js';
 import { FORM_ATTRIBUTES }    from '../../element/form-control.js';
 import { Checkable }          from '../../element/checkable.js';
 import type { Shape }      from '../../element/index.js';
@@ -84,6 +85,10 @@ export class DropletSwitch extends Checkable(DropletElement) {
   input!: HTMLInputElement;
   track!: HTMLElement;
   thumbBody: DropletBody | null = null;
+  // The key of the thumb on the canvas, while it can be held, and whether the last track paint drew
+  heldThumb: string | null = null;
+  heldRecord: object | null = null;
+  trackDrew = true;
 
   thumbX = 0;
   thumbXVelocity = 0;
@@ -206,6 +211,8 @@ export class DropletSwitch extends Checkable(DropletElement) {
   }
 
   override onShape (): void {
+    this.heldThumb = null;
+
     const { height } = this.trackSize;
     const size       = height - this.sizeConfig.inset * 2;
 
@@ -353,18 +360,57 @@ export class DropletSwitch extends Checkable(DropletElement) {
     thumb.update(dt);
 
     const slideSettled = Math.abs(this.thumbTarget - this.thumbX) < 0.2 && Math.abs(this.thumbXVelocity) < 0.5;
+    const thumbFill    = this.thumbFill();
+    const key          = this.thumbKey(thumbFill);
+    // A track left to a drawn lens paints nothing, so the resting thumb from the last frame can stay on the canvas
+    const hold         = key === this.heldThumb && this.heldRecord === this.materialRecordCache && !this.trackDrew && !this.focusVisible && this.canvasDrawn
+      && thumb.isResting() && slideSettled && this.thumbHoldable;
 
-    this.clearCanvas();
+    if (!hold) this.clearDrawnCanvas();
+
+    this.canvasDrawn = false;
     this.paintBody(track, { fill: this.trackFill(), ring: this.focusRing(), easeKey: 'track', accent: this.checked });
-    // Solid like Liquid Glass's resting thumb: a glass one vanishes over the checked track and over a lens
-    this.paintBody(thumb, {
-      fill:    this.thumbFill(),
-      cx:      this.thumbX,
-      easeKey: 'thumb',
-      opaque:  this.glassHost !== null,
-    });
+    this.trackDrew = this.canvasDrawn;
+
+    // A track that drew after all paints over the held thumb, so the thumb paints on top again
+    if (!hold || this.trackDrew) {
+      const flags = [this.colorEasing, this.lightMoving, this.causticsPlaying] as const;
+
+      this.colorEasing = this.lightMoving = this.causticsPlaying = false;
+      // Solid like Liquid Glass's resting thumb: a glass one vanishes over the checked track and over a lens
+      this.paintBody(thumb, {
+        fill:    thumbFill,
+        cx:      this.thumbX,
+        easeKey: 'thumb',
+        opaque:  this.glassHost !== null,
+      });
+      this.heldThumb = this.colorEasing || this.lightMoving || this.causticsPlaying ? null : key;
+      this.heldRecord = this.materialRecordCache;
+      this.colorEasing ||= flags[0];
+      this.lightMoving ||= flags[1];
+      this.causticsPlaying ||= flags[2];
+    }
+
+    this.canvasDrawn = true;
 
     return !(track.isResting() && thumb.isResting() && slideSettled) || this.pointerId != null;
+  }
+
+  // A subclass's frame or custom painter can draw what thumbKey() doesn't see
+  get thumbHoldable (): boolean {
+    return this.ownsCanvas && this.paintSurface === DropletElement.prototype.paintSurface;
+  }
+
+  // Everything the thumb's pixels depend on besides its resting body
+  thumbKey (fill: string): string {
+    const thumb = this.thumbBody!;
+
+    return `${fill}|${this.thumbX}|${thumb.lean}|${thumb.leanAmount}|${thumb.width}|${this.litSignature}|${this.glossKnob}|${this.cssW}x${this.cssH}@${this.dpr}|${this.reducedMotion}|${this.glassHost !== null}`;
+  }
+
+  override repaint (): void {
+    this.heldThumb = null;
+    super.repaint();
   }
 
   attributeChangedCallback (name: string): void {
@@ -430,6 +476,8 @@ export class DropletSwitch extends Checkable(DropletElement) {
   }
 
 }
+
+ownsCanvasFrame(DropletSwitch.prototype.frame);
 
 export function defineSwitch (options: DefineOptions = {}): DefineResult {
   return defineStrict([[TAGS.switch, DropletSwitch]], options);

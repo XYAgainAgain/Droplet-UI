@@ -179,7 +179,7 @@ export function createGlassPass (gl: WebGL2RenderingContext, options: GlassPassO
 
       const flip = input.sceneFlipY === true;
 
-      // A buffer that lost its area comes back cleared, so the last draw is gone
+      // A buffer that lost its area comes back cleared, so the last draw is gone; drawFirst() in docs/water/backdrop.js mirrors this test
       if (!(targetW > 0 && targetH > 0 && sceneW > 0 && sceneH > 0)) {
         drew = false;
         lensesDrawn(frame, pack.outlines, 0);

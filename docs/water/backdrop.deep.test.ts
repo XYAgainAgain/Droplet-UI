@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { engine, getLights, LIGHT_CHANGE_EVENT, setLights } from 'droplet-ui';
+import { engine, getLights, LIGHT_CHANGE_EVENT, RENDERING_CHANGE_EVENT, setGlassGuard, setLights } from 'droplet-ui';
 import type { DropletElement } from 'droplet-ui';
-import { LIGHT_STEP, lightsMoved, lightsOf, mountWater } from './backdrop.js';
+import { COPY_GAP, COPY_SPAN, LIGHT_STEP, lightsMoved, lightsOf, mountWater, SCROLL_SETTLE } from './backdrop.js';
 
 type Mounted = Awaited<ReturnType<typeof mountWater>>;
 interface Entry { now: number; lenses: number; water: string; pass: string; renderer: { kind: string; canvas: HTMLCanvasElement } | null; layers: HTMLCanvasElement[] | null }
@@ -165,7 +165,7 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
       document.body.append(host);
       await frames(4);
       counting = true;
-      water = await mountWater(host, { backend, lights: false });
+      water = await mountWater(host, { backend, lights: false, copyBudget: Infinity });
       counting = false;
       water.onRender((e: Entry) => {
         if (!firstFailed && e.pass === 'failed') firstFailed = capture(e);
@@ -389,6 +389,158 @@ for (const backend of ['webgl2', 'webgpu'] as const) {
     });
   });
 }
+
+describe('WebGL2 copies over budget', () => {
+  it('moves the lenses onto the water canvas after a span of slow copies, keeps pinned glass tint there, and gives the rest way to tint on a wheel that will scroll the page', async (context) => {
+    if (!hasWebGL2) context.skip('no WebGL2 in this browser');
+    const glass = (position: string, left: number): DropletElement => {
+      const el = document.createElement('droplet-card') as DropletElement;
+      el.setAttribute('material', 'glass');
+      el.setAttribute('idle', 'none');
+      el.style.cssText = `position: ${position}; left: ${left}px; top: 60px; width: 200px; height: 110px; z-index: 1;`;
+      el.textContent = 'Glass';
+      return el;
+    };
+    const card = glass('absolute', 40);
+    const pinned = glass('fixed', 300);
+    const host = document.createElement('div');
+    host.style.cssText = 'position: fixed; inset: 0;';
+    document.body.append(card, pinned, host);
+    const pinnedLast = { change: null as { tier: unknown; reason: unknown } | null };
+    pinned.addEventListener(RENDERING_CHANGE_EVENT, (e) => { pinnedLast.change = (e as CustomEvent<{ tier: unknown; reason: unknown }>).detail; });
+    const mount = (copyBudget: number | null): Promise<Mounted> => mountWater(host, { backend: 'webgl2', lights: false, copyBudget });
+    // Over the copies' real cost, which reached 83 ms a frame in WebKit on a loaded machine
+    let water = await mount(90);
+    // ms the first copy of each frame spins for
+    let spin = 0;
+    const seen = { last: null as Entry | null, slowAt: NaN, spun: false, wrapped: false, inFrame: false, drawnAt: NaN, gap: Infinity };
+    const stop = water.onRender((e: Entry) => {
+      seen.last = e;
+      seen.inFrame = false;
+      if (seen.spun && Number.isNaN(seen.slowAt)) seen.slowAt = e.now;
+      if (e.pass === 'drawn') {
+        if (seen.drawnAt >= seen.slowAt) seen.gap = Math.min(seen.gap, e.now - seen.drawnAt);
+        seen.drawnAt = e.now;
+      }
+      if (!e.layers || seen.wrapped) return;
+      seen.wrapped = true;
+      for (const layer of e.layers) {
+        const context = layer.getContext('2d')!;
+        const draw = context.drawImage;
+        context.drawImage = function (this: CanvasRenderingContext2D, ...args: Parameters<CanvasRenderingContext2D['drawImage']>) {
+          const end = seen.inFrame ? 0 : performance.now() + spin;
+          seen.inFrame = true;
+          seen.spun ||= spin > 0;
+          while (performance.now() < end);
+          return draw.apply(this, args);
+        } as CanvasRenderingContext2D['drawImage'];
+      }
+    });
+    // The water is frozen, so only a moving card makes the pass draw and copy
+    const nudge = (): void => { card.style.left = card.style.left === '40px' ? '41px' : '40px'; };
+    const move = async (ms: number): Promise<void> => {
+      const end = performance.now() + ms;
+      while (performance.now() < end) {
+        nudge();
+        await frames(1);
+      }
+    };
+    const tall = document.createElement('div');
+    const box = document.createElement('div');
+    const inner = document.createElement('div');
+    try {
+      // The forced 100 ms copies would make the guard step, and a step in the drop's flush would name the change 'guard'
+      setGlassGuard(false);
+      await until(() => { nudge(); return seen.wrapped && seen.last?.pass === 'drawn'; }, 8000);
+      await until(() => pinned.renderingTier === 'lens');
+      spin = 100;
+      await move(300);
+      spin = 0;
+      await move(COPY_SPAN + 200);
+      expect(seen.last!.layers, 'layers after a burst of slow copies').not.toBeNull();
+      // Frames slower than COPY_GAP, as on software WebGL2, still drop
+      spin = 300;
+      seen.spun = false;
+      seen.slowAt = NaN;
+      seen.gap = Infinity;
+      await until(() => { nudge(); return seen.last?.pass === 'drawn' && seen.last.layers === null; }, 10000);
+      spin = 0;
+      expect(seen.last!.now - seen.slowAt).toBeGreaterThanOrEqual(COPY_SPAN);
+      expect(seen.gap).toBeGreaterThan(COPY_GAP);
+      expect(root.querySelectorAll(':scope > canvas, :scope > div > canvas')).toHaveLength(0);
+      const plain = await shoot(water, (e) => e.lenses > 0, () => water.setLens(false));
+      const lensed = await shoot(water, (e) => e.pass === 'drawn', () => water.setLens(true));
+      expect(differs(plain, lensed, boxOf(card, plain))).toBeGreaterThan(100);
+      await until(() => pinned.renderingTier === 'tint' && pinnedLast.change?.tier === 'tint');
+      expect(pinnedLast.change).toMatchObject({ tier: 'tint', reason: 'backdrop' });
+      expect(card.renderingTier).toBe('lens');
+
+      // A wrong yield holds tint for SCROLL_SETTLE, so its tier change lands inside twice that at any frame rate
+      const keepsLens = async (target: EventTarget, init: WheelEventInit): Promise<void> => {
+        await until(() => card.renderingTier === 'lens');
+        const tiers: unknown[] = [];
+        const log = (e: Event): void => { const { tier } = (e as CustomEvent<{ tier: unknown }>).detail; if (tier !== 'lens') tiers.push(tier); };
+        card.addEventListener(RENDERING_CHANGE_EVENT, log);
+        target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, composed: true, ...init }));
+        await new Promise((resolve) => setTimeout(resolve, 2 * SCROLL_SETTLE));
+        await frames(2);
+        card.removeEventListener(RENDERING_CHANGE_EVENT, log);
+        expect(tiers, JSON.stringify(init)).toEqual([]);
+      };
+      const yields = async (target: EventTarget, init: WheelEventInit): Promise<void> => {
+        await until(() => card.renderingTier === 'lens');
+        target.dispatchEvent(new WheelEvent('wheel', { bubbles: true, composed: true, ...init }));
+        await until(() => card.renderingTier === 'tint');
+        await until(() => card.renderingTier === 'lens', 3000);
+      };
+      tall.style.height = '300vh';
+      box.style.cssText = 'position: fixed; right: 0; top: 0; width: 120px; height: 80px; overflow: auto;';
+      inner.style.height = '400px';
+      box.append(inner);
+      document.body.append(tall, box);
+      scrollTo(0, 0);
+      await keepsLens(window, { deltaY: -60 });
+      await keepsLens(window, { deltaY: 60, ctrlKey: true });
+      await keepsLens(inner, { deltaY: 60 });
+      box.scrollTop = box.scrollHeight;
+      box.style.overscrollBehavior = 'contain';
+      await keepsLens(inner, { deltaY: 60 });
+      box.style.overscrollBehavior = '';
+      await yields(inner, { deltaY: 60 });
+
+      // The body's direction sets the viewport's, which runs scrollX from 0 at the right edge down to −extent
+      document.body.dir = 'rtl';
+      tall.style.width = '300vw';
+      scrollTo(-100, 0);
+      expect(scrollX).toBeLessThan(0);
+      scrollTo(0, 0);
+      await keepsLens(window, { deltaX: 60 });
+      await yields(window, { deltaX: -60 });
+      expect(pinned.renderingTier).toBe('tint');
+
+      // The document keeps the measured cost, so a later mount weighs it against its budget
+      stop();
+      water.destroy();
+      water = await mount(null);
+      expect((await shoot(water, (e) => e.pass === 'drawn', nudge)).entry.layers).toBeNull();
+      water.destroy();
+      water = await mount(1000);
+      expect((await shoot(water, (e) => e.pass === 'drawn', nudge)).entry.layers).not.toBeNull();
+      await until(() => pinned.renderingTier === 'lens');
+    } finally {
+      stop();
+      document.body.removeAttribute('dir');
+      scrollTo(0, 0);
+      tall.remove();
+      box.remove();
+      water.destroy();
+      host.remove();
+      card.remove();
+      pinned.remove();
+      setGlassGuard(true);
+    }
+  });
+});
 
 describe('water light feed', () => {
   const backend = hasWebGL2 ? 'webgl2' : 'webgpu';

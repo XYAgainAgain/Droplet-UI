@@ -3,7 +3,7 @@ import { emit }              from '../../utilities/index.js';
 import { uniqueId }          from '../../utilities/index.js';
 
 import { installScopeBridge }                 from '../../cascade/index.js';
-import { defineStrict, TAGS }                 from '../../registry/index.js';
+import { defineStrict, isLegacy, TAGS }       from '../../registry/index.js';
 import type { DefineOptions, DefineResult }   from '../../registry/index.js';
 import type { Quality }                       from '../../resolve/index.js';
 
@@ -48,7 +48,6 @@ export class DropletCollapsible extends DropletPlainElement {
 
   readonly #internals: ElementInternals;
 
-  // An `open` present at upgrade is initial state and fires no toggle, like <details>
   #upgradedOpen: boolean;
 
   constructor () {
@@ -108,12 +107,12 @@ export class DropletCollapsible extends DropletPlainElement {
       return;
     }
 
-    const initial = this.#upgradedOpen;
+    const upgraded = this.#upgradedOpen;
     this.#upgradedOpen = false;
-
     this.#syncOpen();
 
-    if (!initial) {
+    // `open` set before the first connect fires no toggle, like <details>; Jelly UI 1.1.0 quiets only an upgrade's
+    if (isLegacy(this) ? !upgraded : this.built) {
       emit(this, 'toggle', { open: next !== null });
     }
   }

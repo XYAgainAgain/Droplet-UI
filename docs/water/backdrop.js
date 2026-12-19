@@ -16,7 +16,31 @@ const KEY_FLOOR = 0.02;
 // ms after a renderer arrives when the scene bounds start if no lens has drawn, as the seabed's pipelines do
 const BOUNDS_LATE_MS = 4000;
 // ms without a scroll before WebGL2 lenses return
-const SCROLL_SETTLE = 150;
+export const SCROLL_SETTLE = 150;
+// ms the WebGL2 copies must stay over budget, in at least COPY_FRAMES drawn frames, before the layers drop.
+// Firefox 159 on Linux reads the WebGL canvas back for them: 0.1 ms for about ten frames, then 15–22 ms on an RTX 3060 laptop
+export const COPY_SPAN = 1000;
+const COPY_FRAMES = 10;
+// ms between one drawn frame's end and the next frame that ends a run of slow copies
+export const COPY_GAP = 250;
+const COPY_SHARE = 1 / 3;
+// ms: 4× a Windows desktop's 1 ms copies, and half the cheapest of Firefox's slow Linux readbacks (8.5 ms)
+const COPY_FLOOR = 4;
+// ms: 60 Hz, so a slow display or a coarse frame clock never loosens the budget past 5.6 ms
+const FRAME_CEIL = 1000 / 60;
+// Drawn layered frames after which a display interval still unknown, since every gap was a slow one, budgets at COPY_FLOOR
+const FRAME_GUESS = 3;
+// ms: performance.now() ticks 0.1 in Chromium and 1 in Firefox and Safari, but 16.67 or more under privacy.resistFingerprinting
+const COARSE_TICK = 4;
+// performance.now() calls a probe spins looking for a step of COARSE_TICK or less, well under a ms
+const PROBE_CALLS = 2000;
+// ms a probe waits for the clock to move: twice COARSE_TICK, so a timer that fires a little early still proves a coarse step
+const PROBE_WAIT = 2 * COARSE_TICK;
+const PROBE_TRIES = 8;
+// Each document's clock once a probe settles it: true when coarse
+const clocks = new WeakMap();
+// Each document's copy cost when its layers dropped, { ms, frame }, which later mounts weigh against their budget
+const copyCosts = new WeakMap();
 // The mount that fed each light scope last, so one mount never clears another's lights
 const feeders = new WeakMap();
 
@@ -39,10 +63,11 @@ export function lightsMoved (a, b) {
   });
 }
 
-/* The water in `host` as a registered backdrop that lights the page; the water's API plus scope, lens, setLens(), and onRender() */
-/** @param {HTMLElement} host @param {{ backend?: 'auto' | 'webgpu' | 'webgl2', scope?: Element | null, lights?: boolean, lens?: boolean, bounds?: boolean, signal?: AbortSignal | null }} [options] */
+/* The water in `host` as a registered backdrop that lights the page: the water's API plus scope, lens, setLens(), and onRender() */
+/* `copyBudget`: ms a frame WebGL2 may spend copying lenses into layers (null: a third of the frame, at least 4; Infinity: no limit). Past it, lenses draw on the water canvas and pinned ones as tint */
+/** @param {HTMLElement} host @param {{ backend?: 'auto' | 'webgpu' | 'webgl2', scope?: Element | null, lights?: boolean, lens?: boolean, bounds?: boolean, copyBudget?: number | null, signal?: AbortSignal | null }} [options] */
 export async function mountWater (host, options = {}) {
-  const { backend = 'auto', scope = null, lights = true, signal = null } = options;
+  const { backend = 'auto', scope = null, lights = true, copyBudget = null, signal = null } = options;
   const doc = host.ownerDocument;
   const view = doc.defaultView;
   const lightScope = scope ? { scope } : {};
@@ -102,22 +127,43 @@ export async function mountWater (host, options = {}) {
       // Lenses go into layers over the water canvas, so they scroll with their content; made at the first lens
       layers: null,
       layersDrawn: false,
-      // WebGL2 copies its lenses out through a canvas with alpha; without one its lenses give way to tint while the page scrolls
-      layerable: renderer.kind === 'webgpu' || !!renderer.gl.getContextAttributes()?.alpha,
+      // WebGL2 copies its lenses out through a canvas with alpha while the copies stay within budget; otherwise its lenses give way to tint while the page scrolls
+      layerable: renderer.kind === 'webgpu' || (!!renderer.gl.getContextAttributes()?.alpha && !overBudget(copyCosts.get(doc))),
+      watchCopies: renderer.kind === 'webgl2' && copyBudget !== Infinity,
+      // The current unbroken run of copies over budget
+      run: null,
+      copiesSlow: null,
+      copies: 0,
+      // The clock probe's timer, and a coarse verdict that drops the layers at the next render
+      probe: 0,
+      coarse: false,
+      // ms: the last render's time, the last three intervals, and the least median of three, which slow copies cannot stretch
+      lastNow: -Infinity,
+      gaps: [],
+      frame: Infinity,
       // The scroll offset WebGL2 last saw, and when its lenses may return
       scrollX: NaN,
       scrollY: NaN,
       settle: 0,
       seen: -Infinity,
+      // A wheel that can scroll the page, held until the next frame reads whether a page handler cancelled it
+      wheel: null,
+      // drawFirst()'s split of frame.lenses
+      shown: [],
+      cut: { lenses: [] },
       lensDrawn: false,
       // The first lens's frame is out, so the scene bounds may start; they wait to keep their pipeline off its path
       settled: false,
       boundsFailed: false,
       late: 0,
     };
+    // A coarse clock reads most copies as 0, so it can never show them slow: the lenses take the water canvas
+    const coarse = clocks.get(doc);
+    if (reg.watchCopies && reg.layerable && coarse) reg.layerable = false;
     held = reg;
     reg.late = view.setTimeout(() => afterLens(reg), BOUNDS_LATE_MS);
     register(reg);
+    if (reg.watchCopies && reg.layerable && coarse === undefined) probeClock(reg, 1);
     if (renderer.kind === 'webgl2') {
       dropEarly();
       reg.pass = createGlassPass(renderer.gl, { request: () => reg.handle.request() });
@@ -159,6 +205,7 @@ export async function mountWater (host, options = {}) {
     held = null;
     if (!reg) return;
     view.clearTimeout(reg.late);
+    view.clearTimeout(reg.probe);
     reg.handle.unregister();
     reg.bounds?.dispose(!!reg.renderer.lost);
     reg.layers?.dispose();
@@ -189,6 +236,7 @@ export async function mountWater (host, options = {}) {
 
   function render (reg, frame) {
     const { renderer, handle } = reg;
+    interval(reg, frame.now);
     let wants = false;
     let pass = 'none';
     // The water cannot draw: destroyed, lost, or a hidden tab
@@ -197,13 +245,16 @@ export async function mountWater (host, options = {}) {
       lensesDrawn(frame, NONE, 0);
       return trace(frame, 'none', pass);
     }
+    // In the frame the layers leave, the water canvas takes their lenses, and the pinned among them turn tint
+    if (reg.copiesSlow || reg.coarse) dropLayers(reg);
     syncQuality(frame.quality === 'low');
     const yielding = scrolling(reg, frame);
     const wanted = lensOn && frame.lenses.length > 0;
-    const lenses = wanted && !yielding && !reg.broken;
-    // A broken pass draws no lens, but the scene bounds still read the water under the glass, scrolling or not
-    const seam = wanted && reg.broken && (!!reg.bounds || (boundsOn && reg.settled && !reg.boundsFailed));
-    if (yielding && lensOn && !reg.broken && frame.lenses.length > 0) handle.request();
+    const count = wanted ? canvasLenses(reg, frame) : 0;
+    const lenses = count > 0 && !yielding && !reg.broken;
+    // With a broken pass, or only pinned glass on the direct path, no lens draws, but the scene bounds read the water under the glass
+    const seam = wanted && (reg.broken || count === 0) && (!!reg.bounds || (boundsOn && reg.settled && !reg.boundsFailed));
+    if (yielding && count > 0 && !reg.broken) handle.request();
     if (!lenses) releaseLayers(reg);
     // No lens: the water draws straight to the canvas when a frame is due or it moves
     if (!lenses && !seam) {
@@ -248,7 +299,7 @@ export async function mountWater (host, options = {}) {
     // Frozen water under a moved lens runs the pass over the old scene; a canvas showing anything else counts as a new scene
     const changed = drew || reg.canvas !== 'pass';
     if (renderer.kind === 'webgl2') {
-      pass = runPass(reg, () => reg.pass.draw({ frame, scene: scene.texture, sceneWidth: scene.width, sceneHeight: scene.height, sceneChanged: changed }));
+      pass = runPass(reg, () => drawFirst(reg, frame, canvasLenses(reg, frame), { frame, scene: scene.texture, sceneWidth: scene.width, sceneHeight: scene.height, sceneChanged: changed }));
     } else if (frame.dirty || changed || reg.passAsked || reg.last !== 'drawn') {
       // WebGPU presents a fetched canvas texture cleared, so the pass runs only when something is owed
       reg.passAsked = false;
@@ -285,7 +336,11 @@ export async function mountWater (host, options = {}) {
         pass = runPass(reg, () => reg.pass.draw({ frame, scene: scene.texture, sceneChanged: drew || !reg.layersDrawn, layers: reg.layers.textures(frame) }));
         reg.layersDrawn = pass === 'drawn';
         if (reg.layersDrawn) drewLens(reg);
-        if (pass === 'threw') lensesDrawn(frame, NONE, 0);
+        if (pass === 'threw') {
+          lensesDrawn(frame, NONE, 0);
+          // Firefox keeps a fetched layer texture's last image when nothing draws into it; release needs no GPU call that could throw again
+          releaseLayers(reg);
+        }
       }
       reg.last = pass;
     }
@@ -301,7 +356,10 @@ export async function mountWater (host, options = {}) {
       reg.passAsked = false;
       pass = runPass(reg, () => reg.pass.draw({ frame, scene: scene.texture, sceneWidth: scene.width, sceneHeight: scene.height, sceneChanged: drew || !reg.layersDrawn, layers: reg.layers.carrier(frame) }));
       reg.layersDrawn = pass === 'drawn';
-      if (reg.layersDrawn) drewLens(reg);
+      if (reg.layersDrawn) {
+        drewLens(reg);
+        sampleCopies(reg, frame.now);
+      }
       else if (pass !== 'still') clearLayers(reg);
       if (pass === 'threw') lensesDrawn(frame, NONE, 0);
       if (pass !== 'still') reg.canvas = 'unknown';
@@ -310,6 +368,87 @@ export async function mountWater (host, options = {}) {
     if ((drew || reg.canvas !== 'water') && renderer.showScene()) reg.canvas = 'water';
     if (wants) handle.request();
     return trace(frame, drew ? 'scene' : 'none', pass);
+  }
+
+  // A step of COARSE_TICK or less proves a fine clock, since a preemption only lengthens one. A reading unchanged across a timer's wait proves a coarse one; unsettled after PROBE_TRIES counts as fine
+  function probeClock (reg, tries) {
+    const perf = view.performance;
+    let last = perf.now();
+    for (let i = 0; i < PROBE_CALLS; i++) {
+      const at = perf.now();
+      if (at === last) continue;
+      if (at - last <= COARSE_TICK) return settleClock(reg, false);
+      last = at;
+    }
+    if (tries >= PROBE_TRIES) return settleClock(reg, false);
+    reg.probe = view.setTimeout(() => {
+      if (held !== reg || destroyed) return;
+      if (perf.now() === last) settleClock(reg, true);
+      else probeClock(reg, tries + 1);
+    }, PROBE_WAIT);
+  }
+
+  function settleClock (reg, coarse) {
+    clocks.set(doc, coarse);
+    reg.probe = 0;
+    if (!coarse || !reg.layerable) return;
+    reg.coarse = true;
+    reg.handle.request();
+  }
+
+  function interval (reg, now) {
+    const gap = now - reg.lastNow;
+    reg.lastNow = now;
+    if (!(gap > 0 && gap < COPY_GAP)) return;
+    const gaps = reg.gaps;
+    gaps.push(gap);
+    if (gaps.length > 3) gaps.shift();
+    if (gaps.length < 3) return;
+    const [a, b, c] = gaps;
+    reg.frame = Math.min(reg.frame, FRAME_CEIL, Math.max(Math.min(a, b), Math.min(Math.max(a, b), c)));
+  }
+
+  function budgetOf (frame) {
+    return copyBudget ?? Math.max(COPY_FLOOR, COPY_SHARE * frame);
+  }
+
+  function overBudget (cost) {
+    return !!cost && cost.ms > budgetOf(Math.min(cost.frame, FRAME_CEIL));
+  }
+
+  // Every copy over budget for COPY_SPAN, so a hitch or a burst shorter than that only ends the run.
+  // The gap runs from the last slow frame's end, so a frame slowed by its work never ends the run, and a hidden tab or a busy page does
+  function sampleCopies (reg, now) {
+    if (!reg.watchCopies || gone(reg)) return;
+    const ms = reg.layers.copyMs;
+    if (reg.run && now - reg.run.end > COPY_GAP) reg.run = null;
+    const frame = reg.frame === Infinity && ++reg.copies > FRAME_GUESS ? 0 : reg.frame;
+    if (!(ms > budgetOf(frame))) {
+      reg.run = null;
+      return;
+    }
+    const run = reg.run ??= { start: now, end: 0, frames: 0, least: Infinity };
+    // The engine's clock, which stamps `now`; a later iframe's view.performance has another origin
+    run.end = performance.now();
+    run.frames++;
+    run.least = Math.min(run.least, ms);
+    if (run.frames < COPY_FRAMES || now - run.start < COPY_SPAN) return;
+    reg.copiesSlow = { ms: run.least, frame };
+    reg.handle.request();
+  }
+
+  function dropLayers (reg) {
+    // Copies timed on a coarse clock are quantized, so they never set a later mount's cost
+    if (reg.copiesSlow && !reg.coarse) copyCosts.set(doc, reg.copiesSlow);
+    reg.copiesSlow = null;
+    reg.coarse = false;
+    reg.watchCopies = false;
+    reg.layerable = false;
+    reg.layers?.dispose();
+    reg.layers = null;
+    reg.layersDrawn = false;
+    reg.pass.trim?.();
+    reg.canvas = 'unknown';
   }
 
   // The water's remaining pipelines and the scene bounds wait for the first lens, since each compile can hold the frames before it
@@ -330,9 +469,98 @@ export async function mountWater (host, options = {}) {
     if (boundsOn) reg.handle.request();
   }
 
-  // Without layers, WebGL2 draws its lenses on the fixed water canvas, which the page outruns while it scrolls, so they give way to tint until the scroll settles
+  // WebGL2 without layers draws its lenses on the fixed water canvas, which the page outruns while it scrolls
+  function direct (reg) {
+    return !reg.layerable && reg.renderer.kind === 'webgl2';
+  }
+
+  // Unpinned lenses come first; on the direct path the page scrolls over a pinned lens's body, so pinned glass stays tint
+  function canvasLenses (reg, frame) {
+    if (!direct(reg)) return frame.lenses.length;
+    const first = frame.lenses.findIndex((lens) => lens.pinned);
+    return first < 0 ? frame.lenses.length : first;
+  }
+
+  // Only the first `count` lenses reach the pass, through the registry's frame, since the guard charges the pass by frame
+  function drawFirst (reg, frame, count, input) {
+    const all = frame.lenses;
+    if (count === all.length) return reg.pass.draw(input);
+    for (let i = 0; i < all.length; i++) (i < count ? reg.shown : reg.cut.lenses).push(all[i]);
+    let pass = 'threw';
+    frame.lenses = reg.shown;
+    try {
+      pass = reg.pass.draw(input);
+    } finally {
+      frame.lenses = all;
+      // lensesDrawn() visits only the frame's lenses, so the cut ones are cleared at each record. Of the 'still' exits, only the zero-area one records (mirrors pass-gl.ts)
+      const gl = reg.renderer.gl;
+      if (pass !== 'still' || !(gl.drawingBufferWidth > 0 && gl.drawingBufferHeight > 0 && input.sceneWidth > 0 && input.sceneHeight > 0)) lensesDrawn(reg.cut, NONE, 0);
+      reg.shown.length = 0;
+      reg.cut.lenses.length = 0;
+    }
+    return pass;
+  }
+
+  // Firefox's scrollY trails the compositor's scroll by up to about 100 ms, so a wheel that will scroll the page starts the yield first
+  function onWheel (event) {
+    const reg = held;
+    if (!reg || destroyed || !direct(reg) || event.ctrlKey) return;
+    if (!reachesPage(event, 'y', event.deltaY) && !reachesPage(event, 'x', event.deltaX)) return;
+    reg.wheel = { event, at: view.performance.now() };
+    reg.handle.request();
+  }
+
+  // True when no scroller on the wheel's path takes `delta` or holds it with overscroll-behavior, and the page has room for it
+  function reachesPage (event, axis, delta) {
+    if (!delta) return false;
+    const root = doc.documentElement;
+    const page = doc.scrollingElement ?? root;
+    const y = axis === 'y';
+    // The viewport takes the root's overflow, or the body's while the root's is visible; the modal scroll lock hides the body's
+    const rs = view.getComputedStyle(root);
+    const lent = (y ? rs.overflowY : rs.overflowX) === 'visible' && doc.body;
+    for (const node of event.composedPath()) {
+      if (node === page || node === root) break;
+      if (!(node instanceof view.Element) || (lent && node === doc.body)) continue;
+      const s = view.getComputedStyle(node);
+      const flow = y ? s.overflowY : s.overflowX;
+      if (flow !== 'auto' && flow !== 'scroll') continue;
+      const extent = y ? node.scrollHeight - node.clientHeight : node.scrollWidth - node.clientWidth;
+      if (extent < 1) continue;
+      if (room(delta, y ? node.scrollTop : node.scrollLeft, extent, reversed(s, y))) return false;
+      const chain = y ? s.overscrollBehaviorY : s.overscrollBehaviorX;
+      if (chain === 'contain' || chain === 'none') return false;
+    }
+    const vs = lent ? view.getComputedStyle(doc.body) : rs;
+    const flow = y ? vs.overflowY : vs.overflowX;
+    if (flow === 'hidden' || flow === 'clip') return false;
+    const extent = y ? page.scrollHeight - page.clientHeight : page.scrollWidth - page.clientWidth;
+    // The viewport's direction and writing mode come from the body
+    return room(delta, y ? view.scrollY : view.scrollX, extent, reversed(view.getComputedStyle(doc.body ?? page), y));
+  }
+
+  // RTL and some vertical writing modes run an axis's scroll offset from 0 down to −extent
+  function reversed (style, y) {
+    const mode = style.writingMode;
+    const rtl = style.direction === 'rtl';
+    if (mode.startsWith('horizontal')) return !y && rtl;
+    if (!y) return mode.endsWith('-rl');
+    return mode === 'sideways-lr' ? !rtl : rtl;
+  }
+
+  function room (delta, at, extent, back) {
+    const low = back ? -extent : 0;
+    return delta < 0 ? at - low >= 1 : low + extent - at >= 1;
+  }
+
+  // Without layers, WebGL2 lenses give way to tint until a scroll settles
   function scrolling (reg, frame) {
-    if (reg.layerable || reg.renderer.kind !== 'webgl2') return false;
+    if (!direct(reg)) return false;
+    // After the wheel's dispatch, so a page handler that cancelled it has had its turn
+    if (reg.wheel) {
+      if (!reg.wheel.event.defaultPrevented) reg.settle = Math.max(reg.settle, reg.wheel.at + SCROLL_SETTLE);
+      reg.wheel = null;
+    }
     const sx = frame.scrollX ?? 0;
     const sy = frame.scrollY ?? 0;
     // A move seen only after renders stopped for a while is no scroll in progress
@@ -437,6 +665,7 @@ export async function mountWater (host, options = {}) {
   function teardown () {
     if (destroyed) return;
     destroyed = true;
+    view.removeEventListener('wheel', onWheel, true);
     dropEarly();
     detach();
     unfeed?.();
@@ -450,17 +679,19 @@ export async function mountWater (host, options = {}) {
     return { request: () => held?.handle.request(), remove: teardown };
   };
 
-  const making = createWater(host, { backend, signal, driver, onRenderer: attach });
-  // After createWater() asks for the device, so the water's first pipelines queue ahead of the glass's
-  if (backend !== 'webgl2' && view.navigator.gpu) {
-    sharedDevice(doc).then((device) => {
-      if (!destroyed && !held) early = passGPU(device, view.navigator.gpu.getPreferredCanvasFormat());
-    }, () => {});
-  }
   try {
+    view.addEventListener('wheel', onWheel, { capture: true, passive: true });
+    const making = createWater(host, { backend, signal, driver, onRenderer: attach });
+    // After createWater() asks for the device, so the water's first pipelines queue ahead of the glass's
+    if (backend !== 'webgl2' && view.navigator.gpu) {
+      sharedDevice(doc).then((device) => {
+        if (!destroyed && !held) early = passGPU(device, view.navigator.gpu.getPreferredCanvasFormat());
+      }, () => {});
+    }
     water = await making;
   } catch (err) {
     dropEarly();
+    view.removeEventListener('wheel', onWheel, true);
     throw err;
   }
   if (lights && !destroyed) {

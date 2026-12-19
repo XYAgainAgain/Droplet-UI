@@ -46,10 +46,10 @@ export const INK_CSS = (Object.keys(INK_COLOR) as GlassInk[])
 // WCAG 1.4.3 counts a border that fills the counters as background; at this reach it fills a, e, and o at 11–32 px in three engines
 const HALO_REACH = 'max(0.17em, 2.5px)';
 // Shadows on rings at fractions of `outer`, `n` to a ring
-const ring = (rings: ReadonlyArray<readonly [number, number]>, outer = HALO_REACH, blur = '0'): string => rings.flatMap(([reach, n]) => Array.from({ length: n }, (_, i) => {
+const ring = (rings: ReadonlyArray<readonly [number, number]>, outer = HALO_REACH, blur = '0', color = `var(${HALO_PROPERTY})`): string => rings.flatMap(([reach, n]) => Array.from({ length: n }, (_, i) => {
   const at = (trig: number): string => `calc(${outer} * ${(reach * trig).toFixed(3)})`;
 
-  return `${at(Math.cos(i * 2 * Math.PI / n))} ${at(Math.sin(i * 2 * Math.PI / n))} ${blur} var(${HALO_PROPERTY})`;
+  return `${at(Math.cos(i * 2 * Math.PI / n))} ${at(Math.sin(i * 2 * Math.PI / n))} ${blur} ${color}`;
 })).join(', ');
 
 const HALO_RING = ring([[1, 16], [0.66, 12], [0.33, 8]]);
@@ -59,8 +59,8 @@ export const GLOW_SPREAD = '--droplet-shade-spread';
 
 const GLOW_PX = (px: number): string => `calc(${px}px * var(${GLOW_SPREAD}, 1))`;
 
-/** One set of the text glow at full spread: eight copies 2 px out, which reach the 2 px around each glyph that contrast counts, and a centered one; blurs wide enough that WebKit, whose blur falls off sooner, draws no edge either. */
-export const GLOW = `${ring([[1, 8]], GLOW_PX(2), GLOW_PX(3))}, 0 0 ${GLOW_PX(5)} var(${HALO_PROPERTY})`;
+/** One set of the text glow in `color` at full spread: eight copies 2 px out, which reach the 2 px around each glyph that contrast counts, and a centered one; blurs wide enough that WebKit, whose blur falls off sooner, draws no edge either. */
+export const glowSet = (color: string): string => `${ring([[1, 8]], GLOW_PX(2), GLOW_PX(3), color)}, 0 0 ${GLOW_PX(5)} ${color}`;
 
 const HALO_HOST = `:host([contrast="halo"][${INK_ATTRIBUTE}])`;
 

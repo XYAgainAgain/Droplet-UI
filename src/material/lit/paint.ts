@@ -1,10 +1,11 @@
 import { anchored, flashGuarded, normalizeLight, PLAIN_LIGHTS, surfaceGate } from '../../light/index.js';
 import type { Light, ResolvedRegion } from '../../light/index.js';
-import { relightAfter } from '../../light/relight.js';
+import { relightAfter, shownOrParked } from '../../light/relight.js';
 import type { Relightable } from '../../light/relight.js';
 import { lightSignature } from '../../light/signature.js';
 import type { RGBA } from '../../element/types.js';
 import type { PointRing } from '../../element/painter.js';
+import { engine } from '../../core/engine.js';
 
 import { capKey, causticsOf, hasLiveLayers, incidences, isRimOnlyLive, maskRegion, paintShading, sampleGrid, shade, surfaceSampler } from '../index.js';
 import type { Bounds, MaterialRecord, RGB, ShadePhase } from '../index.js';
@@ -18,13 +19,14 @@ import type { Shaded, ShadeEntry } from './cache.js';
 import { contains, covers, MAX_ZONE_PASSES, meet, overlaps, regionKey, remainderCovered } from './region.js';
 import { deviceArea, DILATE, liveLayers, scratchFor, thicken } from './scratch.js';
 
-// The element members lit paint reads, and lightMoving, which it raises for the engine
+// The element members lit paint reads, and the flags it raises for the engine
 export interface LitHost extends Relightable, BandHost {
   readonly lightRects: WeakMap<HTMLCanvasElement, DOMRect>;
   readonly materialRecordCache: Readonly<MaterialRecord>;
   readonly glossKnob: number;
   readonly reducedMotion: boolean;
   lightMoving: boolean;
+  causticsPlaying?: boolean;
   rgbaTuple (expr: string): RGBA;
   materialText (): RGB | null;
 }
@@ -240,7 +242,10 @@ export function paintLit (
     .rotateSelf((rotation * 180) / Math.PI)
     .scaleSelf(scaleX, scaleY);
   const still = host.reducedMotion;
-  const time  = still ? 0 : performance.now() / 1000;
+  const step  = still ? 0 : engine.causticStep();
+  const time  = step / engine.causticHz;
+  // Off screen, caustics hold their frame until the control enters view
+  const play  = (): void => { if (!still && shownOrParked(host)) host.causticsPlaying = true; };
 
   const shadingFor = (zoneLights: Light[]): Shaded => {
     const seen = incidences(zoneLights, vx, vy, rotation);
@@ -255,7 +260,7 @@ export function paintLit (
 
     const { shading, ambient, caustics } = known ?? shadingFor(zoneLights);
 
-    if (caustics.length && !still && phase !== 'fixed') host.lightMoving = true;
+    if (caustics.length && phase !== 'fixed') play();
 
     target.save();
     paintShading(target, path, bounds, shading, material, gloss, { get points () { return listed ??= pointList(points); }, fill, toViewport, time, ambient, caustics }, phase);
@@ -397,8 +402,8 @@ export function paintLit (
     let blockW = w;
     let blockH = h;
 
-    // A frame that reuses the caustics keeps the engine awake for the next one
-    if (cached.caustics.length && !still) host.lightMoving = true;
+    // A frame that reuses the cached caustics asks for the next step too
+    if (cached.caustics.length) play();
 
     if (moving) {
       block = cached.liveOk ? liveLayer(host.ownerDocument, cached, liveW, liveH, exact, !sizing, now, (lc) => {
@@ -408,7 +413,7 @@ export function paintLit (
         `${material.glint},${material.transmission},${material.meniscus}`,
         outlineKey(points),
         `${Math.round(bounds.x)},${Math.round(bounds.y)},${Math.round(bounds.w)},${Math.round(bounds.h)}`,
-        cached.caustics.length ? `${Math.round(toViewport.e)},${Math.round(toViewport.f)},${still ? '' : Math.round(time * 30)}` : '',
+        cached.caustics.length ? `${Math.round(toViewport.e)},${Math.round(toViewport.f)},${step}` : '',
         `${Math.round(sheenX * 4)},${Math.round(sheenY * 4)}`,
       ].join('#'), sheenX * liveW / boxW, sheenY * liveH / boxH) : null;
 

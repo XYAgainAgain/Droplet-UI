@@ -12,6 +12,8 @@ export function lightSignature (lights: readonly Light[] | null, coarse = false)
     light.kind, r(light.x, 1), r(light.y, 1), r(light.height, 1), r(light.angle, 1), r(light.elevation, 1),
     r(light.intensity, 0.01), r(light.softness, 0.01), r(light.caustics, 0.01), light.rgb.map((c) => r(c, 1 / 255)).join(','),
     light.region ? [light.region.top, light.region.right, light.region.bottom, light.region.left, light.region.feather].map((v) => r(v, 1)).join(',') : '',
+    // Any caustic keeps the engine stepping, even one too faint to round above 0
+    coarse && light.caustics > 0 && light.intensity > 0 ? '~' : '',
   ].join(':')).join('|');
 }
 

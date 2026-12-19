@@ -80,9 +80,11 @@ export interface DropletBodyOptions {
 
 // s, just over 1/60 so a 60 fps frame is one step; stiff neighbor coupling can't take a longer one
 const MAX_STEP = 1 / 58;
-// Hz the feels were tuned at: droplet-* bodies step no coarser, so a slower display converges on the same motion
+// Hz the feels were tuned at: droplet-* bodies step no coarser in frames up to LATE_FRAME, so those rates converge on the same motion
 const VOLUME_RATE = 240;
-// s of body time one update() advances at most: 24 substeps
+// s of wall time; a longer frame takes the substeps one this long takes, each stretched to at most MAX_STEP
+const LATE_FRAME = 1 / 60;
+// s of body time one update() advances at most
 const MAX_BODY_DT = 0.1;
 
 // CSS px from center past which a body tilts less, so its rim moves as far as a button's
@@ -305,6 +307,25 @@ export function traceSmoothPath (ctx: CanvasRenderingContext2D | Path2D, points:
   ctx.closePath();
 }
 
+function sameKey (a: Float64Array, b: Float64Array, length: number): boolean {
+  for (let i = 0; i < length; i++) {
+    if (!Object.is(a[i], b[i])) return false;
+  }
+
+  return true;
+}
+
+type NumberKey<T> = { [K in keyof T]: T[K] extends number ? K : never }[keyof T];
+
+// Read by name, so the rest key covers a non-enumerable field; the Record type fails the build on a missing field
+const STATE_KEYS = Object.keys({
+  clickDepth: 0, clickDepthV: 0, targetClickDepth: 0, insidePress: 0, insidePressV: 0, targetInsidePress: 0,
+  press: 0, pressV: 0, targetPress: 0, insideCurveHold: 0, insideCurveHoldV: 0, targetInsideCurveHold: 0,
+  rotateZ: 0, rotateZV: 0, tiltX: 0, tiltXV: 0, tiltY: 0, tiltYV: 0, targetTiltX: 0, targetTiltY: 0,
+  pointerInsideWeight: 0, pointerIndex: 0, pointerLocalX: 0, pointerLocalY: 0,
+} satisfies Record<NumberKey<DropletState>, 0>) as Array<NumberKey<DropletState>>;
+const CONFIG_KEYS = Object.keys(DEFAULT_CONFIG) as Array<keyof DropletConfig>;
+
 export class DropletBody {
 
   width: number;
@@ -334,6 +355,14 @@ export class DropletBody {
   private timedSteps = 0;
   private pressStep = -1;
   private releaseDue = false;
+  // Rest keys, swapped, never reallocated: the proving step's, the previous step's, and a scratch
+  private proofKey   = new Float64Array(0);
+  private beforeKey  = new Float64Array(0);
+  private scratchKey = new Float64Array(0);
+  // -1 when there's no proof
+  private proofLength = -1;
+  private proofMembrane: MembranePoint[] | null = null;
+  private proofMode: BodyMode = 'droplet';
 
   readonly rim: RimWave;
   readonly idleMotion: IdleMotion;
@@ -900,6 +929,42 @@ export class DropletBody {
     const length   = this.membrane.length;
     const c        = this.config;
 
+    this.membraneForces(length);
+
+    const membraneAccel = this.scratch(length).a;
+    const depthAccel    = this.scratch(length).az;
+
+    for (let i = 0; i < length; i++) {
+      const p = this.membrane[i]!;
+
+      p.v  += membraneAccel[i]! * dt;
+      p.d  += p.v * dt;
+      p.zv += depthAccel[i]! * dt;
+      p.z  += p.zv * dt;
+
+      p.d  = this.mode === 'droplet' ? softBound(p.d, c.maxDent, c.maxBulge) : clamp(p.d, -c.maxDent, c.maxBulge);
+      p.v  = clamp(p.v, -410, 410);
+      p.z  = clamp(p.z, c.maxDepthIn, c.maxDepthOut);
+      p.zv = clamp(p.zv, -600, 600);
+    }
+
+    let average = 0;
+    for (const p of this.membrane) {
+      average += p.d;
+    }
+    average /= length;
+
+    // Per 1/240 s of body time, the rate the feels were tuned at; Jelly UI takes it once per call
+    const bleed = this.mode === 'droplet' ? 1 - (1 - clamp(c.volumeCorrection, 0, 1)) ** (dt * VOLUME_RATE) : c.volumeCorrection;
+
+    for (const p of this.membrane) {
+      p.d -= average * bleed;
+    }
+  }
+
+  // Writes each point's membrane and depth acceleration into scratch a and az; reads no dt
+  private membraneForces (length: number): void {
+    const c         = this.config;
     const surface   = this.surfaceInto(0);
     let twice       = 0;
 
@@ -945,33 +1010,6 @@ export class DropletBody {
         membraneAccel[i]! -= c.insideLocalHoldBulgeForce * 0.18 * this.influenceHalo * this.state.pointerInsideWeight;
       }
     }
-
-    for (let i = 0; i < length; i++) {
-      const p = this.membrane[i]!;
-
-      p.v  += membraneAccel[i]! * dt;
-      p.d  += p.v * dt;
-      p.zv += depthAccel[i]! * dt;
-      p.z  += p.zv * dt;
-
-      p.d  = this.mode === 'droplet' ? softBound(p.d, c.maxDent, c.maxBulge) : clamp(p.d, -c.maxDent, c.maxBulge);
-      p.v  = clamp(p.v, -410, 410);
-      p.z  = clamp(p.z, c.maxDepthIn, c.maxDepthOut);
-      p.zv = clamp(p.zv, -600, 600);
-    }
-
-    let average = 0;
-    for (const p of this.membrane) {
-      average += p.d;
-    }
-    average /= length;
-
-    // Per 1/240 s of body time, the rate the feels were tuned at; Jelly UI takes it once per call
-    const bleed = this.mode === 'droplet' ? 1 - (1 - clamp(c.volumeCorrection, 0, 1)) ** (dt * VOLUME_RATE) : c.volumeCorrection;
-
-    for (const p of this.membrane) {
-      p.d -= average * bleed;
-    }
   }
 
   // Freezes the body so update(0)'s volume pass and soft knee can't reshape a repaint; the undo restores impulses too
@@ -1000,13 +1038,30 @@ export class DropletBody {
       return;
     }
 
+    if (this.restsExactly()) {
+      this.stepCount += 1;
+      if (dt > 0) this.timedSteps += 1;
+      return;
+    }
+
+    const before = this.settled() ? this.writeRestKey() : -1;
+
+    if (before >= 0) {
+      const key = this.beforeKey;
+
+      this.beforeKey  = this.scratchKey;
+      this.scratchKey = key;
+    }
+
+    const wall = dt;
+
     // A long frame or a tab wake advances at most MAX_BODY_DT, so a droplet-* body's substeps stay bounded
     dt = this.mode === 'droplet' ? Math.min(dt * this.timeScale, MAX_BODY_DT) : dt * this.timeScale;
 
     this.stepCount += 1;
     if (dt > 0) this.timedSteps += 1;
 
-    const steps = Math.max(1, Math.ceil(dt / (this.mode === 'droplet' ? 1 / VOLUME_RATE : MAX_STEP) - 1e-9));
+    const steps = this.substeps(wall, dt);
     const h     = dt / steps;
 
     for (let i = 0; i < steps; i++) {
@@ -1024,6 +1079,127 @@ export class DropletBody {
     if (dt > 0 && this.releaseDue) {
       this.releaseTargets();
     }
+
+    // At a zero or tiny dt a nonzero acceleration × dt is 0, so an unchanged key also needs forcesVanish()
+    const after = dt > 0 && before >= 0 && this.settled() ? this.writeRestKey() : -1;
+
+    this.proofLength = -1;
+
+    if (after >= 0 && after === before && sameKey(this.scratchKey, this.beforeKey, after) && this.forcesVanish()) {
+      const key = this.proofKey.length >= after ? this.proofKey : new Float64Array(after);
+
+      this.proofKey      = this.scratchKey;
+      this.scratchKey    = key;
+      this.proofLength   = after;
+      this.proofMembrane = this.membrane;
+      this.proofMode     = this.bodyMode;
+    }
+  }
+
+  // With every force exactly 0, a step's result doesn't depend on its dt or substep count.
+  // settled() leaves each spring an acceleration of 0 or NaN at any dt, so only the membrane's need a check
+  private forcesVanish (): boolean {
+    const c      = this.config;
+    const length = this.membrane.length;
+
+    // A bound that excludes 0 moves d, and then the droplet volume pass scales it by a dt-dependent bleed
+    if (!(c.maxDent >= 0 && c.maxBulge >= 0)) return false;
+
+    this.membraneForces(length);
+
+    const { a, az } = this.scratch(length);
+
+    for (let i = 0; i < length; i++) {
+      if (a[i] !== 0 || az[i] !== 0) return false;
+    }
+
+    return true;
+  }
+
+  // True when a timed step left this exact state and these exact inputs unchanged with every force at 0
+  restsExactly (): boolean {
+    return this.proofLength >= 0 && this.proofMembrane === this.membrane && this.proofMode === this.bodyMode && this.settled()
+      && this.writeRestKey() === this.proofLength && sameKey(this.scratchKey, this.proofKey, this.proofLength);
+  }
+
+  // Springs at their targets and a flat membrane, with nothing pending; the exact comparison is restsExactly()'s
+  private settled (): boolean {
+    const s = this.state;
+
+    if (s.pointerActive || this.releaseDue || this.rim.active || this.idleMotion.flareRamp
+      || s.clickDepthV !== 0 || s.insidePressV !== 0 || s.pressV !== 0 || s.insideCurveHoldV !== 0 || s.rotateZV !== 0 || s.tiltXV !== 0 || s.tiltYV !== 0
+      || s.clickDepth !== s.targetClickDepth || s.insidePress !== s.targetInsidePress || s.press !== s.targetPress
+      || s.insideCurveHold !== s.targetInsideCurveHold || s.rotateZ !== 0 || s.tiltX !== s.targetTiltX || s.tiltY !== s.targetTiltY) {
+      return false;
+    }
+
+    const membrane = this.membrane;
+
+    for (let i = 0; i < membrane.length; i++) {
+      const p = membrane[i]!;
+
+      if (!Object.is(p.d, 0) || !Object.is(p.v, 0) || !Object.is(p.z, 0) || !Object.is(p.zv, 0)) return false;
+    }
+
+    return true;
+  }
+
+  // Writes every number a step reads into scratchKey and returns the count, or -1 when one isn't a number.
+  // config and the membrane's geometry are publicly mutable, so they're compared by value
+  private writeRestKey (): number {
+    const s        = this.state as unknown as Record<string, unknown>;
+    const c        = this.config as Record<string, unknown>;
+    const membrane = this.membrane;
+    const length   = 7 + STATE_KEYS.length + CONFIG_KEYS.length + membrane.length * 4;
+
+    if (this.scratchKey.length < length) this.scratchKey = new Float64Array(length);
+
+    const key = this.scratchKey;
+    let i     = 0;
+
+    key[i++] = this.baseArea;
+    key[i++] = this.lean;
+    key[i++] = this.leanAmount;
+    key[i++] = this.leanGain;
+    key[i++] = this.width;
+    key[i++] = this.height;
+    key[i++] = this.radius;
+
+    for (let j = 0; j < STATE_KEYS.length; j++) {
+      const value = s[STATE_KEYS[j]!];
+
+      if (typeof value !== 'number') return -1;
+      key[i++] = value;
+    }
+
+    for (let j = 0; j < CONFIG_KEYS.length; j++) {
+      const value = c[CONFIG_KEYS[j]!];
+
+      if (typeof value !== 'number') return -1;
+      key[i++] = value;
+    }
+
+    for (let j = 0; j < membrane.length; j++) {
+      const p = membrane[j]!;
+
+      key[i++] = p.x;
+      key[i++] = p.y;
+      key[i++] = p.nx;
+      key[i++] = p.ny;
+    }
+
+    return length;
+  }
+
+  // A late frame's work stays flat, or it makes the next frame later
+  private substeps (wall: number, dt: number): number {
+    const fine = Math.max(1, Math.ceil(dt / (this.mode === 'droplet' ? 1 / VOLUME_RATE : MAX_STEP) - 1e-9));
+
+    if (this.mode !== 'droplet' || !(wall > LATE_FRAME)) return fine;
+
+    const held = Math.ceil(LATE_FRAME * this.timeScale * VOLUME_RATE - 1e-9);
+
+    return Math.min(fine, Math.max(held, Math.ceil(dt / MAX_STEP - 1e-9)));
   }
 
   // Backstop: any non-finite value resets all motion

@@ -31,13 +31,13 @@ import { readToken } from '../../theme/token-read.js';
 
 import selectStyles         from './select.css?inline';
 
-// px, inside the option list
+// px, inside the option list; mirrors .list padding in select.css
 const PANEL_PAD = 8;
 
-// px, trigger to panel
+// px, trigger to panel; mirrors .panel top and bottom offsets in select.css
 const PANEL_MARGIN = 10;
 
-// px
+// px; mirrors .panel-mask radius in select.css
 const PANEL_RADIUS = 20;
 
 // px of panel canvas past the panel at open; it grows while the wobble needs more

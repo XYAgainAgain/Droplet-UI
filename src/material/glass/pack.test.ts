@@ -9,7 +9,7 @@ import { lightLevel } from './paint.js';
 import { SEAGLASS, TINTED } from './record.js';
 import type { GlassRecord } from './record.js';
 import type { BackdropFrame, BackdropLens } from './registry.js';
-import { JOIN, LENS_VEC4S, MATE_CAP, NO_INK, TEXT_HELP } from './shader/glsl.js';
+import { CORNER_SLOT, FILL_SLOT, JOIN, LABEL_SLOT, LENS_VEC4S, LIGHT_SLOT, LIMIT_SLOT, MATE_CAP, MATE_SLOT, MEMBER_VEC4S, NO_INK, TEXT_HELP } from './shader/glsl.js';
 
 // Float offsets in one packed lens; the shader reads uLens[i] as floats 4i to 4i + 3
 const LAYOUT = {
@@ -46,12 +46,13 @@ const LAYOUT = {
   darkest:     48, // the reported bounds, sRGB-encoded
   protect:     51, // 1 when the lens clamps into them
   brightest:   52,
-  mates:       56, // the mate count, then 4 vec4s per mate: inverse; center, halfW, halfH; radius, count, row, perimeter; fill
-  fill:        108, // the fill the host left to the lens, sRGB-encoded, then alpha
-  lights:      112, // the light scales of the hosts that left their highlights to the lens: this lens's, then each mate's
-  limits:      116, // the ink limit on protected glass: light ink's ceiling, minus dark ink's floor, or 0; this lens's, then each mate's
-  corners:     120, // the corners' turns in radians, top then side, then their unit-radius lengths: this lens's, then each mate's
-  labels:      136, // the text boxes' union, body px, min x and y, then max: this lens's, then each mate's
+  mates:       4 * MATE_SLOT, // the mate count, then each mate's host opacity
+  mated:       4 * (MATE_SLOT + MEMBER_VEC4S), // 4 vec4s per mate in pack order: inverse; center, halfW, halfH; radius, count, row, perimeter; fill
+  fill:        4 * FILL_SLOT, // the fill the host left to the lens, sRGB-encoded, then alpha
+  lights:      4 * LIGHT_SLOT, // the light scales of the hosts that left their highlights to the lens: this lens's, then each mate's
+  limits:      4 * LIMIT_SLOT, // the ink limit on protected glass: light ink's ceiling, minus dark ink's floor, or 0; this lens's, then each mate's
+  corners:     4 * CORNER_SLOT, // the corners' turns in radians, top then side, then their unit-radius lengths: this lens's, then each mate's
+  labels:      4 * LABEL_SLOT, // the text boxes' union, body px, min x and y, then max: this lens's, then each mate's
   box:         LENS_VEC4S * 4, // the draw box in canvas uv: min u, min v, max u, max v
 } as const;
 
@@ -247,7 +248,7 @@ describe('LensPack', () => {
     expect(pack.outlines[0]).toBeNull();
   });
 
-  test('writes up to three group members within reach as mates, nearest first, and grows the draw box by the neck', () => {
+  test('writes up to three group members within reach as mates, in pack order, and grows the draw box by the neck', () => {
     const o = outline(200, 150, 30, 20, 6);
     const right = outline(265, 150, 30, 20, 6);
     const left = outline(130, 150, 30, 20, 6, SEAGLASS);
@@ -258,7 +259,7 @@ describe('LensPack', () => {
     const stranger = outline(233, 150, 2, 2, 0);
     const pack = new LensPack();
     const grouped = (x: Outline, group = 7): BackdropLens => ({ ...lens(x), group });
-    const mate = (i: number, m: number, key: keyof typeof LAYOUT): number => pack.data[i * LENS_STRIDE + LAYOUT.mates + 4 + 16 * m + ({ inverse: 0, center: 4, half: 6, radius: 8, count: 9, row: 10, perimeter: 11 } as Record<string, number>)[key]!]!;
+    const mate = (i: number, m: number, key: keyof typeof LAYOUT): number => pack.data[i * LENS_STRIDE + LAYOUT.mated + 16 * m + ({ inverse: 0, center: 4, half: 6, radius: 8, count: 9, row: 10, perimeter: 11 } as Record<string, number>)[key]!]!;
 
     deeper.depth = 1;
     unlooked.look = null;
@@ -267,22 +268,21 @@ describe('LensPack', () => {
     left.textBounds = [-24, -14, 24, 14];
     pack.pack(frameOf([grouped(above), grouped(o), { ...grouped(left), opacity: 0.6 }, grouped(below), grouped(right), grouped(deeper), grouped(unlooked), grouped(stranger, 8)]));
     expect(pack.count).toBe(7);
-    expect(MATE_CAP).toBe(3);
 
     // Gaps of 5, 10, 15, and 20 CSS px: the farthest of the four drops
     expect(pack.data[1 * LENS_STRIDE + LAYOUT.mates]).toBe(3);
-    expect([0, 1, 2].map((m) => mate(1, m, 'row'))).toEqual([4, 2, 3]);
+    expect([0, 1, 2].map((m) => mate(1, m, 'row'))).toEqual([2, 3, 4]);
     // Each mate's host opacity follows the count
-    expect([0, 1, 2].map((m) => pack.data[LENS_STRIDE + LAYOUT.mates + 1 + m])).toEqual([4, 2, 3].map((row) => pack.data[row * LENS_STRIDE + LAYOUT.opacity]));
-    expect(pack.data[LENS_STRIDE + LAYOUT.mates + 2]).toBeCloseTo(0.6, 6);
-    expect(mate(1, 0, 'center')).toBeCloseTo(265 / 400, 6);
+    expect([0, 1, 2].map((m) => pack.data[LENS_STRIDE + LAYOUT.mates + 1 + m])).toEqual([2, 3, 4].map((row) => pack.data[row * LENS_STRIDE + LAYOUT.opacity]));
+    expect(pack.data[LENS_STRIDE + LAYOUT.mates + 1]).toBeCloseTo(0.6, 6);
+    expect(mate(1, 2, 'center')).toBeCloseTo(265 / 400, 6);
     expect(mate(1, 1, 'half')).toBe(30);
     expect(mate(1, 1, 'radius')).toBe(6);
-    expect([0, 1, 2, 3].map((k) => pack.data[LENS_STRIDE + LAYOUT.corners + 8 + k])).toEqual([left.rest.top, left.rest.side, left.rest.lTop, left.rest.lSide].map(Math.fround));
+    expect([0, 1, 2, 3].map((k) => pack.data[LENS_STRIDE + LAYOUT.corners + 4 + k])).toEqual([left.rest.top, left.rest.side, left.rest.lTop, left.rest.lSide].map(Math.fround));
     expect(left.rest.top).toBeCloseTo(Math.PI / 4, 6);
-    expect([0, 1, 2, 3].map((k) => pack.data[LENS_STRIDE + LAYOUT.labels + 8 + k])).toEqual([-24, -14, 24, 14]);
+    expect([0, 1, 2, 3].map((k) => pack.data[LENS_STRIDE + LAYOUT.labels + 4 + k])).toEqual([-24, -14, 24, 14]);
     for (const key of ['inverse', 'center'] as const) {
-      for (let k = 0; k < (key === 'inverse' ? 4 : 2); k++) expect(pack.data[LENS_STRIDE + LAYOUT.mates + 4 + 16 + LAYOUT[key] + k]).toBe(pack.data[2 * LENS_STRIDE + LAYOUT[key] + k]);
+      for (let k = 0; k < (key === 'inverse' ? 4 : 2); k++) expect(pack.data[LENS_STRIDE + LAYOUT.mated + LAYOUT[key] + k]).toBe(pack.data[2 * LENS_STRIDE + LAYOUT[key] + k]);
     }
 
     // Three mates sink the field at most JOIN / 4, then (JOIN − the sink so far)² / 4 JOIN for each next, below the nearest member's
@@ -296,7 +296,7 @@ describe('LensPack', () => {
     expect(pack.data[5 * LENS_STRIDE + LAYOUT.mates]).toBe(0);
     expect(pack.data[6 * LENS_STRIDE + LAYOUT.mates]).toBe(0);
     expect(pack.data[LAYOUT.mates]).toBe(2);
-    expect([0, 1].map((m) => mate(0, m, 'row'))).toEqual([4, 2]);
+    expect([0, 1].map((m) => mate(0, m, 'row'))).toEqual([2, 4]);
   });
 
   test('a mate counts only while the gap is under the join radius, a lone lens packs as it does with no group, and a bridge pairs across groups at its depth with a negative count', () => {
@@ -331,13 +331,38 @@ describe('LensPack', () => {
     expect(mateSlots(pack.data).every((v) => v === 0)).toBe(true);
   });
 
-  test('a mate counts only when each lens picked the other, so a fourth lens by a full bridge keeps its shape', () => {
+  test('a bridge mates with every lens in reach, and a grouped lens keeps the bridge beside its three nearest group mates', () => {
     const wide = outline(200, 100, 180, 20, 6);
     const four = [60, 150, 240, 330].map((x) => lens(outline(x, 150, 30, 15, 6)));
     const pack = new LensPack();
+    const rows = (i: number): number[] => Array.from({ length: Math.abs(pack.data[i * LENS_STRIDE + LAYOUT.mates]!) }, (_, m) => pack.data[i * LENS_STRIDE + LAYOUT.mated + 16 * m + 10]!);
 
     pack.pack(frameOf([{ ...lens(wide), bridge: true }, ...four]));
-    expect([0, 1, 2, 3, 4].map((i) => pack.data[i * LENS_STRIDE + LAYOUT.mates])).toEqual([-3, 1, 1, 1, 0]);
+    expect([0, 1, 2, 3, 4].map((i) => pack.data[i * LENS_STRIDE + LAYOUT.mates])).toEqual([-4, 1, 1, 1, 1]);
+
+    // Six group members 5 CSS px apart, 15 under the bridge, and a seventh lens outside the group; the bridge packs last, as the registry sorts it
+    const chips = [50, 85, 120, 155, 190, 225].map((x) => ({ ...lens(outline(x, 150, 15, 15, 6)), group: 4 }));
+    const loose = lens(outline(320, 150, 15, 15, 6));
+
+    pack.pack(frameOf([...chips, loose, { ...lens(wide), bridge: true }]));
+    expect(rows(7)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(pack.data[7 * LENS_STRIDE + LAYOUT.mates]).toBe(-7);
+    expect(wide.mates).toBe(7);
+    // The middle members' farther group mates at 40 CSS px tie, so the lower index stays; a mate only one side picked drops
+    expect([0, 1, 2, 3, 4, 5, 6].map(rows)).toEqual([[1, 2, 7], [0, 2, 3, 7], [0, 1, 3, 7], [1, 2, 4, 7], [3, 5, 7], [4, 7], [7]]);
+
+    let neck = 0;
+
+    for (let m = 0; m < 7; m++) neck += (JOIN - neck) ** 2 / (4 * JOIN);
+    expect(pack.data[7 * LENS_STRIDE + LAYOUT.box + 1]).toBeCloseTo((80 - 2 - neck) / 300, 5);
+    expect(MATE_CAP).toBeGreaterThanOrEqual(7);
+
+    const crowd = Array.from({ length: MATE_CAP + 1 }, (_, k) => lens(outline(35 + 30 * k, 140 + 2 * k, 12, 12, 6)));
+
+    pack.pack(frameOf([...crowd, { ...lens(wide), bridge: true }]));
+    expect(pack.data[(MATE_CAP + 1) * LENS_STRIDE + LAYOUT.mates]).toBe(-MATE_CAP);
+    expect(rows(MATE_CAP + 1)).toEqual(Array.from({ length: MATE_CAP }, (_, k) => k));
+    expect(crowd.map((_, k) => pack.data[k * LENS_STRIDE + LAYOUT.mates])).toEqual([...Array(MATE_CAP).fill(1), 0]);
   });
 
   test('writes the fill and light scale a host left to the lens, for itself and into each mate slot', () => {
@@ -356,7 +381,7 @@ describe('LensPack', () => {
     expect(o.mates).toBe(1);
     expect(near.mates).toBe(1);
     expect([...pack.data.subarray(LAYOUT.fill, LAYOUT.fill + 4)]).toEqual([...new Float32Array([0.2, 0.4, 0.6, 0.5])]);
-    expect([...pack.data.subarray(LAYOUT.mates + 4 + 12, LAYOUT.mates + 4 + 16)]).toEqual([1, 0.5, 0, 0.25]);
+    expect([...pack.data.subarray(LAYOUT.mated + 12, LAYOUT.mated + 16)]).toEqual([1, 0.5, 0, 0.25]);
     expect([...pack.data.subarray(LAYOUT.lights, LAYOUT.lights + 2)]).toEqual([...new Float32Array([scale, scale / 0.75 * 0.5])]);
     expect(pack.data[LENS_STRIDE + LAYOUT.lights + 1]).toBeCloseTo(scale, 6);
 

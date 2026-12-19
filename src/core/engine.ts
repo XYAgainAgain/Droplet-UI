@@ -8,6 +8,8 @@ export interface DropletComponent {
   frameDt?: number;
   colorEasing?: boolean;
   lightMoving?: boolean;
+  // Caustics alone keep it awake, so a resting body steps once per caustic step instead of every frame
+  causticsPlaying?: boolean;
   // ms the last frame() that returned took
   frameCost?: number;
   // s; set only on the tick after a cold wake: the observed frame interval, a floor for that step
@@ -34,6 +36,9 @@ interface AfterEntry {
 // Share of the frame interval spent before resting motion yields
 const BUDGET_SHARE = 0.5;
 
+// Hz; steps count from the tick's rAF time, so a 60 Hz display runs every other tick
+const CAUSTIC_HZ = 30;
+
 class DropletEngine {
 
   private active = new Set<DropletComponent>();
@@ -43,6 +48,15 @@ class DropletEngine {
   private urgent = new Set<DropletComponent>();
   // Yielded last tick, so they run this tick whatever the budget
   private deferred = new Map<DropletComponent, number>();
+  // Resting and awake only for caustics: parked until the caustic step changes, then due, run within the budget
+  private slow = new Set<DropletComponent>();
+  private due = new Set<DropletComponent>();
+  private lastStep = -1;
+  private tickNow: number | null = null;
+  // The component in frame(), and whether a drop() inside it outranks the flags it raised
+  private current: DropletComponent | null = null;
+  private cancelled = false;
+  readonly causticHz = CAUSTIC_HZ;
   private running = false;
   private scheduled = false;
   // The last tick ended with no component, so the next wake() is a cold wake even while after-callbacks tick
@@ -57,6 +71,7 @@ class DropletEngine {
   private asking = new Set<AfterEntry>();
   private tick = 0;
   private inAfter = false;
+  private ticking = false;
 
   constructor () {
     this.loop    = this.loop.bind(this);
@@ -70,8 +85,17 @@ class DropletEngine {
       this.lastTime = performance.now();
     }
 
+    if (component === this.current) this.cancelled = false;
+
+    this.slow.delete(component);
+    this.due.delete(component);
     this.active.add(component);
     this.start();
+  }
+
+  // Inside a tick, from the tick's time, so every control painted in it shows the same step
+  causticStep (): number {
+    return Math.floor((this.tickNow ?? performance.now()) * CAUSTIC_HZ / 1000);
   }
 
   // Registering asks for one frame
@@ -100,19 +124,40 @@ class DropletEngine {
 
   // Moves an awake component to the front of the next tick, for input that must paint first
   prioritize (component: DropletComponent): void {
+    if (this.slow.delete(component) || this.due.delete(component)) {
+      this.active.add(component);
+    }
+
     if (this.active.has(component)) {
       this.urgent.add(component);
     }
   }
 
   drop (component: DropletComponent): void {
+    if (component === this.current) this.cancelled = true;
+
     this.active.delete(component);
     this.urgent.delete(component);
     this.deferred.delete(component);
+    this.slow.delete(component);
+    this.due.delete(component);
+  }
+
+  // Ignored inside a tick, which shares current, cancelled, and visited with it
+  loop (now: number): void {
+    if (this.ticking) return;
+
+    this.ticking = true;
+
+    try {
+      this.runTick(now);
+    } finally {
+      this.ticking = false;
+    }
   }
 
   // dt is capped so a background-tab pause never becomes one giant step; mirrors isFrame() in material/glass/guard.ts
-  loop (now: number): void {
+  private runTick (now: number): void {
     const elapsed = (now - this.lastTime) / 1000;
     const dt      = clamp(elapsed, 0, 0.033);
     // A frame stamped at or just after the wake steps about 0 s, which paints nothing a press did
@@ -128,41 +173,75 @@ class DropletEngine {
     const start   = performance.now();
     const budget  = this.interval * 1000 * BUDGET_SHARE;
     const urgent  = this.urgent;
+    const step    = Math.floor(now * CAUSTIC_HZ / 1000);
 
-    this.urgent = new Set();
+    this.urgent  = new Set();
+    this.tickNow = now;
 
-    for (const queue of [urgent, this.active]) {
+    if (step !== this.lastStep) {
+      for (const component of this.slow) this.due.add(component);
+
+      this.slow.clear();
+      this.lastStep = step;
+    }
+
+    let ranDue = false;
+
+    for (const queue of [urgent, this.active, this.due]) {
       for (const component of queue) {
-        if (this.visited.has(component) || !this.active.has(component)) continue;
+        const late = queue === this.due;
 
-        if (component.deferrable && !component.lightMoving && !urgent.has(component) && !this.deferred.has(component) && performance.now() - start > budget) {
+        if (this.visited.has(component) || (!late && !this.active.has(component))) continue;
+
+        // At least one due control runs a tick, so a slow page still advances
+        if (late) {
+          if (ranDue && performance.now() - start > budget) break;
+
+          ranDue = true;
+          this.due.delete(component);
+        } else if (component.deferrable && !component.lightMoving && !urgent.has(component) && !this.deferred.has(component) && performance.now() - start > budget) {
           this.deferred.set(component, dt);
           continue;
         }
 
         this.visited.add(component);
 
-        const step = Math.min(dt + (this.deferred.get(component) ?? 0), 0.033);
+        const stepDt = Math.min(dt + (this.deferred.get(component) ?? 0), 0.033);
         this.deferred.delete(component);
         let keep = false;
 
-        // paintBody reads frameDt and re-raises colorEasing while a fill crossfades, lightMoving while caustics play
-        component.frameDt     = step;
-        component.wakeDt      = wakeDt;
-        component.colorEasing = false;
-        component.lightMoving = false;
+        // paintBody reads frameDt and re-raises the flags that still hold
+        component.frameDt         = stepDt;
+        component.wakeDt          = wakeDt;
+        component.colorEasing     = false;
+        component.lightMoving     = false;
+        component.causticsPlaying = false;
 
         const begin = performance.now();
+        let failed  = false;
+
+        this.current   = component;
+        this.cancelled = false;
 
         try {
-          keep = component.runFrame ? component.runFrame(step) : component.frame(step);
+          keep = component.runFrame ? component.runFrame(stepDt) : component.frame(stepDt);
           component.frameCost = performance.now() - begin;
         } catch (error) {
+          failed = true;
           console.error(`${LOG_PREFIX} frame error`, error);
         }
 
-        if (!keep && !component.colorEasing && !component.lightMoving) {
+        this.current = null;
+
+        // A failed frame's flags would retry it every tick; a wake() after it recovers it
+        if (failed || this.cancelled) {
+          this.drop(component);
+        } else if (keep || component.colorEasing || component.lightMoving) {
+          this.active.add(component);
+        } else {
           this.active.delete(component);
+
+          if (component.causticsPlaying) this.slow.add(component);
         }
       }
     }
@@ -170,9 +249,10 @@ class DropletEngine {
     this.visited.clear();
     this.runAfter(dt, now);
     this.tick++;
-    this.bodiless = this.active.size === 0;
+    this.tickNow  = null;
+    this.bodiless = this.active.size + this.slow.size + this.due.size === 0;
 
-    if (this.active.size > 0 || this.asking.size > 0) {
+    if (!this.bodiless || this.asking.size > 0) {
       this.schedule();
     } else {
       this.running = false;

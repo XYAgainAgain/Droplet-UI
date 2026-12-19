@@ -45,6 +45,7 @@ export function createLensLayers (host, renderer) {
   // The pinned hosts the view layer's z-index was last derived from
   let owners = [];
   let stale = false;
+  let copyMs = 0;
   let limit = Infinity;
   let rows = 0;
 
@@ -184,14 +185,21 @@ export function createLensLayers (host, renderer) {
     /* WebGL2: places the layers; present() copies the renderer canvas's top `rows` rows into the page layer (0) or the view layer (1) at `top` */
     carrier (frame) {
       prepare(frame);
+      copyMs = 0;
       return {
         overscan: rows,
         present (layer, top, rows) {
+          const start = performance.now();
           const { context, canvas } = layer === 0 ? page : view;
           if (top === 0) context.clearRect(0, 0, canvas.width, canvas.height);
           context.drawImage(renderer.canvas, 0, 0, canvas.width, rows, 0, top, canvas.width, rows);
+          copyMs += performance.now() - start;
         },
       };
+    },
+    /* WebGL2: ms the last carrier's copies held the main thread */
+    get copyMs () {
+      return copyMs;
     },
     /* Empties both layers once after they last drew, and forgets the hosts they stacked under */
     clear () {
@@ -234,6 +242,8 @@ export function createLensLayers (host, renderer) {
       content?.disconnect();
       for (const layer of [page, view]) {
         if (gpu) layer.context.unconfigure();
+        layer.canvas.width = 0;
+        layer.canvas.height = 0;
         layer.box.remove();
       }
     },

@@ -9,16 +9,19 @@ import { mount, settle } from '../testing/index.js';
 import { DropletElement } from './index.js';
 import '../testing/define-all.js';
 import { DropletButton } from '../components/button/index.js';
+import { DropletSwitch } from '../components/switch/index.js';
 import { defineCompat } from '../compat/index.js';
 import { MATTE } from '../material/index.js';
 import { CLEAR, TINTED } from '../material/glass/record.js';
 import { setThemeMode } from '../theme/runtime.js';
 import type { PainterFrame } from './index.js';
 import { engine } from '../core/engine.js';
+import { mediaList } from '../utilities/index.js';
 import { raf } from '../testing/index.js';
 import { backdropProperty } from '../material/glass/capability.js';
 import { refractEngine, setGlassRefraction } from '../material/glass/css.js';
 import { lensDrawn, lensesDrawn, outlinesIn, registerBackdrop } from '../material/glass/registry.js';
+import type { Outline } from '../material/glass/outline.js';
 import { RENDERING_CHANGE_EVENT } from '../material/glass/tier.js';
 import { SURFACE_FILL } from '../material/glass/surface.js';
 import type { RenderingChangeDetail } from '../material/glass/tier.js';
@@ -475,6 +478,72 @@ test('a jelly-* tag with material="glass" and glass knobs stays matte', async ()
   host.remove();
 });
 
+class FramedButton extends DropletButton {
+  override frame (dt: number): boolean { return super.frame(dt); }
+}
+
+class PaintedSwitch extends DropletSwitch {
+  override paintSurface (frame: PainterFrame): void { frame.ctx.fill(frame.path); }
+}
+
+customElements.define('droplet-framed-button', FramedButton);
+customElements.define('droplet-painted-switch', PaintedSwitch);
+
+class PatchedButton extends DropletButton {}
+
+customElements.define('droplet-patched-button', PatchedButton);
+
+test('only frames that draw through paintBody, as the instance sees them, skip a blank clear or hold a thumb', async () => {
+  defineCompat({ strict: false });
+
+  const tags = ['droplet-button', 'droplet-card', 'droplet-switch', 'droplet-framed-button', 'droplet-painted-switch', 'jelly-switch', 'droplet-button', 'droplet-button', 'droplet-switch', 'droplet-patched-button'];
+  const host = mount(tags.map((tag) => `<${tag} style="display:block;width:80px;height:40px">A</${tag}>`).join(''));
+
+  await settle();
+
+  const els = [...host.children] as Array<DropletElement & { thumbHoldable?: boolean }>;
+  const [button, , toggle, framed, painted, legacy, fielded, wrapped, spied, patched] = els;
+
+  fielded!.frame = (dt) => DropletElement.prototype.frame.call(fielded, dt);
+  wrapped!.runFrame = (dt) => DropletElement.prototype.runFrame.call(wrapped, dt);
+  spied!.paintBody = (...args) => DropletElement.prototype.paintBody.apply(spied, args);
+
+  expect.soft(els.map((el) => el.ownsCanvas)).toEqual([true, true, true, false, true, true, false, false, false, true]);
+  expect.soft([toggle, painted, legacy, spied].map((el) => el!.thumbHoldable)).toEqual([true, false, true, false]);
+
+  const paintBody = DropletElement.prototype.paintBody;
+
+  PatchedButton.prototype.paintBody = function (...args) { paintBody.apply(this, args); };
+  expect.soft(patched!.ownsCanvas, 'a prototype patched after the first check').toBe(false);
+  Reflect.deleteProperty(PatchedButton.prototype, 'paintBody');
+  DropletElement.prototype.paintBody = function (...args) { paintBody.apply(this, args); };
+  expect.soft(button!.ownsCanvas, 'the base prototype patched').toBe(false);
+  DropletElement.prototype.paintBody = paintBody;
+  expect.soft([patched, button].map((el) => el!.ownsCanvas)).toEqual([true, true]);
+
+  const clears = [button!, framed!, fielded!].map((el) => { el.canvasDrawn = false; return vi.spyOn(el.ctx, 'clearRect'); });
+
+  for (const el of [button!, framed!, fielded!]) el.clearDrawnCanvas();
+  expect.soft(clears.map((spy) => spy.mock.calls.length)).toEqual([0, 1, 1]);
+
+  const removed = [button!, toggle!, patched!];
+  const onceClears = vi.spyOn(patched!.ctx, 'clearRect');
+
+  for (const el of removed) {
+    el.canvasDrawn = false;
+    el.frame = () => { if (el === patched) Reflect.deleteProperty(el, 'frame'); el.ctx.fillRect(0, 0, 1, 1); return false; };
+    el.runFrame(1 / 60);
+    Reflect.deleteProperty(el, 'frame');
+  }
+
+  expect.soft(toggle!.thumbHoldable, 'a thumb after a removed wrapper drew, before a clear').toBe(false);
+  for (const el of removed) { el.clearDrawnCanvas(); el.clearDrawnCanvas(); }
+  expect.soft(clears[0]!.mock.calls.length, 'one clear after a removed wrapper drew').toBe(1);
+  expect.soft(onceClears.mock.calls.length, 'one clear after a wrapper that removed itself drew').toBe(1);
+  expect.soft(removed.map((el) => el.ownsCanvas)).toEqual([true, true, true]);
+  host.remove();
+});
+
 describe('droplet-renderingchange', () => {
 
   type Heard = { target: EventTarget | null; origin: EventTarget | undefined; detail: RenderingChangeDetail };
@@ -651,6 +720,47 @@ describe('droplet-renderingchange', () => {
     expect(Math.max(...left.slice(first, last + 1))).toBe(0);
     expect(Math.min(...painted.slice(first, last + 1))).toBeGreaterThan(0);
     expect(state.caught).toEqual(painted);
+  });
+
+  test('a rippling switch over a drawn lens keeps its resting thumb on the canvas unpainted, and repaints it when the lens lets go', async () => {
+    const host = place('<canvas style="position:fixed;left:0;top:0;width:400px;height:300px"></canvas><div style="position:fixed;left:20px;top:20px"><droplet-switch material="tinted" feel="liquid" checked>Lit</droplet-switch></div>');
+    const toggle = host.querySelector('droplet-switch') as DropletElement & { thumbBody: unknown };
+    const state = { draw: true };
+
+    await until(() => tierOf(toggle) !== null);
+
+    const handle = registerBackdrop({
+      canvas: host.firstElementChild as HTMLCanvasElement, api: 'webgl2',
+      render: (frame) => lensesDrawn(frame, frame.lenses.map((lens) => lens.outline), state.draw ? frame.lenses.length : 0),
+    });
+
+    done.push(() => handle.unregister());
+
+    const track = (): Outline | undefined => [...outlinesIn(document)].find((o) => o.owner === toggle && o.look);
+    const canvas = toggle.shadowRoot!.querySelector('canvas')!;
+    const peak = (): number => Math.max(...canvas.getContext('2d')!.getImageData(0, Math.floor(canvas.height / 2), canvas.width, 1).data.filter((_, i) => i % 4 === 3));
+    // Each paint eases its color once under its easeKey; a paintBody spy would count as a custom draw and stop the hold
+    const ease = vi.spyOn(toggle, 'easeColor');
+    const paints = (key: string): number => ease.mock.calls.filter(([easeKey]) => easeKey === key).length;
+    const thumbPaints = (): number => paints('thumb');
+
+    await until(() => !!track()?.handed && !toggle.body!.isResting());
+    const outline = track()!;
+
+    await wait(300);
+    ease.mockClear();
+    await until(() => paints('track') >= 20);
+
+    expect.soft(thumbPaints()).toBeLessThanOrEqual(1);
+    expect.soft(peak()).toBeGreaterThan(200);
+
+    state.draw = false;
+    handle.request();
+    await until(() => !outline.handed);
+    await raf();
+
+    expect.soft(thumbPaints()).toBeGreaterThan(1);
+    expect(peak()).toBeGreaterThan(200);
   });
 
   test('a material or quality change fires with reason attribute', async () => {
@@ -891,4 +1001,21 @@ describe('droplet-renderingchange', () => {
     expect(of(heard, range)).toEqual([['tint', 'attribute'], ['blur', 'attribute']]);
   });
 
+});
+
+test('an OS reduced-motion change wakes a connected control, never a disconnected one', async () => {
+  const host = mount('<droplet-button>Go</droplet-button>');
+  await settle();
+
+  const el = host.firstElementChild as DropletButton;
+  const query = mediaList(document, '(prefers-reduced-motion: reduce)')!;
+  const wake = vi.spyOn(el, 'requestFrame');
+
+  query.dispatchEvent(new Event('change'));
+  expect(wake).toHaveBeenCalledTimes(1);
+
+  host.remove();
+  const after = wake.mock.calls.length;
+  query.dispatchEvent(new Event('change'));
+  expect(wake).toHaveBeenCalledTimes(after);
 });

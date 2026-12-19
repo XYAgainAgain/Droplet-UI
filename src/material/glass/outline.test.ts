@@ -202,7 +202,8 @@ describe('the outline store', () => {
     const outlines = [...outlinesIn(document)];
     const corner = { x: 0, y: 0 };
 
-    expect(outlines.length).toBeGreaterThanOrEqual(4);
+    // The slider's track and thumb, and the switch's track; its opaque thumb shows no glass
+    expect(outlines.length).toBe(3);
     expect(outlines.some((outline) => outline.count === 0)).toBe(true);
 
     for (const outline of outlines) {

@@ -8,6 +8,7 @@ import type { DropletLight, Light } from '../light/index.js';
 import { registerPreset, PresetError } from '../presets/index.js';
 import { rgbOf } from '../utilities/color.js';
 import type { DropletElement } from '../element/index.js';
+import { DropletButton } from '../components/button/index.js';
 
 import { capKey, contrast, incidences, luminance, MATTE, materialRecord, sampleGrid, shade, strongest, surfaceSampler } from './index.js';
 import type { RGB } from './index.js';
@@ -1001,6 +1002,60 @@ describe('whole-run review', () => {
     }
 
     setLights(null, { scope: host });
+    host.remove();
+  });
+
+});
+
+describe.skipIf(matchMedia('(prefers-reduced-motion: reduce)').matches)('caustics at rest', () => {
+
+  const sun = (caustics: number): DropletLight[] => [
+    { kind: 'ambient', intensity: 0.7 },
+    { kind: 'directional', angle: 270, elevation: 40, intensity: 0.9, caustics, id: 'sun' },
+  ];
+
+  test('a caustic too faint to round above 0 plays, and setting it to 0 lets the control sleep', async () => {
+    const host = mount('<droplet-button>Go</droplet-button>');
+    const el = host.firstElementChild as DropletButton;
+
+    await repaint(el, sun(0.004));
+    await settle(6);
+    expect.soft(el.causticsPlaying).toBe(true);
+
+    await repaint(el, sun(0));
+    await settle(30);
+    expect.soft(el.causticsPlaying).toBe(false);
+
+    const frame = vi.spyOn(el, 'frame');
+    await settle(10);
+    expect.soft(frame).not.toHaveBeenCalled();
+
+    host.remove();
+  });
+
+  test('a control that removes itself inside a caustic frame never frames again', async () => {
+    class Leaver extends DropletButton {
+      frames = 0;
+      override frame (dt: number): boolean {
+        this.frames++;
+        super.frame(dt);
+        if (this.frames === 2) this.remove();
+        return false;
+      }
+    }
+
+    if (!customElements.get('droplet-test-leaver')) customElements.define('droplet-test-leaver', Leaver);
+    setLights(sun(1), { flashSafety: false });
+
+    const host = mount('<droplet-test-leaver>Go</droplet-test-leaver>');
+    const el = host.firstElementChild as Leaver;
+
+    for (let i = 0; i < 30 && el.isConnected; i++) await settle(1);
+    expect.soft(el.isConnected).toBe(false);
+
+    await settle(12);
+    expect.soft(el.frames).toBe(2);
+
     host.remove();
   });
 

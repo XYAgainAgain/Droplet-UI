@@ -180,8 +180,11 @@ export class GlassHost implements GlassMember {
     const lifted = liftedBody(input.ctx.canvas);
 
     this.reader.lifted = lifted;
-    this.captureOutline(input, reason === null && !lifted);
+
     const label  = input.body !== null && input.body === owner.body;
+
+    // An opaque part beside the label, such as a switch's thumb, shows no glass, so it has no lens to publish
+    this.captureOutline(input, reason === null && !lifted && !(input.opaque && !label));
     const now    = performance.now();
 
     if (timing) chargeGlass(doc, now - begin);
@@ -292,7 +295,7 @@ export class GlassHost implements GlassMember {
       let inks = this.textInks.get(key);
 
       if (!inks) this.textInks.set(key, inks = new TextInks(owner as HTMLElement, label ? owner : canvas !== owner.canvas && 'parentElement' in canvas ? canvas.parentElement : null));
-      if (inks.update(outline!, part.tone, part.state.ink, help.floor, this.reader, now)) owner.lightMoving = true;
+      inks.update(outline!, part.tone, part.state.ink, help.floor, this.reader, now);
     } else this.dropInks(key);
     help.version = outline?.textVersion ?? 0;
     if (outline?.look) lookLight(outline, light, gain, isDeclared(input.lights), false, part.state.ink);
